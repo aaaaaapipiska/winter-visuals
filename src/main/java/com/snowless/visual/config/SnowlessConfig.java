@@ -30,7 +30,6 @@ public class SnowlessConfig {
             "Сервер", "День", "Ночь"
     };
 
-    // Палитры градиента для подсветки блоков и тропы (цвет A <-> цвет B)
     public static final String[] PALETTE_NAMES = {
             "Голубо-белый", "Красно-чёрный", "Мятно-жёлтый", "Неон", "Закат", "Север"
     };
@@ -41,7 +40,6 @@ public class SnowlessConfig {
             0xF2FAFF, 0x160910, 0xFFE84D, 0xFF4DC4, 0xFFD24D, 0x6B4DFF
     };
 
-    // Цвета заливки игрока при ударе
     public static final String[] HIT_COLOR_NAMES = {
             "Красный", "Чёрный", "Синий", "Белый", "Фиолет", "Мята"
     };
@@ -49,22 +47,45 @@ public class SnowlessConfig {
             0xFF2438, 0x0A0C12, 0x2E7BFF, 0xFFFFFF, 0xA855FF, 0x38FFBE
     };
 
+    public static final String[] PARTICLE_STYLE_NAMES = {
+            "Кристаллы", "Снежинки", "Кубы", "Атом"
+    };
+
+    public static final String[] PARTICLE_COLOR_NAMES = {
+            "Лёд", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
+    };
+    public static final int[] PARTICLE_COLORS = {
+            0x78D6FF, 0xF4FAFF, 0xB87AFF, 0xFF4567, 0x42FFD0, 0xFFD452, 0x3B7BFF
+    };
+
+    public static final String[] TRAIL_COLOR_NAMES = {
+            "Лёд", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
+    };
+    public static final int[] TRAIL_COLORS = {
+            0x54C8FF, 0xEEF6FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
+    };
+
     // Мир
     public boolean customSky = true;
     public boolean customFog = true;
     public boolean stormMood = true;
     public int fogColorIndex = 0;
-    public int timeMode = 0; // 0 = Сервер, 1 = День, 2 = Ночь
+    public int timeMode = 0;
     public boolean whiteCrystals = true;
+    public int particleStyle = 0;
+    public int particleColorIndex = 0;
     public boolean snowSteps = true;
 
     // Игрок
     public boolean chinaHat = true;
     public int hatColorIndex = 0;
-    public float hatOpacity = 0.85f; // 0.15 .. 1.0
+    public float hatOpacity = 0.85f;
     public boolean playerTrail = true;
+    public int trailColorIndex = 0;
+    public boolean pearlTrajectory = true;
+    public boolean pearlTrails = true;
     public boolean targetEsp = true;
-    public int hitCrystalCount = 5;  // 0 .. 20
+    public int hitCrystalCount = 5;
     public boolean autoSprint = true;
 
     // Рендер
@@ -119,6 +140,30 @@ public class SnowlessConfig {
 
     public String getHitColorName() {
         return HIT_COLOR_NAMES[Math.floorMod(hitColorIndex, HIT_COLOR_NAMES.length)];
+    }
+
+    public int getParticleStyle() {
+        return Math.floorMod(particleStyle, PARTICLE_STYLE_NAMES.length);
+    }
+
+    public String getParticleStyleName() {
+        return PARTICLE_STYLE_NAMES[getParticleStyle()];
+    }
+
+    public int getParticleColor() {
+        return PARTICLE_COLORS[Math.floorMod(particleColorIndex, PARTICLE_COLORS.length)];
+    }
+
+    public String getParticleColorName() {
+        return PARTICLE_COLOR_NAMES[Math.floorMod(particleColorIndex, PARTICLE_COLOR_NAMES.length)];
+    }
+
+    public int getTrailColor() {
+        return TRAIL_COLORS[Math.floorMod(trailColorIndex, TRAIL_COLORS.length)];
+    }
+
+    public String getTrailColorName() {
+        return TRAIL_COLOR_NAMES[Math.floorMod(trailColorIndex, TRAIL_COLOR_NAMES.length)];
     }
 
     public int getHitCrystalCount() {
