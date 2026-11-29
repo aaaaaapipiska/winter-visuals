@@ -26,7 +26,6 @@ import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +59,6 @@ public final class EnderPearlRenderer {
         for (Entity entity : client.world.getEntities()) {
             if (entity instanceof EnderPearlEntity pearl) {
                 Entity owner = pearl.getOwner();
-                // Пропускаем собственные пёрлы, отслеживаем чужие
                 if (owner != null && owner.equals(client.player)) continue;
 
                 PearlTrack track = OTHER_PEARLS.computeIfAbsent(pearl.getId(), k -> new PearlTrack());
@@ -75,12 +73,7 @@ public final class EnderPearlRenderer {
             }
         }
 
-        Iterator> it = OTHER_PEARLS.entrySet().iterator();
-        while (it.hasNext()) {
-            if (now - it.next().getValue().lastSeenMs > TRAIL_LINGER_MS) {
-                it.remove();
-            }
-        }
+        OTHER_PEARLS.entrySet().removeIf(entry -> now - entry.getValue().lastSeenMs > TRAIL_LINGER_MS);
     }
 
     public static void render(WorldRenderContext context) {
@@ -112,7 +105,6 @@ public final class EnderPearlRenderer {
             BufferBuilder lineBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
             boolean hasLines = false;
 
-            // 1. Прогноз траектории собственного эндер перла в руке
             if (drawPred) {
                 boolean mainPearl = player.getMainHandStack().isOf(Items.ENDER_PEARL);
                 boolean offPearl = !mainPearl && player.getOffHandStack().isOf(Items.ENDER_PEARL);
@@ -121,7 +113,6 @@ public final class EnderPearlRenderer {
                 }
             }
 
-            // 2. Следы эндер перлов других игроков
             if (drawOthers) {
                 long now = System.currentTimeMillis();
                 int col = SnowlessClient.CONFIG.getPaletteStart();
@@ -150,7 +141,6 @@ public final class EnderPearlRenderer {
                         hasLines = true;
                     }
 
-                    // Кольцо в последней точке (куда улетел чужой пёрл)
                     Vec3d end = track.points.get(n - 1);
                     drawHorizontalRing(lineBuf, m,
                             (float) (end.x - cam.x), (float) (end.y - cam.y + 0.05), (float) (end.z - cam.z),
@@ -179,7 +169,6 @@ public final class EnderPearlRenderer {
         Vec3d eye = player.getCameraPosVec(tickDelta);
         Vec3d look = player.getRotationVec(tickDelta);
 
-        // Смещаем старт чуть к руке, чтобы линия не лезла прямо в прицел
         Vec3d right = look.crossProduct(new Vec3d(0, 1, 0));
         if (right.lengthSquared() > 1e-6) {
             right = right.normalize();
