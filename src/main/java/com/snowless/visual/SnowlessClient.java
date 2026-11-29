@@ -1,0 +1,72 @@
+package com.snowless.visual;
+
+import com.snowless.visual.config.SnowlessConfig;
+import com.snowless.visual.render.ChinaHatRenderer;
+import com.snowless.visual.render.CrystalParticleRenderer;
+import com.snowless.visual.render.CustomSkyRenderer;
+import com.snowless.visual.render.TargetEspRenderer;
+import com.snowless.visual.ui.ClickGuiScreen;
+import com.snowless.visual.ui.HudRenderer;
+import com.snowless.visual.util.TargetTracker;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.ActionResult;
+import org.lwjgl.glfw.GLFW;
+
+public class SnowlessClient implements ClientModInitializer {
+    public static final String NAME = "Snowless visual";
+    public static SnowlessConfig CONFIG;
+    private static KeyBinding guiKey;
+
+    @Override
+    public void onInitializeClient() {
+        CONFIG = SnowlessConfig.load();
+
+        guiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.snowless.gui",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_RIGHT_SHIFT,
+                "category.snowless"
+        ));
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (guiKey.wasPressed()) {
+                if (client.currentScreen == null) {
+                    client.setScreen(new ClickGuiScreen());
+                }
+            }
+            TargetTracker.tick(client);
+            CrystalParticleRenderer.tick(client);
+        });
+
+        AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+            if (world.isClient && entity instanceof LivingEntity target) {
+                TargetTracker.setTarget(target);
+                if (CONFIG.whiteCrystals) {
+                    CrystalParticleRenderer.spawnHitBurst(target);
+                }
+            }
+            return ActionResult.PASS;
+        });
+
+        // Кастомное статичное зимнее небо рисуем сразу после твёрдых блоков, до сущностей и воды
+        WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
+
+        // 3D-визуалы поверх мира
+        WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+            TargetEspRenderer.render(context);
+            ChinaHatRenderer.render(context);
+            CrystalParticleRenderer.render(context);
+        });
+
+        // Минималистичный HUD
+        HudRenderCallback.EVENT.register(HudRenderer::render);
+    }
+}
