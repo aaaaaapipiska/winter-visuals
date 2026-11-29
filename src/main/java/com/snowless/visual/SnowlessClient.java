@@ -5,6 +5,7 @@ import com.snowless.visual.render.BlockOverlayRenderer;
 import com.snowless.visual.render.ChinaHatRenderer;
 import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
+import com.snowless.visual.render.EnderPearlRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
@@ -55,6 +56,7 @@ public class SnowlessClient implements ClientModInitializer {
             }
             TargetTracker.tick(client);
             CrystalParticleRenderer.tick(client);
+            EnderPearlRenderer.tick(client);
         });
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
@@ -73,12 +75,13 @@ public class SnowlessClient implements ClientModInitializer {
         // Переливающаяся подсветка блоков при наведении
         WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
 
-        // Кастомное небо
+        // Кастомное зимнее небо
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
         // 3D-визуалы поверх мира
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             TrailRenderer.render(context);
+            EnderPearlRenderer.render(context);
             TargetEspRenderer.render(context);
             ChinaHatRenderer.render(context);
             CrystalParticleRenderer.render(context);

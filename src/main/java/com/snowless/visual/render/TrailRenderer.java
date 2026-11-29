@@ -23,7 +23,7 @@ import java.util.List;
 
 public final class TrailRenderer {
     private static final float MAX_LENGTH_BLOCKS = 3.6f;
-    private static final long MAX_AGE_MS = 850L;
+    private static final long MAX_AGE_MS = 820L;
 
     private static class Point {
         final double x, y, z;
@@ -64,31 +64,37 @@ public final class TrailRenderer {
         double px = MathHelper.lerp(tickDelta, player.prevX, player.getX());
         double py = MathHelper.lerp(tickDelta, player.prevY, player.getY());
         double pz = MathHelper.lerp(tickDelta, player.prevZ, player.getZ());
+
+        // Точка выхода тропы ровно со спины игрока
+        float bodyYawDeg = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
+        double yawRad = Math.toRadians(bodyYawDeg);
+        double backOffset = 0.24;
+        double backX = px + Math.sin(yawRad) * backOffset;
+        double backY = py + (player.isSneaking() ? 0.88 : 1.12);
+        double backZ = pz - Math.cos(yawRad) * backOffset;
+
         long now = System.currentTimeMillis();
 
-        // Сброс при телепорте
         if (!POINTS.isEmpty()) {
             Point last = POINTS.get(POINTS.size() - 1);
-            double dx = px - last.x, dy = py - last.y, dz = pz - last.z;
+            double dx = backX - last.x, dy = backY - last.y, dz = backZ - last.z;
             double distSq = dx * dx + dy * dy + dz * dz;
             if (distSq > 36.0) {
                 POINTS.clear();
-            } else if (distSq >= 0.0064) { // новая точка каждые ~0.08 блока
-                POINTS.add(new Point(px, py, pz, now));
+            } else if (distSq >= 0.005) {
+                POINTS.add(new Point(backX, backY, backZ, now));
             }
         } else {
-            POINTS.add(new Point(px, py, pz, now));
+            POINTS.add(new Point(backX, backY, backZ, now));
         }
 
-        // Убираем старые точки, чтобы шлейф плавно таял при остановке
         while (!POINTS.isEmpty() && now - POINTS.get(0).timeMs > MAX_AGE_MS) {
             POINTS.remove(0);
         }
 
-        // Ограничиваем длину тропы до 3–4 блоков
         float totalLen = 0f;
         int keepFrom = POINTS.size();
-        double prevX = px, prevY = py, prevZ = pz;
+        double prevX = backX, prevY = backY, prevZ = backZ;
         for (int i = POINTS.size() - 1; i >= 0; i--) {
             Point p = POINTS.get(i);
             float seg = (float) Math.sqrt((prevX - p.x) * (prevX - p.x) + (prevY - p.y) * (prevY - p.y) + (prevZ - p.z) * (prevZ - p.z));
@@ -105,11 +111,14 @@ public final class TrailRenderer {
 
         Vec3d cam = context.camera().getPos();
         boolean firstPerson = client.options.getPerspective().isFirstPerson();
-        float ribbonH = player.isSneaking() ? 1.05f : 1.35f;
 
-        int c1 = SnowlessClient.CONFIG.getPaletteStart();
-        int c2 = SnowlessClient.CONFIG.getPaletteEnd();
-        float phase = (float) ((now % 2800L) / 2800.0 * Math.PI * 2.0);
+        int baseCol = SnowlessClient.CONFIG.getTrailColor();
+        int r = (baseCol >> 16) & 0xFF;
+        int g = (baseCol >> 8) & 0xFF;
+        int b = baseCol & 0xFF;
+        int coreR = Math.round(r + (255 - r) * 0.55f);
+        int coreG = Math.round(g + (255 - g) * 0.55f);
+        int coreB = Math.round(b + (255 - b) * 0.55f);
 
         Fog prevFog = RenderSystem.getShaderFog();
         try {
@@ -124,57 +133,17 @@ public final class TrailRenderer {
             Matrix4f m = matrices.peek().getPositionMatrix();
             int count = POINTS.size();
 
-            // 1. Полупрозрачная вертикальная шлейф-лента с мягким растворением кверху
-            BufferBuilder veil = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
-            for (int i = 0; i <= count; i++) {
-                double x = (i == count) ? px : POINTS.get(i).x;
-                double y = (i == count) ? py : POINTS.get(i).y;
-                double z = (i == count) ? pz : POINTS.get(i).z;
-                long ptTime = (i == count) ? now : POINTS.get(i).timeMs;
+            // 1. Верхняя полупрозрачная вуаль шлейфа (от центра спины вверх)
+            drawBand(m, count, backX, backY, backZ, cam, now, firstPerson,
+                    0.0f, 0.24f, r, g, b, 130, 0);
 
-                float t = (float) i / (float) count; // 0 = хвост, 1 = у игрока
-                float ageFade = Math.max(0f, 1f - (now - ptTime) / (float) MAX_AGE_MS);
-                float headFade = (firstPerson && t > 0.84f) ? Math.max(0f, (1f - t) / 0.16f) : 1f;
-                float alphaFactor = t * t * ageFade * headFade;
+            // 2. Нижняя полупрозрачная вуаль шлейфа (от центра спины вниз)
+            drawBand(m, count, backX, backY, backZ, cam, now, firstPerson,
+                    0.0f, -0.24f, r, g, b, 130, 0);
 
-                int col = waveColor(c1, c2, phase - t * 3.2f);
-                int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
-
-                float rx = (float) (x - cam.x);
-                float ry = (float) (y - cam.y);
-                float rz = (float) (z - cam.z);
-
-                veil.vertex(m, rx, ry + 0.04f, rz).color(r, g, b, Math.round(135f * alphaFactor));
-                veil.vertex(m, rx, ry + ribbonH, rz).color(r, g, b, 0);
-            }
-            BuiltBuffer veilBuilt = veil.endNullable();
-            if (veilBuilt != null) BufferRenderer.drawWithGlobalProgram(veilBuilt);
-
-            // 2. Яркая тонкая светящаяся кромка внизу тропы
-            BufferBuilder baseEdge = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
-            for (int i = 0; i <= count; i++) {
-                double x = (i == count) ? px : POINTS.get(i).x;
-                double y = (i == count) ? py : POINTS.get(i).y;
-                double z = (i == count) ? pz : POINTS.get(i).z;
-                long ptTime = (i == count) ? now : POINTS.get(i).timeMs;
-
-                float t = (float) i / (float) count;
-                float ageFade = Math.max(0f, 1f - (now - ptTime) / (float) MAX_AGE_MS);
-                float headFade = (firstPerson && t > 0.84f) ? Math.max(0f, (1f - t) / 0.16f) : 1f;
-                float alphaFactor = t * ageFade * headFade;
-
-                int col = waveColor(c1, c2, phase - t * 3.2f);
-                int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
-
-                float rx = (float) (x - cam.x);
-                float ry = (float) (y - cam.y);
-                float rz = (float) (z - cam.z);
-
-                baseEdge.vertex(m, rx, ry + 0.03f, rz).color(r, g, b, Math.round(220f * alphaFactor));
-                baseEdge.vertex(m, rx, ry + 0.14f, rz).color(r, g, b, Math.round(60f * alphaFactor));
-            }
-            BuiltBuffer edgeBuilt = baseEdge.endNullable();
-            if (edgeBuilt != null) BufferRenderer.drawWithGlobalProgram(edgeBuilt);
+            // 3. Яркая тонкая центральная линия потока
+            drawBand(m, count, backX, backY, backZ, cam, now, firstPerson,
+                    -0.045f, 0.045f, coreR, coreG, coreB, 210, 210);
         } finally {
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);
@@ -183,13 +152,30 @@ public final class TrailRenderer {
         }
     }
 
-    private static int waveColor(int c1, int c2, float angle) {
-        float w = 0.5f + 0.5f * (float) Math.sin(angle);
-        int r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
-        int r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
-        int r = Math.round(r1 + (r2 - r1) * w);
-        int g = Math.round(g1 + (g2 - g1) * w);
-        int b = Math.round(b1 + (b2 - b1) * w);
-        return (r << 16) | (g << 8) | b;
+    private static void drawBand(Matrix4f m, int count, double headX, double headY, double headZ,
+                                 Vec3d cam, long now, boolean firstPerson,
+                                 float yOffA, float yOffB, int r, int g, int b, int alphaA, int alphaB) {
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
+        for (int i = 0; i <= count; i++) {
+            double x = (i == count) ? headX : POINTS.get(i).x;
+            double y = (i == count) ? headY : POINTS.get(i).y;
+            double z = (i == count) ? headZ : POINTS.get(i).z;
+            long ptTime = (i == count) ? now : POINTS.get(i).timeMs;
+
+            float t = (float) i / (float) count; // 0 = конец хвоста, 1 = спина игрока
+            float ageFade = Math.max(0f, 1f - (now - ptTime) / (float) MAX_AGE_MS);
+            float headFade = (firstPerson && t > 0.78f) ? Math.max(0f, (1f - t) / 0.22f) : 1f;
+            float fade = t * t * ageFade * headFade;
+
+            float taper = 0.25f + 0.75f * t;
+            float rx = (float) (x - cam.x);
+            float ry = (float) (y - cam.y);
+            float rz = (float) (z - cam.z);
+
+            buf.vertex(m, rx, ry + yOffA * taper, rz).color(r, g, b, Math.round(alphaA * fade));
+            buf.vertex(m, rx, ry + yOffB * taper, rz).color(r, g, b, Math.round(alphaB * fade));
+        }
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
     }
 }
