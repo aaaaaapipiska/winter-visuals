@@ -36,16 +36,24 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+       ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (guiKey.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ClickGuiScreen());
                 }
             }
+            if (CONFIG.autoSprint && client.player != null && client.currentScreen == null) {
+                if (client.options.forwardKey.isPressed()
+                        && !client.player.isSneaking()
+                        && !client.player.horizontalCollision
+                        && !client.player.isUsingItem()) {
+                    client.player.setSprinting(true);
+                }
+            }
             TargetTracker.tick(client);
             CrystalParticleRenderer.tick(client);
         });
-
+        
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient && entity instanceof LivingEntity target) {
                 TargetTracker.setTarget(target);

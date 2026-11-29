@@ -4,7 +4,10 @@
   "package": "com.snowless.visual.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "EntityStepSoundMixin"
+    "EntityStepSoundMixin",
+    "BackgroundRendererMixin",
+    "ClientWorldMixin",
+    "ClientWorldPropertiesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

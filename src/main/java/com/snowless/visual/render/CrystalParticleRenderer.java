@@ -1,6 +1,5 @@
 package com.snowless.visual.render;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
@@ -14,6 +13,7 @@ import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
@@ -22,21 +22,22 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 
-public class CrystalParticleRenderer {
-    private static final int MAX_AMBIENT = 45;
-    private static final int MAX_TOTAL = 85;
-    private static final List<Crystal> CRYSTALS = new ArrayList<>(MAX_TOTAL);
-    private static final Random RND = new Random();
+public final class CrystalParticleRenderer {
+    private static final Random RANDOM = new Random();
+    private static final List<Crystal> CRYSTALS = new ArrayList<>();
+    private static final int MAX_AMBIENT = 46;
 
     private static class Crystal {
         double x, y, z;
         double vx, vy, vz;
         float size;
-        float spinOffset;
-        int age;
-        int maxAge;
-        boolean hitParticle;
+        float rotY, rotSpeed;
+        float tiltX, tiltZ;
+        int age, maxAge;
+        boolean burst;
     }
+
+    private CrystalParticleRenderer() {}
 
     public static void tick(MinecraftClient client) {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.whiteCrystals || client.player == null || client.world == null) {
@@ -52,60 +53,62 @@ public class CrystalParticleRenderer {
             c.x += c.vx;
             c.y += c.vy;
             c.z += c.vz;
-            if (c.hitParticle) {
-                c.vx *= 0.92;
-                c.vy = c.vy * 0.92 - 0.004;
-                c.vz *= 0.92;
+            c.rotY += c.rotSpeed;
+
+            if (c.burst) {
+                c.vx *= 0.91;
+                c.vy = c.vy * 0.91 - 0.003;
+                c.vz *= 0.91;
+            } else {
+                c.vy = Math.sin(c.age * 0.07f + c.tiltX) * 0.008;
+                ambientCount++;
             }
+
             if (c.age >= c.maxAge) {
                 it.remove();
-            } else if (!c.hitParticle) {
-                ambientCount++;
             }
         }
 
-        // Плавно поддерживаем ~45 аккуратных белых кристалликов вокруг игрока
-        if (ambientCount < MAX_AMBIENT && CRYSTALS.size() < MAX_TOTAL) {
-            for (int i = 0; i < 2 && ambientCount < MAX_AMBIENT; i++) {
-                Crystal c = new Crystal();
-                double angle = RND.nextDouble() * Math.PI * 2.0;
-                double dist = 2.0 + RND.nextDouble() * 14.0;
-                c.x = client.player.getX() + Math.cos(angle) * dist;
-                c.y = client.player.getY() + 0.5 + RND.nextDouble() * 8.0;
-                c.z = client.player.getZ() + Math.sin(angle) * dist;
-                c.vx = (RND.nextDouble() - 0.5) * 0.014;
-                c.vy = -0.012 - RND.nextDouble() * 0.012;
-                c.vz = (RND.nextDouble() - 0.5) * 0.014;
-                c.size = 0.045f + RND.nextFloat() * 0.035f;
-                c.spinOffset = RND.nextFloat() * 6.28f;
-                c.maxAge = 80 + RND.nextInt(70);
-                c.hitParticle = false;
-                CRYSTALS.add(c);
-                ambientCount++;
-            }
+        while (ambientCount < MAX_AMBIENT) {
+            Crystal c = new Crystal();
+            double angle = RANDOM.nextDouble() * Math.PI * 2.0;
+            double dist = 1.8 + RANDOM.nextDouble() * 8.5;
+            c.x = client.player.getX() + Math.cos(angle) * dist;
+            c.y = client.player.getY() - 0.5 + RANDOM.nextDouble() * 4.8;
+            c.z = client.player.getZ() + Math.sin(angle) * dist;
+            c.vx = (RANDOM.nextDouble() - 0.5) * 0.012;
+            c.vy = (RANDOM.nextDouble() - 0.5) * 0.008;
+            c.vz = (RANDOM.nextDouble() - 0.5) * 0.012;
+            c.size = 0.065f + RANDOM.nextFloat() * 0.065f;
+            c.rotY = RANDOM.nextFloat() * 6.283f;
+            c.rotSpeed = (RANDOM.nextBoolean() ? 1f : -1f) * (0.04f + RANDOM.nextFloat() * 0.05f);
+            c.tiltX = (RANDOM.nextFloat() - 0.5f) * 0.55f;
+            c.tiltZ = (RANDOM.nextFloat() - 0.5f) * 0.55f;
+            c.maxAge = 70 + RANDOM.nextInt(90);
+            c.burst = false;
+            CRYSTALS.add(c);
+            ambientCount++;
         }
     }
 
     public static void spawnHitBurst(LivingEntity target) {
-        if (CRYSTALS.size() >= MAX_TOTAL) return;
-        double cx = target.getX();
-        double cy = target.getY() + target.getHeight() * 0.6;
-        double cz = target.getZ();
-
-        for (int i = 0; i < 10 && CRYSTALS.size() < MAX_TOTAL; i++) {
+        for (int i = 0; i < 14; i++) {
             Crystal c = new Crystal();
-            c.x = cx + (RND.nextDouble() - 0.5) * 0.4;
-            c.y = cy + (RND.nextDouble() - 0.5) * 0.4;
-            c.z = cz + (RND.nextDouble() - 0.5) * 0.4;
-            double a = RND.nextDouble() * Math.PI * 2.0;
-            double speed = 0.06 + RND.nextDouble() * 0.09;
-            c.vx = Math.cos(a) * speed;
-            c.vy = 0.04 + RND.nextDouble() * 0.08;
-            c.vz = Math.sin(a) * speed;
-            c.size = 0.06f + RND.nextFloat() * 0.04f;
-            c.spinOffset = RND.nextFloat() * 6.28f;
-            c.maxAge = 24 + RND.nextInt(14);
-            c.hitParticle = true;
+            c.x = target.getX() + (RANDOM.nextDouble() - 0.5) * 0.5;
+            c.y = target.getY() + target.getHeight() * (0.35 + RANDOM.nextDouble() * 0.45);
+            c.z = target.getZ() + (RANDOM.nextDouble() - 0.5) * 0.5;
+            double angle = RANDOM.nextDouble() * Math.PI * 2.0;
+            double speed = 0.06 + RANDOM.nextDouble() * 0.11;
+            c.vx = Math.cos(angle) * speed;
+            c.vy = 0.03 + RANDOM.nextDouble() * 0.09;
+            c.vz = Math.sin(angle) * speed;
+            c.size = 0.08f + RANDOM.nextFloat() * 0.06f;
+            c.rotY = RANDOM.nextFloat() * 6.283f;
+            c.rotSpeed = (RANDOM.nextBoolean() ? 1f : -1f) * 0.14f;
+            c.tiltX = (RANDOM.nextFloat() - 0.5f) * 0.8f;
+            c.tiltZ = (RANDOM.nextFloat() - 0.5f) * 0.8f;
+            c.maxAge = 24 + RANDOM.nextInt(16);
+            c.burst = true;
             CRYSTALS.add(c);
         }
     }
@@ -115,55 +118,43 @@ public class CrystalParticleRenderer {
         MatrixStack matrices = context.matrixStack();
         if (matrices == null) return;
 
-        Vec3d cam = context.camera().getPos();
         float tickDelta = context.tickCounter().getTickDelta(false);
-        float time = (System.currentTimeMillis() % 100000L) / 1000.0f;
+        Vec3d cam = context.camera().getPos();
 
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         RenderSystem.enableBlend();
-        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+        RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-        Matrix4f mat = matrices.peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
 
         for (Crystal c : CRYSTALS) {
             float life = (c.age + tickDelta) / (float) c.maxAge;
-            float alpha = life < 0.2f ? (life / 0.2f) : (life > 0.7f ? Math.max(0f, (1f - life) / 0.3f) : 1f);
-            alpha *= c.hitParticle ? 0.92f : 0.72f;
+            if (life >= 1f) continue;
 
-            float cx = (float) (c.x + c.vx * tickDelta - cam.x);
-            float cy = (float) (c.y + c.vy * tickDelta - cam.y);
-            float cz = (float) (c.z + c.vz * tickDelta - cam.z);
+            float fade = life < 0.18f ? (life / 0.18f) : (life > 0.72f ? (1f - (life - 0.72f) / 0.28f) : 1f);
+            float scale = c.size * (c.burst ? (1.15f - life * 0.55f) : (0.75f + 0.25f * fade));
 
-            float s = c.size;
-            float h = s * 1.65f; // вытянутый аккуратный кристалл-октаэдр
-            float rot = time * (c.hitParticle ? 4.5f : 1.6f) + c.spinOffset;
-            float cos = (float) Math.cos(rot) * s;
-            float sin = (float) Math.sin(rot) * s;
+            matrices.push();
+            matrices.translate(
+                    c.x + c.vx * tickDelta - cam.x,
+                    c.y + c.vy * tickDelta - cam.y,
+                    c.z + c.vz * tickDelta - cam.z
+            );
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation(c.rotY + c.rotSpeed * tickDelta));
+            matrices.multiply(RotationAxis.POSITIVE_X.rotation(c.tiltX));
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotation(c.tiltZ));
 
-            // 4 вершины пояса кристалла
-            float x0 = cx + cos, z0 = cz + sin;
-            float x1 = cx - sin, z1 = cz + cos;
-            float x2 = cx - cos, z2 = cz - sin;
-            float x3 = cx + sin, z3 = cz - cos;
+            Matrix4f m = matrices.peek().getPositionMatrix();
 
-            float topY = cy + h;
-            float botY = cy - h;
+            // Мягкая внешняя оболочка свечения
+            drawOctahedron(buf, m, scale * 1.42f, scale * 2.15f, Math.round(52 * fade), true);
+            // Основной объёмный 3D-кристалл с разной яркостью граней
+            drawOctahedron(buf, m, scale, scale * 1.65f, Math.round(230 * fade), false);
 
-            // Верхняя пирамида (чистый белый -> ледяной)
-            addTri(buf, mat, cx, topY, cz, x0, cy, z0, x1, cy, z1, alpha);
-            addTri(buf, mat, cx, topY, cz, x1, cy, z1, x2, cy, z2, alpha);
-            addTri(buf, mat, cx, topY, cz, x2, cy, z2, x3, cy, z3, alpha);
-            addTri(buf, mat, cx, topY, cz, x3, cy, z3, x0, cy, z0, alpha);
-
-            // Нижняя пирамида
-            addTri(buf, mat, cx, botY, cz, x1, cy, z1, x0, cy, z0, alpha * 0.85f);
-            addTri(buf, mat, cx, botY, cz, x2, cy, z2, x1, cy, z1, alpha * 0.85f);
-            addTri(buf, mat, cx, botY, cz, x3, cy, z3, x2, cy, z2, alpha * 0.85f);
-            addTri(buf, mat, cx, botY, cz, x0, cy, z0, x3, cy, z3, alpha * 0.85f);
+            matrices.pop();
         }
 
         BuiltBuffer built = buf.endNullable();
@@ -171,18 +162,42 @@ public class CrystalParticleRenderer {
             BufferRenderer.drawWithGlobalProgram(built);
         }
 
-        RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }
 
-    private static void addTri(BufferBuilder buf, Matrix4f mat,
-                               float ax, float ay, float az,
-                               float bx, float by, float bz,
-                               float cx, float cy, float cz, float alpha) {
-        buf.vertex(mat, ax, ay, az).color(1.0f, 1.0f, 1.0f, alpha);
-        buf.vertex(mat, bx, by, bz).color(0.78f, 0.93f, 1.0f, alpha * 0.75f);
-        buf.vertex(mat, cx, cy, cz).color(0.78f, 0.93f, 1.0f, alpha * 0.75f);
+    private static void drawOctahedron(BufferBuilder buf, Matrix4f m, float r, float h, int alpha, boolean glow) {
+        if (alpha <= 1) return;
+        float[][] eq = {
+                {r, 0f, 0f},
+                {0f, 0f, r},
+                {-r, 0f, 0f},
+                {0f, 0f, -r}
+        };
+
+        // Разная яркость 4 граней создаёт чёткий 3D-объём при вращении
+        int[][] topCols = glow
+                ? new int[][]{{175, 228, 255}, {175, 228, 255}, {175, 228, 255}, {175, 228, 255}}
+                : new int[][]{{255, 255, 255}, {222, 242, 255}, {182, 218, 248}, {235, 248, 255}};
+
+        int[][] botCols = glow
+                ? new int[][]{{140, 205, 255}, {140, 205, 255}, {140, 205, 255}, {140, 205, 255}}
+                : new int[][]{{205, 232, 255}, {165, 204, 242}, {135, 178, 225}, {185, 218, 248}};
+
+        for (int i = 0; i < 4; i++) {
+            float[] p1 = eq[i];
+            float[] p2 = eq[(i + 1) & 3];
+
+            int[] tc = topCols[i];
+            buf.vertex(m, 0f, h, 0f).color(tc[0], tc[1], tc[2], alpha);
+            buf.vertex(m, p1[0], p1[1], p1[2]).color(tc[0], tc[1], tc[2], alpha);
+            buf.vertex(m, p2[0], p2[1], p2[2]).color(tc[0], tc[1], tc[2], alpha);
+
+            int[] bc = botCols[i];
+            buf.vertex(m, 0f, -h, 0f).color(bc[0], bc[1], bc[2], alpha);
+            buf.vertex(m, p2[0], p2[1], p2[2]).color(bc[0], bc[1], bc[2], alpha);
+            buf.vertex(m, p1[0], p1[1], p1[2]).color(bc[0], bc[1], bc[2], alpha);
+        }
     }
 }

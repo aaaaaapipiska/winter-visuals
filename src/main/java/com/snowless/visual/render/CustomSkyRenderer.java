@@ -8,6 +8,7 @@ import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BufferRenderer;
 import net.minecraft.client.render.BuiltBuffer;
+import net.minecraft.client.render.Fog;
 import net.minecraft.client.render.Tessellator;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
@@ -16,25 +17,29 @@ import org.joml.Matrix4f;
 
 import java.util.Random;
 
-public class CustomSkyRenderer {
-    private static final int STAR_COUNT = 160;
+public final class CustomSkyRenderer {
+    private static final int STAR_COUNT = 220;
     private static final float[] STAR_X = new float[STAR_COUNT];
     private static final float[] STAR_Y = new float[STAR_COUNT];
     private static final float[] STAR_Z = new float[STAR_COUNT];
     private static final float[] STAR_SIZE = new float[STAR_COUNT];
+    private static final float[] STAR_PHASE = new float[STAR_COUNT];
 
     static {
-        Random rnd = new Random(202612L);
+        Random rnd = new Random(20261129L);
         for (int i = 0; i < STAR_COUNT; i++) {
-            double theta = rnd.nextDouble() * Math.PI * 2.0;
-            // Звёзды в верхней полусфере, выше яркой полосы горизонта
-            double phi = 0.18 + rnd.nextDouble() * (Math.PI * 0.44);
-            STAR_X[i] = (float) (Math.cos(phi) * Math.cos(theta));
-            STAR_Y[i] = (float) Math.sin(phi);
-            STAR_Z[i] = (float) (Math.cos(phi) * Math.sin(theta));
-            STAR_SIZE[i] = 0.45f + rnd.nextFloat() * 0.65f;
+            float theta = rnd.nextFloat() * (float) (Math.PI * 2.0);
+            float elev = 0.14f + rnd.nextFloat() * 0.84f;
+            float horiz = (float) Math.sqrt(1.0f - elev * elev);
+            STAR_X[i] = (float) Math.cos(theta) * horiz;
+            STAR_Y[i] = elev;
+            STAR_Z[i] = (float) Math.sin(theta) * horiz;
+            STAR_SIZE[i] = 0.35f + rnd.nextFloat() * 0.55f;
+            STAR_PHASE[i] = rnd.nextFloat() * 6.283f;
         }
     }
+
+    private CustomSkyRenderer() {}
 
     public static void render(WorldRenderContext context) {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customSky) return;
@@ -42,95 +47,150 @@ public class CustomSkyRenderer {
         MatrixStack matrices = context.matrixStack();
         if (client.world == null || matrices == null) return;
 
-        // Радиус строго за всеми прогруженными чанками, но ближе дальней плоскости отсечения
-        int rd = client.options.getClampedViewDistance();
-        float radius = Math.max(64.0f, rd * 36.0f);
+        float viewDist = client.options.getClampedViewDistance() * 16.0f;
+        // Сфера всегда позади чанков, но строго внутри дальней плоскости отсечения
+        float radius = Math.max(95.0f, viewDist * 2.2f);
 
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+        int fogRgb = SnowlessClient.CONFIG.getFogColor();
+        float fr = ((fogRgb >> 16) & 0xFF) / 255.0f;
+        float fg = ((fogRgb >> 8) & 0xFF) / 255.0f;
+        float fb = (fogRgb & 0xFF) / 255.0f;
 
-        Matrix4f mat = matrices.peek().getPositionMatrix();
-        Tessellator tessellator = Tessellator.getInstance();
+        boolean nightOrStorm = SnowlessClient.CONFIG.stormMood || SnowlessClient.CONFIG.timeMode == 2;
+        float midMult = nightOrStorm ? 0.62f : 0.92f;
+        float zenMult = nightOrStorm ? 0.28f : 0.55f;
 
-        // 1. Статичный гладкий зимний купол (тёмный космос сверху -> ледяное белое свечение на горизонте)
-        BufferBuilder buf = tessellator.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        int slices = 24;
-        float[] pitches = {-1.57f, -0.35f, -0.05f, 0.08f, 0.28f, 0.65f, 1.57f};
-        float[][] colors = {
-                {0.05f, 0.07f, 0.11f}, // глубокий низ
-                {0.62f, 0.72f, 0.84f}, // нижнее свечение
-                {0.93f, 0.96f, 1.00f}, // яркий белый горизонт
-                {0.88f, 0.94f, 1.00f}, // ледяная кромка
-                {0.38f, 0.46f, 0.60f}, // плавный переход
-                {0.08f, 0.10f, 0.16f}, // ночное небо
-                {0.03f, 0.04f, 0.07f}  // зенит
-        };
+        Fog prevFog = RenderSystem.getShaderFog();
+        try {
+            // Отключаем туман на время рисования купола, чтобы ванильный туман не перекрыл небо
+            RenderSystem.setShaderFog(Fog.DUMMY);
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-        for (int p = 0; p < pitches.length - 1; p++) {
-            float y1 = (float) Math.sin(pitches[p]) * radius;
-            float r1 = (float) Math.cos(pitches[p]) * radius;
-            float y2 = (float) Math.sin(pitches[p + 1]) * radius;
-            float r2 = (float) Math.cos(pitches[p + 1]) * radius;
+            Matrix4f m = matrices.peek().getPositionMatrix();
+            BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
 
-            float[] c1 = colors[p];
-            float[] c2 = colors[p + 1];
+            int rings = 12;
+            int sectors = 24;
+            for (int r = 0; r < rings; r++) {
+                float phi0 = (float) (-Math.PI * 0.5 + Math.PI * r / rings);
+                float phi1 = (float) (-Math.PI * 0.5 + Math.PI * (r + 1) / rings);
 
-            for (int s = 0; s < slices; s++) {
-                float a1 = (float) (s * Math.PI * 2.0 / slices);
-                float a2 = (float) ((s + 1) * Math.PI * 2.0 / slices);
-                float cos1 = (float) Math.cos(a1), sin1 = (float) Math.sin(a1);
-                float cos2 = (float) Math.cos(a2), sin2 = (float) Math.sin(a2);
+                float y0 = (float) Math.sin(phi0);
+                float y1 = (float) Math.sin(phi1);
+                float rad0 = (float) Math.cos(phi0) * radius;
+                float rad1 = (float) Math.cos(phi1) * radius;
 
-                buf.vertex(mat, cos1 * r1, y1, sin1 * r1).color(c1[0], c1[1], c1[2], 1.0f);
-                buf.vertex(mat, cos2 * r1, y1, sin2 * r1).color(c1[0], c1[1], c1[2], 1.0f);
-                buf.vertex(mat, cos2 * r2, y2, sin2 * r2).color(c2[0], c2[1], c2[2], 1.0f);
-                buf.vertex(mat, cos1 * r2, y2, sin1 * r2).color(c2[0], c2[1], c2[2], 1.0f);
+                int c0 = skyColorAt(y0, fr, fg, fb, midMult, zenMult);
+                int c1 = skyColorAt(y1, fr, fg, fb, midMult, zenMult);
+
+                for (int s = 0; s < sectors; s++) {
+                    float t0 = (float) (2.0 * Math.PI * s / sectors);
+                    float t1 = (float) (2.0 * Math.PI * (s + 1) / sectors);
+
+                    float x00 = (float) Math.cos(t0) * rad0, z00 = (float) Math.sin(t0) * rad0;
+                    float x01 = (float) Math.cos(t1) * rad0, z01 = (float) Math.sin(t1) * rad0;
+                    float x10 = (float) Math.cos(t0) * rad1, z10 = (float) Math.sin(t0) * rad1;
+                    float x11 = (float) Math.cos(t1) * rad1, z11 = (float) Math.sin(t1) * rad1;
+
+                    putVertex(buf, m, x00, y0 * radius, z00, c0);
+                    putVertex(buf, m, x01, y0 * radius, z01, c0);
+                    putVertex(buf, m, x11, y1 * radius, z11, c1);
+
+                    putVertex(buf, m, x00, y0 * radius, z00, c0);
+                    putVertex(buf, m, x11, y1 * radius, z11, c1);
+                    putVertex(buf, m, x10, y1 * radius, z10, c1);
+                }
             }
+
+            // Звёзды на верхнем куполе
+            float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
+            float starDist = radius * 0.94f;
+            float starOpacity = nightOrStorm ? 1.0f : 0.45f;
+
+            for (int i = 0; i < STAR_COUNT; i++) {
+                float nx = STAR_X[i], ny = STAR_Y[i], nz = STAR_Z[i];
+                float cx = nx * starDist, cy = ny * starDist, cz = nz * starDist;
+
+                // Два перпендикулярных вектора для плоской звезды, повёрнутой к игроку
+                float ux = -nz, uy = 0f, uz = nx;
+                float uLen = (float) Math.sqrt(ux * ux + uz * uz);
+                if (uLen < 0.001f) continue;
+                ux /= uLen; uz /= uLen;
+
+                float vx = ny * uz - nz * uy;
+                float vy = nz * ux - nx * uz;
+                float vz = nx * uy - ny * ux;
+
+                float twinkle = 0.55f + 0.45f * (float) Math.sin(timeSec * 2.2f + STAR_PHASE[i]);
+                float sz = STAR_SIZE[i] * (radius / 120.0f);
+                int alpha = Math.round(235f * twinkle * starOpacity);
+                int starCol = (alpha << 24) | 0xE6F4FF;
+
+                float ax = cx - (ux + vx) * sz, ay = cy - (uy + vy) * sz, az = cz - (uz + vz) * sz;
+                float bx = cx + (ux - vx) * sz, by = cy + (uy - vy) * sz, bz = cz + (uz - vz) * sz;
+                float dx = cx + (ux + vx) * sz, dy = cy + (uy + vy) * sz, dz = cz + (uz + vz) * sz;
+                float ex = cx - (ux - vx) * sz, ey = cy - (uy - vy) * sz, ez = cz - (uz - vz) * sz;
+
+                putVertex(buf, m, ax, ay, az, starCol);
+                putVertex(buf, m, bx, by, bz, starCol);
+                putVertex(buf, m, dx, dy, dz, starCol);
+
+                putVertex(buf, m, ax, ay, az, starCol);
+                putVertex(buf, m, dx, dy, dz, starCol);
+                putVertex(buf, m, ex, ey, ez, starCol);
+            }
+
+            BuiltBuffer built = buf.endNullable();
+            if (built != null) {
+                BufferRenderer.drawWithGlobalProgram(built);
+            }
+        } finally {
+            RenderSystem.setShaderFog(prevFog);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
         }
-        BuiltBuffer domeBuilt = buf.endNullable();
-        if (domeBuilt != null) {
-            BufferRenderer.drawWithGlobalProgram(domeBuilt);
+    }
+
+    private static int skyColorAt(float y, float fr, float fg, float fb, float midMult, float zenMult) {
+        if (y <= 0.02f) {
+            return packRgb(fr, fg, fb);
         }
-
-        // 2. Лёгкие статичные звёзды с плавным мерцанием
-        float starDist = radius * 0.95f;
-        float timeSec = (System.currentTimeMillis() % 60000L) / 1000.0f;
-        BufferBuilder starBuf = tessellator.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-
-        for (int i = 0; i < STAR_COUNT; i++) {
-            float sx = STAR_X[i] * starDist;
-            float sy = STAR_Y[i] * starDist;
-            float sz = STAR_Z[i] * starDist;
-            float size = STAR_SIZE[i] * (starDist / 160.0f);
-
-            // Строим ортогональную плоскость, смотрящую на игрока
-            float lenXZ = (float) Math.sqrt(STAR_X[i] * STAR_X[i] + STAR_Z[i] * STAR_Z[i]);
-            float rx = lenXZ > 0.001f ? -STAR_Z[i] / lenXZ : 1f;
-            float rz = lenXZ > 0.001f ? STAR_X[i] / lenXZ : 0f;
-
-            float ux = -STAR_Y[i] * rz;
-            float uy = lenXZ;
-            float uz = STAR_Y[i] * rx;
-
-            float twinkle = 0.55f + 0.45f * (float) Math.sin(timeSec * 2.0f + i * 1.7f);
-
-            starBuf.vertex(mat, sx + (-rx - ux) * size, sy + (-uy) * size, sz + (-rz - uz) * size).color(0.95f, 0.98f, 1.0f, twinkle);
-            starBuf.vertex(mat, sx + (rx - ux) * size, sy + (-uy) * size, sz + (rz - uz) * size).color(0.95f, 0.98f, 1.0f, twinkle);
-            starBuf.vertex(mat, sx + (rx + ux) * size, sy + (uy) * size, sz + (rz + uz) * size).color(0.95f, 0.98f, 1.0f, twinkle);
-            starBuf.vertex(mat, sx + (-rx + ux) * size, sy + (uy) * size, sz + (-rz + uz) * size).color(0.95f, 0.98f, 1.0f, twinkle);
+        float r, g, b;
+        if (y < 0.35f) {
+            float t = (y - 0.02f) / 0.33f;
+            float m = 1.0f + (midMult - 1.0f) * t;
+            r = fr * m;
+            g = fg * m;
+            b = fb * m;
+        } else {
+            float t = Math.min(1.0f, (y - 0.35f) / 0.65f);
+            float m = midMult + (zenMult - midMult) * t;
+            r = fr * m;
+            g = fg * m;
+            b = Math.min(1.0f, fb * m + 0.04f * t);
         }
+        return packRgb(r, g, b);
+    }
 
-        BuiltBuffer starBuilt = starBuf.endNullable();
-        if (starBuilt != null) {
-            BufferRenderer.drawWithGlobalProgram(starBuilt);
-        }
+    private static int packRgb(float r, float g, float b) {
+        int ri = Math.max(0, Math.min(255, Math.round(r * 255f)));
+        int gi = Math.max(0, Math.min(255, Math.round(g * 255f)));
+        int bi = Math.max(0, Math.min(255, Math.round(b * 255f)));
+        return 0xFF000000 | (ri << 16) | (gi << 8) | bi;
+    }
 
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+    private static void putVertex(BufferBuilder buf, Matrix4f m, float x, float y, float z, int argb) {
+        buf.vertex(m, x, y, z).color(
+                (argb >>> 16) & 0xFF,
+                (argb >>> 8) & 0xFF,
+                argb & 0xFF,
+                (argb >>> 24) & 0xFF
+        );
     }
 }
