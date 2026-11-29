@@ -47,9 +47,17 @@ public final class ChinaHatRenderer {
         int rimR = lerpInt(br, 255, 0.72f), rimG = lerpInt(bg, 255, 0.72f), rimB = lerpInt(bb, 255, 0.72f);
         int underR = Math.round(br * 0.45f), underG = Math.round(bg * 0.45f), underB = Math.round(bb * 0.45f);
 
-        float radius = 0.62f;
+       float radius = 0.62f;
         float height = 0.33f;
         int segments = 48;
+        float op = SnowlessClient.CONFIG.getHatOpacity();
+
+        int underTopA = Math.round(220 * op);
+        int underBotA = Math.round(200 * op);
+        int coneTopA = Math.round(240 * op);
+        int coneBotA = Math.round(222 * op);
+        int rimInA = Math.round(245 * op);
+        int rimOutA = Math.round(235 * op);
 
         Fog prevFog = RenderSystem.getShaderFog();
         matrices.push();
@@ -65,40 +73,41 @@ public final class ChinaHatRenderer {
 
             Matrix4f m = matrices.peek().getPositionMatrix();
 
-            // 1. Внутренняя подкладка конуса (даёт читаемую глубину снизу)
+            // 1. Внутренняя подкладка конуса
             BufferBuilder underBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
-            underBuf.vertex(m, 0f, height - 0.015f, 0f).color(underR, underG, underB, 220);
+            underBuf.vertex(m, 0f, height - 0.015f, 0f).color(underR, underG, underB, underTopA);
             for (int i = 0; i <= segments; i++) {
                 float a = (float) (i * 2.0 * Math.PI / segments);
                 underBuf.vertex(m, (float) Math.cos(a) * (radius - 0.01f), -0.004f, (float) Math.sin(a) * (radius - 0.01f))
-                        .color(underR, underG, underB, 200);
+                        .color(underR, underG, underB, underBotA);
             }
             BuiltBuffer underBuilt = underBuf.endNullable();
             if (underBuilt != null) BufferRenderer.drawWithGlobalProgram(underBuilt);
 
-            // 2. Плотный внешний конус шляпы
+            // 2. Внешний конус шляпы
             BufferBuilder coneBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
-            coneBuf.vertex(m, 0f, height, 0f).color(topR, topG, topB, 240);
+            coneBuf.vertex(m, 0f, height, 0f).color(topR, topG, topB, coneTopA);
             for (int i = 0; i <= segments; i++) {
                 float a = (float) (i * 2.0 * Math.PI / segments);
                 coneBuf.vertex(m, (float) Math.cos(a) * radius, 0f, (float) Math.sin(a) * radius)
-                        .color(br, bg, bb, 222);
+                        .color(br, bg, bb, coneBotA);
             }
             BuiltBuffer coneBuilt = coneBuf.endNullable();
             if (coneBuilt != null) BufferRenderer.drawWithGlobalProgram(coneBuilt);
 
-            // 3. Яркий светящийся ободок по краю полей
+            // 3. Светящийся ободок по краю
             BufferBuilder rimBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
             for (int i = 0; i <= segments; i++) {
                 float a = (float) (i * 2.0 * Math.PI / segments);
                 float cos = (float) Math.cos(a);
                 float sin = (float) Math.sin(a);
-                rimBuf.vertex(m, cos * (radius - 0.032f), 0.004f, sin * (radius - 0.032f)).color(rimR, rimG, rimB, 245);
-                rimBuf.vertex(m, cos * (radius + 0.014f), -0.002f, sin * (radius + 0.014f)).color(rimR, rimG, rimB, 235);
+                rimBuf.vertex(m, cos * (radius - 0.032f), 0.004f, sin * (radius - 0.032f)).color(rimR, rimG, rimB, rimInA);
+                rimBuf.vertex(m, cos * (radius + 0.014f), -0.002f, sin * (radius + 0.014f)).color(rimR, rimG, rimB, rimOutA);
             }
             BuiltBuffer rimBuilt = rimBuf.endNullable();
             if (rimBuilt != null) BufferRenderer.drawWithGlobalProgram(rimBuilt);
         } finally {
+            
             matrices.pop();
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);

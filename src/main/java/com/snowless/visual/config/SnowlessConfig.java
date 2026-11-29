@@ -30,18 +30,51 @@ public class SnowlessConfig {
             "Сервер", "День", "Ночь"
     };
 
+    // Палитры градиента для подсветки блоков и тропы (цвет A <-> цвет B)
+    public static final String[] PALETTE_NAMES = {
+            "Голубо-белый", "Красно-чёрный", "Мятно-жёлтый", "Неон", "Закат", "Север"
+    };
+    public static final int[] PALETTE_START = {
+            0x38C6FF, 0xFF1F3D, 0x38FFBE, 0x8A3DFF, 0xFF551A, 0x00F0FF
+    };
+    public static final int[] PALETTE_END = {
+            0xF2FAFF, 0x160910, 0xFFE84D, 0xFF4DC4, 0xFFD24D, 0x6B4DFF
+    };
+
+    // Цвета заливки игрока при ударе
+    public static final String[] HIT_COLOR_NAMES = {
+            "Красный", "Чёрный", "Синий", "Белый", "Фиолет", "Мята"
+    };
+    public static final int[] HIT_COLORS = {
+            0xFF2438, 0x0A0C12, 0x2E7BFF, 0xFFFFFF, 0xA855FF, 0x38FFBE
+    };
+
+    // Мир
     public boolean customSky = true;
     public boolean customFog = true;
     public boolean stormMood = true;
     public int fogColorIndex = 0;
     public int timeMode = 0; // 0 = Сервер, 1 = День, 2 = Ночь
-
     public boolean whiteCrystals = true;
-    public boolean targetEsp = true;
+    public boolean snowSteps = true;
+
+    // Игрок
     public boolean chinaHat = true;
     public int hatColorIndex = 0;
-    public boolean snowSteps = true;
+    public float hatOpacity = 0.85f; // 0.15 .. 1.0
+    public boolean playerTrail = true;
+    public boolean targetEsp = true;
+    public int hitCrystalCount = 5;  // 0 .. 20
     public boolean autoSprint = true;
+
+    // Рендер
+    public boolean noFireOverlay = true;
+    public boolean blockOverlay = true;
+    public int blockPaletteIndex = 0;
+    public boolean hitColor = true;
+    public int hitColorIndex = 0;
+
+    // Интерфейс
     public boolean hud = true;
 
     public int getHatColor() {
@@ -50,6 +83,10 @@ public class SnowlessConfig {
 
     public String getHatColorName() {
         return HAT_COLOR_NAMES[Math.floorMod(hatColorIndex, HAT_COLOR_NAMES.length)];
+    }
+
+    public float getHatOpacity() {
+        return Math.max(0.15f, Math.min(1.0f, hatOpacity));
     }
 
     public int getFogColor() {
@@ -64,12 +101,40 @@ public class SnowlessConfig {
         return TIME_MODE_NAMES[Math.floorMod(timeMode, TIME_MODE_NAMES.length)];
     }
 
+    public int getPaletteStart() {
+        return PALETTE_START[Math.floorMod(blockPaletteIndex, PALETTE_START.length)];
+    }
+
+    public int getPaletteEnd() {
+        return PALETTE_END[Math.floorMod(blockPaletteIndex, PALETTE_END.length)];
+    }
+
+    public String getPaletteName() {
+        return PALETTE_NAMES[Math.floorMod(blockPaletteIndex, PALETTE_NAMES.length)];
+    }
+
+    public int getHitColor() {
+        return HIT_COLORS[Math.floorMod(hitColorIndex, HIT_COLORS.length)];
+    }
+
+    public String getHitColorName() {
+        return HIT_COLOR_NAMES[Math.floorMod(hitColorIndex, HIT_COLOR_NAMES.length)];
+    }
+
+    public int getHitCrystalCount() {
+        return Math.max(0, Math.min(20, hitCrystalCount));
+    }
+
     public static SnowlessConfig load() {
         if (Files.exists(FILE)) {
             try {
                 String json = Files.readString(FILE);
                 SnowlessConfig cfg = GSON.fromJson(json, SnowlessConfig.class);
-                if (cfg != null) return cfg;
+                if (cfg != null) {
+                    if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
+                    cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
+                    return cfg;
+                }
             } catch (Exception ignored) {
             }
         }

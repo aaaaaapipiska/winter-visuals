@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
+import java.util.function.DoubleSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -20,58 +22,85 @@ public class ClickGuiScreen extends Screen {
         ALL("Все"),
         WORLD("Мир"),
         COMBAT("Игрок"),
+        RENDER("Рендер"),
         HUD("Интерфейс");
 
         final String title;
         Category(String title) { this.title = title; }
     }
 
-    private enum ItemType { TOGGLE, COLOR, MODE }
+    private enum ItemType { TOGGLE, COLOR, PALETTE, MODE, SLIDER }
 
     private static class ModuleItem {
         final String name;
         final String subtitle;
         final Category category;
         final ItemType type;
-        final BooleanSupplier boolGetter;
-        final Consumer<Boolean> boolSetter;
-        final Runnable onCycle;
-        final Supplier<String> valueLabel;
-        final IntSupplier colorSupplier;
+
+        BooleanSupplier boolGetter;
+        Consumer<Boolean> boolSetter;
+        Runnable onCycle;
+        Supplier<String> valueLabel;
+        IntSupplier colorA;
+        IntSupplier colorB;
+        DoubleSupplier sliderGetter; // 0.0 .. 1.0
+        DoubleConsumer sliderSetter;
+
         float toggleAnim;
         float hoverAnim;
+        float lastCardX, lastCardW;
 
         static ModuleItem toggle(String name, String subtitle, Category cat, BooleanSupplier g, Consumer<Boolean> s) {
-            ModuleItem m = new ModuleItem(name, subtitle, cat, ItemType.TOGGLE, g, s, null, null, null);
+            ModuleItem m = new ModuleItem(name, subtitle, cat, ItemType.TOGGLE);
+            m.boolGetter = g;
+            m.boolSetter = s;
             m.toggleAnim = g.getAsBoolean() ? 1f : 0f;
             return m;
         }
 
         static ModuleItem color(String name, String subtitle, Category cat, Runnable onCycle, Supplier<String> label, IntSupplier col) {
-            return new ModuleItem(name, subtitle, cat, ItemType.COLOR, null, null, onCycle, label, col);
+            ModuleItem m = new ModuleItem(name, subtitle, cat, ItemType.COLOR);
+            m.onCycle = onCycle;
+            m.valueLabel = label;
+            m.colorA = col;
+            return m;
+        }
+
+        static ModuleItem palette(String name, String subtitle, Category cat, Runnable onCycle, Supplier<String> label, IntSupplier colA, IntSupplier colB) {
+            ModuleItem m = new ModuleItem(name, subtitle, cat, ItemType.PALETTE);
+            m.onCycle = onCycle;
+            m.valueLabel = label;
+            m.colorA = colA;
+            m.colorB = colB;
+            return m;
         }
 
         static ModuleItem mode(String name, String subtitle, Category cat, Runnable onCycle, Supplier<String> label) {
-            return new ModuleItem(name, subtitle, cat, ItemType.MODE, null, null, onCycle, label, null);
+            ModuleItem m = new ModuleItem(name, subtitle, cat, ItemType.MODE);
+            m.onCycle = onCycle;
+            m.valueLabel = label;
+            return m;
         }
 
-        private ModuleItem(String name, String subtitle, Category category, ItemType type,
-                           BooleanSupplier boolGetter, Consumer<Boolean> boolSetter,
-                           Runnable onCycle, Supplier<String> valueLabel, IntSupplier colorSupplier) {
+        static ModuleItem slider(String name, Category cat, DoubleSupplier getter, DoubleConsumer setter, Supplier<String> label) {
+            ModuleItem m = new ModuleItem(name, "", cat, ItemType.SLIDER);
+            m.sliderGetter = getter;
+            m.sliderSetter = setter;
+            m.valueLabel = label;
+            return m;
+        }
+
+        private ModuleItem(String name, String subtitle, Category category, ItemType type) {
             this.name = name;
             this.subtitle = subtitle;
             this.category = category;
             this.type = type;
-            this.boolGetter = boolGetter;
-            this.boolSetter = boolSetter;
-            this.onCycle = onCycle;
-            this.valueLabel = valueLabel;
-            this.colorSupplier = colorSupplier;
         }
     }
 
     private final List<ModuleItem> modules = new ArrayList<>();
     private Category selectedCategory = Category.ALL;
+    private ModuleItem draggingSlider = null;
     private float openAnim = 0f;
     private float scrollY = 0f;
     private float targetScrollY = 0f;
@@ -85,7 +114,42 @@ public class ClickGuiScreen extends Screen {
     private void initModules() {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
-        // Мир и атмосфера
+        // Рендер (огонь, подсветка блоков, цвет удара)
+        modules.add(ModuleItem.toggle("Скрыть огонь", "Убрать пламя на экране", Category.RENDER,
+                () -> c.noFireOverlay, v -> { c.noFireOverlay = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Подсветка блока", "Градиент как в Pulse", Category.RENDER,
+                () -> c.blockOverlay, v -> { c.blockOverlay = v; c.save(); }));
+        modules.add(ModuleItem.palette("Палитра блока", "Для блока и тропы", Category.RENDER,
+                () -> { c.blockPaletteIndex = (c.blockPaletteIndex + 1) % SnowlessConfig.PALETTE_NAMES.length; c.save(); },
+                c::getPaletteName, c::getPaletteStart, c::getPaletteEnd));
+        modules.add(ModuleItem.toggle("Цвет при ударе", "Заливка врага на 1с", Category.RENDER,
+                () -> c.hitColor, v -> { c.hitColor = v; c.save(); }));
+        modules.add(ModuleItem.color("Оттенок удара", "Нажми для смены", Category.RENDER,
+                () -> { c.hitColorIndex = (c.hitColorIndex + 1) % SnowlessConfig.HIT_COLORS.length; c.save(); },
+                c::getHitColorName, c::getHitColor));
+
+        // Игрок (шляпа, прозрачность, тропа, кристаллы удара, автобег)
+        modules.add(ModuleItem.toggle("Ледяная шляпа", "Конус от 3-го лица", Category.COMBAT,
+                () -> c.chinaHat, v -> { c.chinaHat = v; c.save(); }));
+        modules.add(ModuleItem.color("Цвет шляпы", "Нажми для смены", Category.COMBAT,
+                () -> { c.hatColorIndex = (c.hatColorIndex + 1) % SnowlessConfig.HAT_COLORS.length; c.save(); },
+                c::getHatColorName, c::getHatColor));
+        modules.add(ModuleItem.slider("Плотность шляпы", Category.COMBAT,
+                () -> (c.getHatOpacity() - 0.15f) / 0.85f,
+                t -> c.hatOpacity = 0.15f + (float) t * 0.85f,
+                () -> Math.round(c.getHatOpacity() * 100f) + "%"));
+        modules.add(ModuleItem.toggle("Тропа игрока", "След 3-4 блока", Category.COMBAT,
+                () -> c.playerTrail, v -> { c.playerTrail = v; c.save(); }));
+        modules.add(ModuleItem.slider("Гемы при ударе", Category.COMBAT,
+                () -> c.getHitCrystalCount() / 20.0,
+                t -> c.hitCrystalCount = (int) Math.round(t * 20.0),
+                () -> c.getHitCrystalCount() == 0 ? "Выкл" : c.getHitCrystalCount() + " шт"));
+        modules.add(ModuleItem.toggle("Кольца цели", "Свечение врага", Category.COMBAT,
+                () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Автобег", "Спринт без сброса", Category.COMBAT,
+                () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
+
+        // Мир (небо, туман, буря, время, кристаллы, снег)
         modules.add(ModuleItem.toggle("Зимнее небо", "Купол и звёзды", Category.WORLD,
                 () -> c.customSky, v -> { c.customSky = v; c.save(); }));
         modules.add(ModuleItem.toggle("Густой туман", "Плавная дымка вокруг", Category.WORLD,
@@ -103,17 +167,6 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Хруст снега", "Шаги по блокам", Category.WORLD,
                 () -> c.snowSteps, v -> { c.snowSteps = v; c.save(); }));
 
-        // Игрок и PvP
-        modules.add(ModuleItem.toggle("Ледяная шляпа", "Плотный конус F5", Category.COMBAT,
-                () -> c.chinaHat, v -> { c.chinaHat = v; c.save(); }));
-        modules.add(ModuleItem.color("Цвет шляпы", "Нажми для смены", Category.COMBAT,
-                () -> { c.hatColorIndex = (c.hatColorIndex + 1) % SnowlessConfig.HAT_COLORS.length; c.save(); },
-                c::getHatColorName, c::getHatColor));
-        modules.add(ModuleItem.toggle("Кольца цели", "Свечение врага", Category.COMBAT,
-                () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Автобег", "Спринт без сброса", Category.COMBAT,
-                () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
-
         // Интерфейс
         modules.add(ModuleItem.toggle("Зимний HUD", "Островок и цель", Category.HUD,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
@@ -130,7 +183,7 @@ public class ClickGuiScreen extends Screen {
 
     private float getMaxScroll(int itemCount, float cardH, float cardGap, float viewportH) {
         int rows = (itemCount + 1) / 2;
-        float totalH = rows * cardH + Math.max(0, rows - 1) * cardGap + 6f;
+        float totalH = rows * cardH + Math.max(0, rows - 1) * cardGap + 8f;
         return Math.max(0f, totalH - viewportH);
     }
 
@@ -151,8 +204,8 @@ public class ClickGuiScreen extends Screen {
 
         context.fill(0, 0, this.width, this.height, GlassUi.applyAlpha(0x78050A14, ease));
 
-        float panelW = Math.min(476f, this.width - 24f);
-        float panelH = Math.min(286f, this.height - 24f);
+        float panelW = Math.min(484f, this.width - 20f);
+        float panelH = Math.min(296f, this.height - 20f);
         float px = (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
 
@@ -163,8 +216,8 @@ public class ClickGuiScreen extends Screen {
 
         float contentX = px + sideW + 14f;
         float contentW = panelW - sideW - 24f;
-        float cardsStartY = py + 48f;
-        float viewportH = panelH - 58f;
+        float cardsStartY = py + 46f;
+        float viewportH = panelH - 56f;
 
         List<ModuleItem> visible = getVisibleModules();
         float cardGap = 9f;
@@ -180,10 +233,10 @@ public class ClickGuiScreen extends Screen {
         context.getMatrices().scale(scale, scale, 1f);
         context.getMatrices().translate(-(px + panelW * 0.5f), -(py + panelH * 0.5f), 0f);
 
-        // Главное окно Liquid Glass и левый каталог
+        // Главное стеклянное окно и левый каталог
         GlassUi.drawGlassPanel(context, px, py, panelW, panelH, 18f,
                 GlassUi.applyAlpha(0xCC0D1829, ease),
-                GlassUi.applyAlpha(0xDA080F1C, ease),
+                GlassUi.applyAlpha(0xDC080F1C, ease),
                 GlassUi.applyAlpha(0x55A8D8FF, ease));
 
         GlassUi.drawGlassPanel(context, sideX, sideY, sideW - 4f, sideH, 14f,
@@ -191,49 +244,48 @@ public class ClickGuiScreen extends Screen {
                 GlassUi.applyAlpha(0x550C1628, ease),
                 GlassUi.applyAlpha(0x33A8D8FF, ease));
 
-        // Пункты каталога слева
-        float catY = sideY + 52f;
+        float catY = sideY + 48f;
         for (Category cat : Category.values()) {
             boolean active = (cat == selectedCategory);
-            boolean hovered = isInside(mouseX, mouseY, sideX + 8f, catY, sideW - 20f, 27f);
+            boolean hovered = isInside(mouseX, mouseY, sideX + 8f, catY, sideW - 20f, 25f);
             if (active) {
-                GlassUi.drawGlassPanel(context, sideX + 8f, catY, sideW - 20f, 27f, 11f,
+                GlassUi.drawGlassPanel(context, sideX + 8f, catY, sideW - 20f, 25f, 10f,
                         GlassUi.applyAlpha(0x883CA4FF, ease),
                         GlassUi.applyAlpha(0x551F62B5, ease),
                         GlassUi.applyAlpha(0x99BEE6FF, ease));
-                GlassUi.drawCircle(context, sideX + 18f, catY + 13.5f, 2.5f, GlassUi.applyAlpha(0xFFE6F7FF, ease));
+                GlassUi.drawCircle(context, sideX + 18f, catY + 12.5f, 2.4f, GlassUi.applyAlpha(0xFFE6F7FF, ease));
             } else if (hovered) {
-                GlassUi.drawRoundedRect(context, sideX + 8f, catY, sideW - 20f, 27f, 11f,
+                GlassUi.drawRoundedRect(context, sideX + 8f, catY, sideW - 20f, 25f, 10f,
                         GlassUi.applyAlpha(0x28A8D8FF, ease));
             }
-            catY += 33f;
+            catY += 30f;
         }
 
-        // Текст логотипа, категорий и шапки раздела
-        GlassUi.drawText(context, this.textRenderer, "Snowless", sideX + 14f, sideY + 10f,
+        // Логотип, категории, шапка
+        GlassUi.drawText(context, this.textRenderer, "Snowless", sideX + 14f, sideY + 9f,
                 GlassUi.applyAlpha(0xFFF2F8FF, ease), 1.15f);
-        GlassUi.drawText(context, this.textRenderer, "winter visual", sideX + 15f, sideY + 27f,
+        GlassUi.drawText(context, this.textRenderer, "winter visual", sideX + 15f, sideY + 25f,
                 GlassUi.applyAlpha(0xFF7EC8FF, ease), 0.72f);
 
-        catY = sideY + 52f;
+        catY = sideY + 48f;
         for (Category cat : Category.values()) {
             boolean active = (cat == selectedCategory);
             int textCol = active ? 0xFFFFFFFF : 0xFFA6BCD6;
             float textOffsetX = active ? 25f : 16f;
-            GlassUi.drawText(context, this.textRenderer, cat.title, sideX + textOffsetX, catY + 8f,
-                    GlassUi.applyAlpha(textCol, ease), 0.90f);
-            catY += 33f;
+            GlassUi.drawText(context, this.textRenderer, cat.title, sideX + textOffsetX, catY + 7f,
+                    GlassUi.applyAlpha(textCol, ease), 0.88f);
+            catY += 30f;
         }
 
-        GlassUi.drawText(context, this.textRenderer, selectedCategory.title, contentX + 2f, py + 14f,
-                GlassUi.applyAlpha(0xFFEAF5FF, ease), 1.10f);
-        String hint = maxScroll > 1f ? "Колёсико мыши — прокрутка списка" : "Кликни по карточке для смены";
-        GlassUi.drawText(context, this.textRenderer, hint, contentX + 2f, py + 31f,
-                GlassUi.applyAlpha(0xFF7D97B8, ease), 0.70f);
+        GlassUi.drawText(context, this.textRenderer, selectedCategory.title, contentX + 2f, py + 13f,
+                GlassUi.applyAlpha(0xFFEAF5FF, ease), 1.08f);
+        String hint = maxScroll > 1f ? "Колёсико мыши — прокрутка списка" : "Кликай и двигай ползунки";
+        GlassUi.drawText(context, this.textRenderer, hint, contentX + 2f, py + 30f,
+                GlassUi.applyAlpha(0xFF7D97B8, ease), 0.68f);
 
         context.getMatrices().pop();
 
-        // ================= ПРОКРУЧИВАЕМАЯ ОБЛАСТЬ КАРТОЧЕК =================
+        // ================= КАРТОЧКИ (С ПРОКРУТКОЙ) =================
         boolean inViewport = isInside(mouseX, mouseY, contentX - 2f, cardsStartY - 2f, contentW + 4f, viewportH + 4f);
         context.enableScissor(
                 (int) (contentX - 4f),
@@ -242,17 +294,19 @@ public class ClickGuiScreen extends Screen {
                 (int) (py + panelH - 8f)
         );
 
-        // Проход 1: стеклянные карточки, тумблеры и цветовые кружки
+        // Проход 1: стеклянные карточки, тумблеры, цвета, палитры, ползунки
         for (int i = 0; i < visible.size(); i++) {
             ModuleItem m = visible.get(i);
             int col = i % 2;
             int row = i / 2;
             float cx = contentX + col * (cardW + cardGap);
             float cy = cardsStartY + row * (cardH + cardGap) - scrollY;
+            m.lastCardX = cx;
+            m.lastCardW = cardW;
             if (cy + cardH < cardsStartY - 6f || cy > py + panelH) continue;
 
-            boolean enabled = m.type == ItemType.TOGGLE ? m.boolGetter.getAsBoolean() : true;
-            boolean hovered = inViewport && isInside(mouseX, mouseY, cx, cy, cardW, cardH);
+            boolean enabled = m.type != ItemType.TOGGLE || m.boolGetter.getAsBoolean();
+            boolean hovered = (draggingSlider == m) || (inViewport && isInside(mouseX, mouseY, cx, cy, cardW, cardH));
 
             float targetToggle = enabled ? 1f : 0f;
             m.toggleAnim += (targetToggle - m.toggleAnim) * Math.min(1f, dt * 14f);
@@ -288,15 +342,24 @@ public class ClickGuiScreen extends Screen {
                 }
                 GlassUi.drawCircle(context, knobX, knobY, knobR, GlassUi.applyAlpha(0xFFF4FAFF, ease));
             } else if (m.type == ItemType.COLOR) {
-                int rgb = m.colorSupplier.getAsInt() & 0x00FFFFFF;
+                int rgb = m.colorA.getAsInt() & 0x00FFFFFF;
                 float dotX = cx + cardW - 18f;
                 float dotY = cy + cardH * 0.5f;
                 GlassUi.drawCircle(context, dotX, dotY, 10.5f, GlassUi.applyAlpha(0x44000000 | rgb, ease));
                 GlassUi.drawCircle(context, dotX, dotY, 7.5f, GlassUi.applyAlpha(0xFF000000 | rgb, ease));
                 GlassUi.drawRoundedOutline(context, dotX - 8f, dotY - 8f, 16f, 16f, 8f, 1.0f,
                         GlassUi.applyAlpha(0xCCE6F5FF, ease));
-            } else {
-                // Пилюля режима времени
+            } else if (m.type == ItemType.PALETTE) {
+                int rgbA = m.colorA.getAsInt() & 0x00FFFFFF;
+                int rgbB = m.colorB.getAsInt() & 0x00FFFFFF;
+                float yDot = cy + cardH * 0.5f;
+                float x1 = cx + cardW - 25f;
+                float x2 = cx + cardW - 15f;
+                GlassUi.drawCircle(context, x1, yDot, 7.0f, GlassUi.applyAlpha(0xFF000000 | rgbA, ease));
+                GlassUi.drawCircle(context, x2, yDot, 7.0f, GlassUi.applyAlpha(0xFF000000 | rgbB, ease));
+                GlassUi.drawRoundedOutline(context, x1 - 7.5f, yDot - 7.5f, 15f, 15f, 7.5f, 0.9f, GlassUi.applyAlpha(0xCCE6F5FF, ease));
+                GlassUi.drawRoundedOutline(context, x2 - 7.5f, yDot - 7.5f, 15f, 15f, 7.5f, 0.9f, GlassUi.applyAlpha(0xCCE6F5FF, ease));
+            } else if (m.type == ItemType.MODE) {
                 float pillW = 46f, pillH = 18f;
                 float pillX = cx + cardW - pillW - 9f;
                 float pillY = cy + (cardH - pillH) * 0.5f;
@@ -304,10 +367,29 @@ public class ClickGuiScreen extends Screen {
                         GlassUi.applyAlpha(0x883CA4FF, ease),
                         GlassUi.applyAlpha(0x551F62B5, ease),
                         GlassUi.applyAlpha(0x99BEE6FF, ease));
+            } else if (m.type == ItemType.SLIDER) {
+                float trackX = cx + 11f;
+                float trackW = cardW - 22f;
+                float trackY = cy + 36f;
+                float trackH = 6f;
+                float t = (float) Math.max(0.0, Math.min(1.0, m.sliderGetter.getAsDouble()));
+
+                GlassUi.drawRoundedRect(context, trackX, trackY, trackW, trackH, 3f, GlassUi.applyAlpha(0x88162236, ease));
+                float fillW = Math.max(trackH, trackW * t);
+                if (t > 0.005f) {
+                    GlassUi.drawRoundedGradient(context, trackX, trackY, fillW, trackH, 3f,
+                            GlassUi.applyAlpha(0xEE64D2FF, ease), GlassUi.applyAlpha(0xDD2E8BFF, ease));
+                }
+                GlassUi.drawRoundedOutline(context, trackX, trackY, trackW, trackH, 3f, 0.8f, GlassUi.applyAlpha(0x55A8D8FF, ease));
+
+                float knobX = trackX + trackW * t;
+                float knobY = trackY + trackH * 0.5f;
+                GlassUi.drawCircle(context, knobX, knobY, 6.8f, GlassUi.applyAlpha(0x448CE6FF, ease));
+                GlassUi.drawCircle(context, knobX, knobY, 4.8f, GlassUi.applyAlpha(0xFFF4FAFF, ease));
             }
         }
 
-        // Проход 2: рукописный текст на карточках
+        // Проход 2: рукописный текст карточек
         for (int i = 0; i < visible.size(); i++) {
             ModuleItem m = visible.get(i);
             int col = i % 2;
@@ -319,12 +401,19 @@ public class ClickGuiScreen extends Screen {
             boolean enabled = m.type != ItemType.TOGGLE || m.boolGetter.getAsBoolean();
             int titleColor = enabled ? 0xFFFFFFFF : 0xFFC5D6EA;
             GlassUi.drawText(context, this.textRenderer, m.name, cx + 10f, cy + 11f,
-                    GlassUi.applyAlpha(titleColor, ease), 0.88f);
+                    GlassUi.applyAlpha(titleColor, ease), 0.86f);
 
-            String sub = m.type == ItemType.COLOR ? m.valueLabel.get() : m.subtitle;
-            int subColor = m.type == ItemType.COLOR ? 0xFFBBE2FF : 0xFF8AA4C4;
-            GlassUi.drawText(context, this.textRenderer, sub, cx + 10f, cy + 30f,
-                    GlassUi.applyAlpha(subColor, ease), 0.66f);
+            if (m.type == ItemType.SLIDER) {
+                String val = m.valueLabel.get();
+                float tw = this.textRenderer.getWidth(GlassUi.styled(val)) * 0.74f;
+                GlassUi.drawText(context, this.textRenderer, val, cx + cardW - tw - 11f, cy + 12f,
+                        GlassUi.applyAlpha(0xFF9EDBFF, ease), 0.74f);
+            } else {
+                String sub = (m.type == ItemType.COLOR || m.type == ItemType.PALETTE) ? m.valueLabel.get() : m.subtitle;
+                int subColor = (m.type == ItemType.COLOR || m.type == ItemType.PALETTE) ? 0xFFBBE2FF : 0xFF8AA4C4;
+                GlassUi.drawText(context, this.textRenderer, sub, cx + 10f, cy + 30f,
+                        GlassUi.applyAlpha(subColor, ease), 0.65f);
+            }
 
             if (m.type == ItemType.MODE) {
                 String lbl = m.valueLabel.get();
@@ -341,6 +430,13 @@ public class ClickGuiScreen extends Screen {
         context.disableScissor();
     }
 
+    private void updateSliderFromMouse(ModuleItem slider, double mouseX) {
+        float trackX = slider.lastCardX + 11f;
+        float trackW = Math.max(1f, slider.lastCardW - 22f);
+        double t = Math.max(0.0, Math.min(1.0, (mouseX - trackX) / trackW));
+        slider.sliderSetter.accept(t);
+    }
+
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         targetScrollY -= (float) (verticalAmount * 26.0);
@@ -351,8 +447,8 @@ public class ClickGuiScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
 
-        float panelW = Math.min(476f, this.width - 24f);
-        float panelH = Math.min(286f, this.height - 24f);
+        float panelW = Math.min(484f, this.width - 20f);
+        float panelH = Math.min(296f, this.height - 20f);
         float px = (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
 
@@ -360,21 +456,21 @@ public class ClickGuiScreen extends Screen {
         float sideX = px + 10f;
         float sideY = py + 10f;
 
-        float catY = sideY + 52f;
+        float catY = sideY + 48f;
         for (Category cat : Category.values()) {
-            if (isInside(mouseX, mouseY, sideX + 8f, catY, sideW - 20f, 27f)) {
+            if (isInside(mouseX, mouseY, sideX + 8f, catY, sideW - 20f, 25f)) {
                 selectedCategory = cat;
                 targetScrollY = 0f;
                 scrollY = 0f;
                 return true;
             }
-            catY += 33f;
+            catY += 30f;
         }
 
         float contentX = px + sideW + 14f;
         float contentW = panelW - sideW - 24f;
-        float cardsStartY = py + 48f;
-        float viewportH = panelH - 58f;
+        float cardsStartY = py + 46f;
+        float viewportH = panelH - 56f;
 
         if (!isInside(mouseX, mouseY, contentX - 2f, cardsStartY - 2f, contentW + 4f, viewportH + 4f)) {
             return super.mouseClicked(mouseX, mouseY, button);
@@ -395,6 +491,11 @@ public class ClickGuiScreen extends Screen {
             if (isInside(mouseX, mouseY, cx, cy, cardW, cardH)) {
                 if (m.type == ItemType.TOGGLE) {
                     m.boolSetter.accept(!m.boolGetter.getAsBoolean());
+                } else if (m.type == ItemType.SLIDER) {
+                    m.lastCardX = cx;
+                    m.lastCardW = cardW;
+                    draggingSlider = m;
+                    updateSliderFromMouse(m, mouseX);
                 } else if (m.onCycle != null) {
                     m.onCycle.run();
                 }
@@ -403,6 +504,25 @@ public class ClickGuiScreen extends Screen {
         }
 
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (draggingSlider != null && button == 0) {
+            updateSliderFromMouse(draggingSlider, mouseX);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (draggingSlider != null && button == 0) {
+            draggingSlider = null;
+            SnowlessClient.CONFIG.save();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override

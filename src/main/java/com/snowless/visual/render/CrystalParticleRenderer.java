@@ -91,23 +91,26 @@ public final class CrystalParticleRenderer {
         }
     }
 
-    public static void spawnHitBurst(LivingEntity target) {
-        for (int i = 0; i < 14; i++) {
+public static void spawnHitBurst(LivingEntity target) {
+        int count = SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getHitCrystalCount() : 5;
+        if (count <= 0) return;
+
+        for (int i = 0; i < count; i++) {
             Crystal c = new Crystal();
-            c.x = target.getX() + (RANDOM.nextDouble() - 0.5) * 0.5;
+            c.x = target.getX() + (RANDOM.nextDouble() - 0.5) * 0.45;
             c.y = target.getY() + target.getHeight() * (0.35 + RANDOM.nextDouble() * 0.45);
-            c.z = target.getZ() + (RANDOM.nextDouble() - 0.5) * 0.5;
+            c.z = target.getZ() + (RANDOM.nextDouble() - 0.5) * 0.45;
             double angle = RANDOM.nextDouble() * Math.PI * 2.0;
-            double speed = 0.06 + RANDOM.nextDouble() * 0.11;
+            double speed = 0.055 + RANDOM.nextDouble() * 0.095;
             c.vx = Math.cos(angle) * speed;
-            c.vy = 0.03 + RANDOM.nextDouble() * 0.09;
+            c.vy = 0.025 + RANDOM.nextDouble() * 0.075;
             c.vz = Math.sin(angle) * speed;
-            c.size = 0.08f + RANDOM.nextFloat() * 0.06f;
+            c.size = 0.055f + RANDOM.nextFloat() * 0.045f;
             c.rotY = RANDOM.nextFloat() * 6.283f;
             c.rotSpeed = (RANDOM.nextBoolean() ? 1f : -1f) * 0.14f;
             c.tiltX = (RANDOM.nextFloat() - 0.5f) * 0.8f;
             c.tiltZ = (RANDOM.nextFloat() - 0.5f) * 0.8f;
-            c.maxAge = 24 + RANDOM.nextInt(16);
+            c.maxAge = 18 + RANDOM.nextInt(12);
             c.burst = true;
             CRYSTALS.add(c);
         }

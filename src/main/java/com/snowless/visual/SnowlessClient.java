@@ -1,12 +1,15 @@
 package com.snowless.visual;
 
 import com.snowless.visual.config.SnowlessConfig;
+import com.snowless.visual.render.BlockOverlayRenderer;
 import com.snowless.visual.render.ChinaHatRenderer;
 import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
+import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
+import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.TargetTracker;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -36,7 +39,7 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
-       ClientTickEvents.END_CLIENT_TICK.register(client -> {
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (guiKey.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ClickGuiScreen());
@@ -53,10 +56,13 @@ public class SnowlessClient implements ClientModInitializer {
             TargetTracker.tick(client);
             CrystalParticleRenderer.tick(client);
         });
-        
+
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient && entity instanceof LivingEntity target) {
                 TargetTracker.setTarget(target);
+                if (CONFIG.hitColor) {
+                    HitColorTracker.markHit(target);
+                }
                 if (CONFIG.whiteCrystals) {
                     CrystalParticleRenderer.spawnHitBurst(target);
                 }
@@ -64,17 +70,21 @@ public class SnowlessClient implements ClientModInitializer {
             return ActionResult.PASS;
         });
 
-        // Кастомное статичное зимнее небо рисуем сразу после твёрдых блоков, до сущностей и воды
+        // Переливающаяся подсветка блоков при наведении
+        WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
+
+        // Кастомное небо
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
         // 3D-визуалы поверх мира
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+            TrailRenderer.render(context);
             TargetEspRenderer.render(context);
             ChinaHatRenderer.render(context);
             CrystalParticleRenderer.render(context);
         });
 
-        // Минималистичный HUD
+        // HUD
         HudRenderCallback.EVENT.register(HudRenderer::render);
     }
 }
