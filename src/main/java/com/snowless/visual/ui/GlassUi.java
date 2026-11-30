@@ -6,6 +6,7 @@ import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.BuiltBuffer;
 import net.minecraft.client.render.Tessellator;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
@@ -24,19 +25,44 @@ public final class GlassUi {
     }
 
     public static void drawText(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale) {
+        drawText(context, tr, text, x, y, color, scale, false);
+    }
+
+    public static void drawTextShadow(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale) {
+        drawText(context, tr, text, x, y, color, scale, true);
+    }
+
+    public static void drawText(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale, boolean shadow) {
         context.getMatrices().push();
         context.getMatrices().translate(x, y, 0f);
         context.getMatrices().scale(scale, scale, 1f);
-        context.drawText(tr, styled(text), 0, 0, color, false);
+        context.drawText(tr, styled(text), 0, 0, color, shadow);
         context.getMatrices().pop();
+    }
+
+    public static float getTextWidth(TextRenderer tr, String text, float scale) {
+        return tr.getWidth(styled(text)) * scale;
+    }
+
+    // Белое матовое стекло в стиле EvoVisuals
+    public static void drawFrostedPanel(DrawContext context, float x, float y, float w, float h, float r,
+                                        int topBg, int bottomBg, int borderColor, float alphaMult) {
+        // Мягкая внешняя тень для отделения от светлого фона
+        drawRoundedRect(context, x - 1.5f, y + 1.5f, w + 3f, h + 2.5f, r + 2f, applyAlpha(0x28080D16, alphaMult));
+        drawRoundedGradient(context, x, y, w, h, r, applyAlpha(topBg, alphaMult), applyAlpha(bottomBg, alphaMult));
+        // Верхний глянцевый блик
+        float sheenH = Math.max(5f, h * 0.34f);
+        drawRoundedGradient(context, x + 1f, y + 1f, w - 2f, sheenH, Math.max(1f, r - 1f),
+                applyAlpha(0x34FFFFFF, alphaMult), applyAlpha(0x00FFFFFF, alphaMult));
+        // Чёткая белая окантовка
+        drawRoundedOutline(context, x, y, w, h, r, 1.05f, applyAlpha(borderColor, alphaMult));
     }
 
     public static void drawGlassPanel(DrawContext context, float x, float y, float w, float h, float r,
                                       int topBg, int bottomBg, int borderColor) {
         drawRoundedGradient(context, x, y, w, h, r, topBg, bottomBg);
-        // Мягкий верхний блик стекла
         float sheenH = Math.max(4f, h * 0.36f);
-        drawRoundedGradient(context, x + 1f, y + 1f, w - 2f, sheenH, Math.max(1f, r - 1f), 0x22D6ECFF, 0x00D6ECFF);
+        drawRoundedGradient(context, x + 1f, y + 1f, w - 2f, sheenH, Math.max(1f, r - 1f), 0x28FFFFFF, 0x00FFFFFF);
         drawRoundedOutline(context, x, y, w, h, r, 1.0f, borderColor);
     }
 
@@ -77,7 +103,8 @@ public final class GlassUi {
         }
         putGradientVertex(buf, m, x + w - r, y, y, h, topColor, bottomColor);
 
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }
@@ -121,7 +148,8 @@ public final class GlassUi {
         buf.vertex(m, x + w - r, y, 0f).color(cr, cg, cb, a);
         buf.vertex(m, x + w - r, y + thickness, 0f).color(cr, cg, cb, a);
 
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }
@@ -145,7 +173,8 @@ public final class GlassUi {
             float angle = (float) (i * 2.0 * Math.PI / segments);
             buf.vertex(m, cx + (float) Math.cos(angle) * radius, cy + (float) Math.sin(angle) * radius, 0f).color(r, g, b, a);
         }
-        BufferRenderer.drawWithGlobalProgram(buf.end());
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
     }

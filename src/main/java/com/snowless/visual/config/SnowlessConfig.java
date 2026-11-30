@@ -47,22 +47,23 @@ public class SnowlessConfig {
             0xFF2438, 0x0A0C12, 0x2E7BFF, 0xFFFFFF, 0xA855FF, 0x38FFBE
     };
 
+    // 7 форм частиц на карте
     public static final String[] PARTICLE_STYLE_NAMES = {
-            "Кристаллы", "Снежинки", "Кубы", "Атом"
+            "Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"
     };
 
     public static final String[] PARTICLE_COLOR_NAMES = {
-            "Лёд", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
+            "Белый", "Лёд", "Аметист", "Рубин", "Мята", "Золото", "Сапфир", "Розовый", "Лайм"
     };
     public static final int[] PARTICLE_COLORS = {
-            0x78D6FF, 0xF4FAFF, 0xB87AFF, 0xFF4567, 0x42FFD0, 0xFFD452, 0x3B7BFF
+            0xFFFFFF, 0x70D4FF, 0xB87AFF, 0xFF4567, 0x42FFD0, 0xFFD452, 0x3B7BFF, 0xFF70C8, 0x8BFF4D
     };
 
     public static final String[] TRAIL_COLOR_NAMES = {
-            "Лёд", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
+            "Белый", "Лёд", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
     };
     public static final int[] TRAIL_COLORS = {
-            0x54C8FF, 0xEEF6FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
+            0xF2F7FF, 0x54C8FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
     };
 
     // Мир
@@ -85,6 +86,7 @@ public class SnowlessConfig {
     public boolean pearlTrajectory = true;
     public boolean pearlTrails = true;
     public boolean targetEsp = true;
+    public int targetEspColorIndex = 0;
     public int hitCrystalCount = 5;
     public boolean autoSprint = true;
 
@@ -156,6 +158,14 @@ public class SnowlessConfig {
 
     public String getParticleColorName() {
         return PARTICLE_COLOR_NAMES[Math.floorMod(particleColorIndex, PARTICLE_COLOR_NAMES.length)];
+    }
+
+    public int getTargetEspColor() {
+        return PARTICLE_COLORS[Math.floorMod(targetEspColorIndex, PARTICLE_COLORS.length)];
+    }
+
+    public String getTargetEspColorName() {
+        return PARTICLE_COLOR_NAMES[Math.floorMod(targetEspColorIndex, PARTICLE_COLOR_NAMES.length)];
     }
 
     public int getTrailColor() {

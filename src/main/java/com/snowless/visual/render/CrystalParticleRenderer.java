@@ -45,8 +45,9 @@ public final class CrystalParticleRenderer {
             return;
         }
 
+        // 0: Кристаллы, 1: Сферы, 2: Кубы, 3: Снежинки, 4: Атом, 5: Звёзды, 6: Кольца
         int style = SnowlessClient.CONFIG.getParticleStyle();
-        int maxAmbient = (style == 3) ? 24 : 44; // Для атомов меньше штук, чтобы не грузить GPU
+        int maxAmbient = (style == 4) ? 24 : 44;
 
         int ambientCount = 0;
         Iterator<Particle> it = PARTICLES.iterator();
@@ -63,15 +64,13 @@ public final class CrystalParticleRenderer {
                 p.vy = p.vy * 0.91 - 0.003;
                 p.vz *= 0.91;
             } else {
-                if (style == 1) {
-                    // Снежинки плавно опускаются и покачиваются
+                if (style == 3) {
                     p.vy = -0.015;
                     p.x += Math.sin(p.age * 0.06f + p.phase) * 0.006;
-                } else if (style == 3) {
-                    // Атомы плавно парят вверх-вниз
+                } else if (style == 1 || style == 4) {
                     p.vy = Math.sin(p.age * 0.09f + p.phase) * 0.014;
                 } else {
-                    p.vy = Math.sin(p.age * 0.07f + p.phase) * 0.008;
+                    p.vy = Math.sin(p.age * 0.07f + p.phase) * 0.009;
                 }
                 ambientCount++;
             }
@@ -88,14 +87,14 @@ public final class CrystalParticleRenderer {
             p.x = client.player.getX() + Math.cos(angle) * dist;
             p.y = client.player.getY() - 0.3 + RANDOM.nextDouble() * 4.8;
             p.z = client.player.getZ() + Math.sin(angle) * dist;
-            p.vx = (RANDOM.nextDouble() - 0.5) * (style == 3 ? 0.006 : 0.012);
+            p.vx = (RANDOM.nextDouble() - 0.5) * (style == 4 ? 0.006 : 0.012);
             p.vy = 0.0;
-            p.vz = (RANDOM.nextDouble() - 0.5) * (style == 3 ? 0.006 : 0.012);
+            p.vz = (RANDOM.nextDouble() - 0.5) * (style == 4 ? 0.006 : 0.012);
             p.size = 0.065f + RANDOM.nextFloat() * 0.06f;
             p.rotY = RANDOM.nextFloat() * 6.283f;
             p.rotSpeed = (RANDOM.nextBoolean() ? 1f : -1f) * (0.035f + RANDOM.nextFloat() * 0.05f);
-            p.tiltX = (RANDOM.nextFloat() - 0.5f) * 0.6f;
-            p.tiltZ = (RANDOM.nextFloat() - 0.5f) * 0.6f;
+            p.tiltX = (RANDOM.nextFloat() - 0.5f) * 0.65f;
+            p.tiltZ = (RANDOM.nextFloat() - 0.5f) * 0.65f;
             p.phase = RANDOM.nextFloat() * 6.283f;
             p.maxAge = 80 + RANDOM.nextInt(90);
             p.burst = false;
@@ -152,7 +151,7 @@ public final class CrystalParticleRenderer {
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
         BufferBuilder triBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-        boolean needLines = (style == 2 || style == 3);
+        boolean needLines = (style == 2 || style == 4);
         BufferBuilder lineBuf = needLines
                 ? Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR)
                 : null;
@@ -162,7 +161,7 @@ public final class CrystalParticleRenderer {
             if (life >= 1f) continue;
 
             float fade = life < 0.18f ? (life / 0.18f) : (life > 0.72f ? (1f - (life - 0.72f) / 0.28f) : 1f);
-            float scale = p.size * (p.burst ? (1.15f - life * 0.55f) : (0.78f + 0.22f * fade));
+            float scale = p.size * (p.burst ? (1.15f - life * 0.55f) : (0.80f + 0.20f * fade));
             float animTime = (p.age + tickDelta) * 0.14f + p.phase;
 
             matrices.push();
@@ -173,7 +172,7 @@ public final class CrystalParticleRenderer {
             );
 
             if (p.burst || style == 0) {
-                // 0: Кристаллы (и частицы удара)
+                // 0: 3D-кристаллы
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY + p.rotSpeed * tickDelta));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotation(p.tiltX));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotation(p.tiltZ));
@@ -181,34 +180,36 @@ public final class CrystalParticleRenderer {
                 drawOctahedron(triBuf, m, scale * 1.4f, scale * 2.1f, cr, cg, cb, Math.round(48 * fade), true);
                 drawOctahedron(triBuf, m, scale, scale * 1.65f, cr, cg, cb, Math.round(230 * fade), false);
             } else if (style == 1) {
-                // 1: 3D-снежинки
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY + p.rotSpeed * tickDelta));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotation(p.tiltX * 0.7f));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotation(p.tiltZ + animTime * 0.2f));
+                // 1: Парящие светящиеся сферы
                 Matrix4f m = matrices.peek().getPositionMatrix();
-                drawSnowflake(triBuf, m, scale * 1.55f, cr, cg, cb, Math.round(225 * fade));
+                drawSphere(triBuf, m, scale * 1.65f, cr, cg, cb, Math.round(48 * fade), true);
+                drawSphere(triBuf, m, scale * 1.05f, cr, cg, cb, Math.round(205 * fade), false);
+                drawSphere(triBuf, m, scale * 0.55f, 255, 255, 255, Math.round(235 * fade), true);
             } else if (style == 2) {
-                // 2: Парящие полупрозрачные вращающиеся 3D-кубы
+                // 2: Полупрозрачные вращающиеся 3D-кубы
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY + p.rotSpeed * tickDelta));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotation(p.tiltX + animTime * 0.35f));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotation(p.tiltZ + animTime * 0.25f));
                 Matrix4f m = matrices.peek().getPositionMatrix();
                 float half = scale * 1.15f;
                 drawCubeFaces(triBuf, m, half, cr, cg, cb, Math.round(115 * fade));
-                drawCubeEdges(lineBuf, m, half, cr, cg, cb, Math.round(220 * fade));
-            } else {
-                // 3: Атом — сфера + 3 орбиты с вращающимися маленькими кристалликами
+                drawCubeEdges(lineBuf, m, half, cr, cg, cb, Math.round(225 * fade));
+            } else if (style == 3) {
+                // 3: Снежинки
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY + p.rotSpeed * tickDelta));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotation(p.tiltX * 0.7f));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotation(p.tiltZ + animTime * 0.2f));
+                Matrix4f m = matrices.peek().getPositionMatrix();
+                drawSnowflake(triBuf, m, scale * 1.55f, cr, cg, cb, Math.round(225 * fade));
+            } else if (style == 4) {
+                // 4: Атом (сфера + 3 орбиты с кристаллами)
                 Matrix4f centerMat = matrices.peek().getPositionMatrix();
                 float sphereR = scale * 0.85f;
                 drawSphere(triBuf, centerMat, sphereR * 1.35f, cr, cg, cb, Math.round(42 * fade), true);
                 drawSphere(triBuf, centerMat, sphereR, cr, cg, cb, Math.round(220 * fade), false);
 
                 float orbitR = scale * 2.35f;
-                float[][] tilts = {
-                        {0.55f, 0.20f, 1.0f},
-                        {-0.65f, 1.05f, -1.2f},
-                        {0.95f, -0.85f, 1.35f}
-                };
+                float[][] tilts = {{0.55f, 0.20f, 1.0f}, {-0.65f, 1.05f, -1.2f}, {0.95f, -0.85f, 1.35f}};
                 for (int o = 0; o < 3; o++) {
                     matrices.push();
                     matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY * 0.4f + o * 2.094f));
@@ -228,6 +229,20 @@ public final class CrystalParticleRenderer {
                     drawOctahedron(triBuf, matrices.peek().getPositionMatrix(), mini, mini * 1.6f, cr, cg, cb, Math.round(240 * fade), false);
                     matrices.pop();
                 }
+            } else if (style == 5) {
+                // 5: 3D-звёзды (6-лучевые объёмные иглы)
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY + p.rotSpeed * tickDelta));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotation(p.tiltX + animTime * 0.22f));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotation(p.tiltZ));
+                Matrix4f m = matrices.peek().getPositionMatrix();
+                drawStar3D(triBuf, m, scale * 1.85f, scale * 0.36f, cr, cg, cb, Math.round(230 * fade));
+            } else {
+                // 6: Парящие светящиеся кольца
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotation(p.rotY + p.rotSpeed * tickDelta));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotation(p.tiltX + animTime * 0.3f));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotation(p.tiltZ));
+                Matrix4f m = matrices.peek().getPositionMatrix();
+                drawHaloRing(triBuf, m, scale * 1.15f, scale * 1.65f, cr, cg, cb, Math.round(200 * fade));
             }
 
             matrices.pop();
@@ -244,6 +259,57 @@ public final class CrystalParticleRenderer {
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
+    }
+
+    private static void drawStar3D(BufferBuilder buf, Matrix4f m, float len, float thick, int cr, int cg, int cb, int alpha) {
+        if (alpha <= 1) return;
+        // 3 взаимно перпендикулярных вытянутых октаэдра = объёмная 3D-звезда
+        drawOctahedron(buf, m, thick, len, cr, cg, cb, alpha, false);
+        // Ось X
+        float[][] eqX = {{0f, thick, 0f}, {0f, 0f, thick}, {0f, -thick, 0f}, {0f, 0f, -thick}};
+        int br = shade(cr, 1.25f), bg = shade(cg, 1.25f), bb = shade(cb, 1.25f);
+        for (int i = 0; i < 4; i++) {
+            float[] a = eqX[i], b = eqX[(i + 1) & 3];
+            buf.vertex(m, len, 0f, 0f).color(br, bg, bb, alpha);
+            buf.vertex(m, a[0], a[1], a[2]).color(cr, cg, cb, alpha);
+            buf.vertex(m, b[0], b[1], b[2]).color(cr, cg, cb, alpha);
+
+            buf.vertex(m, -len, 0f, 0f).color(br, bg, bb, alpha);
+            buf.vertex(m, b[0], b[1], b[2]).color(cr, cg, cb, alpha);
+            buf.vertex(m, a[0], a[1], a[2]).color(cr, cg, cb, alpha);
+        }
+        // Ось Z
+        float[][] eqZ = {{thick, 0f, 0f}, {0f, thick, 0f}, {-thick, 0f, 0f}, {0f, -thick, 0f}};
+        for (int i = 0; i < 4; i++) {
+            float[] a = eqZ[i], b = eqZ[(i + 1) & 3];
+            buf.vertex(m, 0f, 0f, len).color(br, bg, bb, alpha);
+            buf.vertex(m, a[0], a[1], a[2]).color(cr, cg, cb, alpha);
+            buf.vertex(m, b[0], b[1], b[2]).color(cr, cg, cb, alpha);
+
+            buf.vertex(m, 0f, 0f, -len).color(br, bg, bb, alpha);
+            buf.vertex(m, b[0], b[1], b[2]).color(cr, cg, cb, alpha);
+            buf.vertex(m, a[0], a[1], a[2]).color(cr, cg, cb, alpha);
+        }
+    }
+
+    private static void drawHaloRing(BufferBuilder buf, Matrix4f m, float rIn, float rOut, int cr, int cg, int cb, int alpha) {
+        if (alpha <= 1) return;
+        int br = shade(cr, 1.3f), bg = shade(cg, 1.3f), bb = shade(cb, 1.3f);
+        int segs = 18;
+        for (int i = 0; i < segs; i++) {
+            float a0 = (float) (2.0 * Math.PI * i / segs);
+            float a1 = (float) (2.0 * Math.PI * (i + 1) / segs);
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+
+            buf.vertex(m, c0 * rIn, 0f, s0 * rIn).color(br, bg, bb, alpha);
+            buf.vertex(m, c0 * rOut, 0f, s0 * rOut).color(cr, cg, cb, alpha / 2);
+            buf.vertex(m, c1 * rOut, 0f, s1 * rOut).color(cr, cg, cb, alpha / 2);
+
+            buf.vertex(m, c0 * rIn, 0f, s0 * rIn).color(br, bg, bb, alpha);
+            buf.vertex(m, c1 * rOut, 0f, s1 * rOut).color(cr, cg, cb, alpha / 2);
+            buf.vertex(m, c1 * rIn, 0f, s1 * rIn).color(br, bg, bb, alpha);
+        }
     }
 
     private static void drawOctahedron(BufferBuilder buf, Matrix4f m, float r, float h,
@@ -274,13 +340,11 @@ public final class CrystalParticleRenderer {
         int br = shade(cr, 1.25f), bg = shade(cg, 1.25f), bb = shade(cb, 1.25f);
         float w = r * 0.16f;
 
-        // 6 лучей снежинки (3 перекрещивающихся ромба + боковые веточки)
         for (int i = 0; i < 3; i++) {
             float a = (float) (i * Math.PI / 3.0);
             float dx = (float) Math.cos(a), dy = (float) Math.sin(a);
             float px = -dy * w, py = dx * w;
 
-            // Основной длинный ромб
             buf.vertex(m, dx * r, dy * r, 0f).color(br, bg, bb, alpha);
             buf.vertex(m, px, py, w * 0.5f).color(cr, cg, cb, alpha);
             buf.vertex(m, -dx * r, -dy * r, 0f).color(br, bg, bb, alpha);
@@ -289,7 +353,6 @@ public final class CrystalParticleRenderer {
             buf.vertex(m, -dx * r, -dy * r, 0f).color(br, bg, bb, alpha);
             buf.vertex(m, -px, -py, -w * 0.5f).color(cr, cg, cb, alpha);
 
-            // Маленькие поперечные кристаллы на 60% длины луча
             for (int sign : new int[]{-1, 1}) {
                 float cx = dx * r * 0.58f * sign;
                 float cy = dy * r * 0.58f * sign;
@@ -306,11 +369,8 @@ public final class CrystalParticleRenderer {
 
     private static void drawCubeFaces(BufferBuilder buf, Matrix4f m, float s, int cr, int cg, int cb, int alpha) {
         if (alpha <= 1) return;
-        // Верх (самый светлый)
         quad(buf, m, -s, s, -s, -s, s, s, s, s, s, s, s, -s, shade(cr, 1.25f), shade(cg, 1.25f), shade(cb, 1.25f), alpha);
-        // Низ
         quad(buf, m, -s, -s, -s, s, -s, -s, s, -s, s, -s, -s, s, shade(cr, 0.62f), shade(cg, 0.62f), shade(cb, 0.62f), alpha);
-        // 4 стороны
         quad(buf, m, -s, -s, s, s, -s, s, s, s, s, -s, s, s, shade(cr, 1.05f), shade(cg, 1.05f), shade(cb, 1.05f), alpha);
         quad(buf, m, -s, -s, -s, -s, s, -s, s, s, -s, s, -s, -s, shade(cr, 0.85f), shade(cg, 0.85f), shade(cb, 0.85f), alpha);
         quad(buf, m, s, -s, -s, s, s, -s, s, s, s, s, -s, s, shade(cr, 0.95f), shade(cg, 0.95f), shade(cb, 0.95f), alpha);
