@@ -9,7 +9,11 @@
     "ClientWorldMixin",
     "ClientWorldPropertiesMixin",
     "InGameOverlayRendererMixin",
-    "LivingEntityRendererMixin"
+    "LivingEntityRendererMixin",
+    "GameRendererMixin",
+    "InGameHudMixin",
+    "HandledScreenMixin",
+    "HeldItemRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

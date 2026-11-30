@@ -26,6 +26,8 @@ public final class TargetTracker {
         long now = System.currentTimeMillis();
         hudTarget = target;
         hudLastSeenMs = now;
+        espTarget = target;
+        espLastSeenMs = now;
     }
 
     public static void tick(MinecraftClient client) {

@@ -12,6 +12,30 @@ public class SnowlessConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("snowless.json");
 
+    // Цвета акцента интерфейса (меню, тумблеры, Target HUD, обводки)
+    public static final String[] UI_ACCENT_NAMES = {
+            "Красный", "Голубой", "Синий", "Фиолет", "Розовый", "Мята", "Оранж", "Белый"
+    };
+    public static final int[] UI_ACCENT_COLORS = {
+            0xFF334B, 0x33C8FF, 0x3B7BFF, 0xA855FF, 0xFF54B0, 0x35F5BE, 0xFF8C33, 0xEBF2FA
+    };
+
+    // Цвета фона инвентаря (клеточки всегда тёмно-серые)
+    public static final String[] INV_COLOR_NAMES = {
+            "Чёрный", "Графит", "Красный", "Синий", "Фиолет", "Голубой", "Мята"
+    };
+    public static final int[] INV_COLORS = {
+            0x0E1015, 0x1D2028, 0x2B1117, 0x101B30, 0x1F1230, 0x102530, 0x102922
+    };
+
+    // Цвета прицела
+    public static final String[] CROSSHAIR_COLOR_NAMES = {
+            "Белый", "Красный", "Голубой", "Синий", "Фиолет", "Мята", "Жёлтый", "Чёрный"
+    };
+    public static final int[] CROSSHAIR_COLORS = {
+            0xFFFFFF, 0xFF2E46, 0x33D4FF, 0x3B7BFF, 0xB466FF, 0x38FFBE, 0xFFE44D, 0x101218
+    };
+
     public static final String[] HAT_COLOR_NAMES = {
             "Лёд", "Снег", "Аметист", "Рубин", "Сапфир", "Мята"
     };
@@ -47,24 +71,40 @@ public class SnowlessConfig {
             0xFF2438, 0x0A0C12, 0x2E7BFF, 0xFFFFFF, 0xA855FF, 0x38FFBE
     };
 
-    // 7 форм частиц на карте
     public static final String[] PARTICLE_STYLE_NAMES = {
             "Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"
     };
 
     public static final String[] PARTICLE_COLOR_NAMES = {
-            "Белый", "Лёд", "Аметист", "Рубин", "Мята", "Золото", "Сапфир", "Розовый", "Лайм"
+            "Голубой", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир", "Розовый", "Лайм"
     };
     public static final int[] PARTICLE_COLORS = {
-            0xFFFFFF, 0x70D4FF, 0xB87AFF, 0xFF4567, 0x42FFD0, 0xFFD452, 0x3B7BFF, 0xFF70C8, 0x8BFF4D
+            0x45D6FF, 0xFFFFFF, 0xB87AFF, 0xFF4567, 0x42FFD0, 0xFFD452, 0x3B7BFF, 0xFF70C8, 0x8BFF4D
     };
 
     public static final String[] TRAIL_COLOR_NAMES = {
-            "Белый", "Лёд", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
+            "Голубой", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
     };
     public static final int[] TRAIL_COLORS = {
-            0xF2F7FF, 0x54C8FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
+            0x45D6FF, 0xF2F7FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
     };
+
+    // Кастом меню и экрана
+    public int uiAccentIndex = 0; // По умолчанию как на 1 видео (красный) — меняется на любой
+    public boolean aspect43 = false; // false = 16:9, true = 4:3
+
+    // Интерфейс (HUD, прицел, инвентарь)
+    public boolean hud = true;
+    public boolean customCrosshair = true;
+    public int crosshairColorIndex = 0;
+    public boolean customInventory = true;
+    public int inventoryColorIndex = 0;
+
+    // Руки и меч (ViewModel + Swing Animation)
+    public boolean viewModel = true;
+    public float handDistance = 0.28f; // 0.0 .. 0.65
+    public float handScale = 0.80f;    // 0.50 .. 1.00
+    public boolean customSwing = true;
 
     // Мир
     public boolean customSky = true;
@@ -97,8 +137,37 @@ public class SnowlessConfig {
     public boolean hitColor = true;
     public int hitColorIndex = 0;
 
-    // Интерфейс
-    public boolean hud = true;
+    public int getUiAccent() {
+        return UI_ACCENT_COLORS[Math.floorMod(uiAccentIndex, UI_ACCENT_COLORS.length)];
+    }
+
+    public String getUiAccentName() {
+        return UI_ACCENT_NAMES[Math.floorMod(uiAccentIndex, UI_ACCENT_NAMES.length)];
+    }
+
+    public int getInventoryColor() {
+        return INV_COLORS[Math.floorMod(inventoryColorIndex, INV_COLORS.length)];
+    }
+
+    public String getInventoryColorName() {
+        return INV_COLOR_NAMES[Math.floorMod(inventoryColorIndex, INV_COLOR_NAMES.length)];
+    }
+
+    public int getCrosshairColor() {
+        return CROSSHAIR_COLORS[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLORS.length)];
+    }
+
+    public String getCrosshairColorName() {
+        return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)];
+    }
+
+    public float getHandDistance() {
+        return Math.max(0.0f, Math.min(0.65f, handDistance));
+    }
+
+    public float getHandScale() {
+        return Math.max(0.50f, Math.min(1.0f, handScale));
+    }
 
     public int getHatColor() {
         return HAT_COLORS[Math.floorMod(hatColorIndex, HAT_COLORS.length)];
@@ -187,6 +256,7 @@ public class SnowlessConfig {
                 SnowlessConfig cfg = GSON.fromJson(json, SnowlessConfig.class);
                 if (cfg != null) {
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
+                    if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     return cfg;
                 }

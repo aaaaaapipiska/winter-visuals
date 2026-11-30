@@ -5,6 +5,8 @@ import com.snowless.visual.util.TargetTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.PlayerSkinDrawer;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.entity.LivingEntity;
 
@@ -35,32 +37,29 @@ public final class HudRenderer {
         int sw = context.getScaledWindowWidth();
         int sh = context.getScaledWindowHeight();
         TextRenderer tr = client.textRenderer;
+        int accent = SnowlessClient.CONFIG.getUiAccent() & 0x00FFFFFF;
 
-        renderTopIsland(context, tr, client, sw);
-        renderTargetHud(context, tr, client, sw, sh, dt);
+        renderTopBar(context, tr, client, sw, accent);
+        renderBottomTargetHud(context, tr, sw, sh, dt, accent);
     }
 
-    private static void renderTopIsland(DrawContext context, TextRenderer tr, MinecraftClient client, int sw) {
+    private static void renderTopBar(DrawContext context, TextRenderer tr, MinecraftClient client, int sw, int accent) {
         String timeStr = LocalTime.now().format(TIME_FMT);
         String fpsStr = client.getCurrentFps() + " fps";
-        String text = "Snowless   •   " + fpsStr + "   •   " + timeStr;
+        String text = timeStr + "  •  Snowless  •  " + fpsStr;
 
         float textW = GlassUi.getTextWidth(tr, text, 0.80f);
-        float pillW = textW + 28f;
-        float pillH = 20f;
+        float pillW = textW + 20f;
+        float pillH = 16f;
         float x = (sw - pillW) * 0.5f;
-        float y = 7f;
+        float y = 6f;
 
-        // Белый матовый стеклянный островок сверху (в стиле меню)
-        GlassUi.drawFrostedPanel(context, x, y, pillW, pillH, 10f,
-                0x80DCE3EC, 0x70BCC6D4, 0xB8FFFFFF, 1.0f);
-
-        GlassUi.drawCircle(context, x + 10.5f, y + pillH * 0.5f, 3.0f, 0xF0FFFFFF);
-        GlassUi.drawTextShadow(context, tr, text, x + 18f, y + 6f, 0xFFFFFFFF, 0.80f);
+        GlassUi.drawRoundedRect(context, x, y, pillW, pillH, 5f, 0xCC0D0F14);
+        GlassUi.drawRoundedOutline(context, x, y, pillW, pillH, 5f, 0.9f, 0x70000000 | accent);
+        GlassUi.drawText(context, tr, text, x + 10f, y + 4.5f, 0xFFEAEFF7, 0.80f);
     }
 
-    private static void renderTargetHud(DrawContext context, TextRenderer tr, MinecraftClient client,
-                                        int sw, int sh, float dt) {
+    private static void renderBottomTargetHud(DrawContext context, TextRenderer tr, int sw, int sh, float dt, int accent) {
         LivingEntity active = TargetTracker.getTarget();
         if (active != null && active.isAlive() && !active.isRemoved()) {
             if (lastTarget != active) {
@@ -69,7 +68,7 @@ public final class HudRenderer {
                 damageLagHp = initRatio;
             }
             lastTarget = active;
-            targetAlpha = Math.min(1f, targetAlpha + dt * 9.5f);
+            targetAlpha = Math.min(1f, targetAlpha + dt * 10.0f);
         } else {
             targetAlpha = Math.max(0f, targetAlpha - dt * 6.5f);
             if (targetAlpha <= 0.01f) {
@@ -81,80 +80,86 @@ public final class HudRenderer {
         if (lastTarget == null) return;
 
         float targetRatio = getHpRatio(lastTarget);
-        smoothHp += (targetRatio - smoothHp) * Math.min(1f, dt * 13f);
+        smoothHp += (targetRatio - smoothHp) * Math.min(1f, dt * 13.5f);
         if (damageLagHp < smoothHp) {
             damageLagHp = smoothHp;
         } else {
-            damageLagHp += (smoothHp - damageLagHp) * Math.min(1f, dt * 3.8f);
+            damageLagHp += (smoothHp - damageLagHp) * Math.min(1f, dt * 4.0f);
         }
 
         float ease = 1f - (float) Math.pow(1f - targetAlpha, 3);
-        float cardW = 166f;
-        float cardH = 44f;
-        float x = (sw - cardW) * 0.5f;
-        float y = sh * 0.5f + 36f + (1f - ease) * 6f;
 
-        // Белая матовая стеклянная карточка HP цели
-        GlassUi.drawFrostedPanel(context, x, y, cardW, cardH, 13f,
-                0x86DCE3EC, 0x76BAC4D2, 0xBCFFFFFF, ease);
+        // Позиция и компактные пропорции точно как на 2-м видео (над хотбаром справа от центра)
+        float cardW = 122f;
+        float cardH = 34f;
+        float x = sw * 0.5f + 22f;
+        float y = sh - 80f + (1f - ease) * 5f;
 
-        // Круглый стеклянный бейдж слева
-        float badgeCx = x + 21f;
-        float badgeCy = y + cardH * 0.5f;
-        GlassUi.drawCircle(context, badgeCx, badgeCy, 12.5f, GlassUi.applyAlpha(0x52FFFFFF, ease));
-        GlassUi.drawRoundedOutline(context, badgeCx - 12.5f, badgeCy - 12.5f, 25f, 25f, 12.5f, 1.0f,
-                GlassUi.applyAlpha(0xAAFFFFFF, ease));
+        // Внешнее мягкое свечение рамки в цвет интерфейса
+        GlassUi.drawRoundedOutline(context, x - 1.4f, y - 1.4f, cardW + 2.8f, cardH + 2.8f, 8.2f, 2.2f,
+                GlassUi.applyAlpha(0x36000000 | accent, ease));
+
+        // Чёрный полупрозрачный фон + чёткая светящаяся обводка
+        GlassUi.drawRoundedGradient(context, x, y, cardW, cardH, 7f,
+                GlassUi.applyAlpha(0xDE0C0E14, ease),
+                GlassUi.applyAlpha(0xE8080A0F, ease));
+        GlassUi.drawRoundedOutline(context, x, y, cardW, cardH, 7f, 1.15f,
+                GlassUi.applyAlpha(0xD8000000 | accent, ease));
+
+        // Аватарка / голова игрока слева
+        int headSize = 22;
+        float headX = x + 6f;
+        float headY = y + 6f;
+        GlassUi.drawRoundedRect(context, headX - 1f, headY - 1f, headSize + 2f, headSize + 2f, 4f,
+                GlassUi.applyAlpha(0xFF1A1D26, ease));
 
         String rawName = lastTarget.getName().getString();
         if (rawName.length() > 13) rawName = rawName.substring(0, 13);
-        String initial = rawName.isEmpty() ? "?" : rawName.substring(0, 1).toUpperCase(Locale.ROOT);
 
-        float hpNow = Math.max(0f, lastTarget.getHealth() + lastTarget.getAbsorptionAmount());
-        float hpMax = Math.max(1f, lastTarget.getMaxHealth());
-        String hpText = String.format(Locale.US, "%.1f / %.0f", hpNow, hpMax);
-        String distText = String.format(Locale.US, "%.1fm", client.player.distanceTo(lastTarget));
+        if (lastTarget instanceof AbstractClientPlayerEntity targetPlayer) {
+            PlayerSkinDrawer.draw(context, targetPlayer.getSkinTextures(), Math.round(headX), Math.round(headY), headSize);
+            // Красная вспышка на голове в момент урона
+            if (lastTarget.hurtTime > 0) {
+                float hurtAlpha = (lastTarget.hurtTime / 10.0f) * 0.45f * ease;
+                GlassUi.drawRoundedRect(context, headX, headY, headSize, headSize, 2f, GlassUi.applyAlpha(0xFFFF2030, hurtAlpha));
+            }
+        } else {
+            String initial = rawName.isEmpty() ? "?" : rawName.substring(0, 1).toUpperCase(Locale.ROOT);
+            float iw = GlassUi.getTextWidth(tr, initial, 1.0f);
+            GlassUi.drawText(context, tr, initial, headX + (headSize - iw) * 0.5f, headY + 7f,
+                    GlassUi.applyAlpha(0xFFFFFFFF, ease), 1.0f);
+        }
 
-        // Полоска HP в белом стеклянном стиле
-        float barX = x + 40f;
-        float barY = y + 29f;
-        float barW = cardW - 50f;
-        float barH = 7.5f;
+        // Текст: Ник + HP
+        float infoX = headX + headSize + 7f;
+        float barW = cardW - (infoX - x) - 7f;
 
-        // Подложка полоски
-        GlassUi.drawRoundedRect(context, barX, barY, barW, barH, barH * 0.5f, GlassUi.applyAlpha(0x525B677A, ease));
+        GlassUi.drawText(context, tr, rawName, infoX, y + 6f, GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.86f);
 
-        // Плавный след после удара
+        float hp = Math.max(0f, lastTarget.getHealth());
+        float abs = Math.max(0f, lastTarget.getAbsorptionAmount());
+        String hpLine = abs > 0.1f
+                ? String.format(Locale.US, "HP: %.1f + %.1f", hp, abs)
+                : String.format(Locale.US, "HP: %.1f", hp);
+        GlassUi.drawText(context, tr, hpLine, infoX, y + 15.5f, GlassUi.applyAlpha(0xFFB8C4D4, ease), 0.72f);
+
+        // Полоска здоровья снизу с градиентом цвета акцента
+        float barY = y + 25f;
+        float barH = 4.2f;
+        GlassUi.drawRoundedRect(context, infoX, barY, barW, barH, 2.1f, GlassUi.applyAlpha(0xFF1C202B, ease));
+
         if (damageLagHp > 0.01f) {
             float lagW = Math.max(barH, barW * Math.min(1f, damageLagHp));
-            GlassUi.drawRoundedRect(context, barX, barY, lagW, barH, barH * 0.5f, GlassUi.applyAlpha(0x70FFFFFF, ease));
+            GlassUi.drawRoundedRect(context, infoX, barY, lagW, barH, 2.1f,
+                    GlassUi.applyAlpha(0x66000000 | accent, ease));
         }
-
-        // Основная белая светящаяся полоска оставшегося HP
         if (smoothHp > 0.005f) {
             float fillW = Math.max(barH, barW * Math.min(1f, smoothHp));
-            int topBarCol = smoothHp < 0.28f ? 0xF0FFD6DE : 0xF8FFFFFF;
-            int botBarCol = smoothHp < 0.28f ? 0xE0FF9EB0 : 0xE6D8ECFF;
-            GlassUi.drawRoundedGradient(context, barX, barY, fillW, barH, barH * 0.5f,
-                    GlassUi.applyAlpha(topBarCol, ease),
-                    GlassUi.applyAlpha(botBarCol, ease));
+            int lightAccent = GlassUi.brighten(accent, 0.35f);
+            GlassUi.drawRoundedGradient(context, infoX, barY, fillW, barH, 2.1f,
+                    GlassUi.applyAlpha(0xFF000000 | lightAccent, ease),
+                    GlassUi.applyAlpha(0xFF000000 | accent, ease));
         }
-        GlassUi.drawRoundedOutline(context, barX, barY, barW, barH, barH * 0.5f, 0.85f,
-                GlassUi.applyAlpha(0xA0FFFFFF, ease));
-
-        // Рукописный текст поверх стекла
-        float initW = GlassUi.getTextWidth(tr, initial, 0.96f);
-        GlassUi.drawTextShadow(context, tr, initial, badgeCx - initW * 0.5f, badgeCy - 4.5f,
-                GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.96f);
-
-        GlassUi.drawTextShadow(context, tr, rawName, barX, y + 7.5f,
-                GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.88f);
-
-        float distW = GlassUi.getTextWidth(tr, distText, 0.66f);
-        GlassUi.drawTextShadow(context, tr, distText, x + cardW - distW - 10f, y + 8.5f,
-                GlassUi.applyAlpha(0xDCEAF6FF, ease), 0.66f);
-
-        GlassUi.drawTextShadow(context, tr, hpText + " HP", barX, y + 19f,
-                GlassUi.applyAlpha(0xEEFFFFFF, ease), 0.68f);
     }
 
     private static float getHpRatio(LivingEntity entity) {

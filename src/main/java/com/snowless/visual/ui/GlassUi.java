@@ -16,12 +16,12 @@ import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
 
 public final class GlassUi {
-    public static final Identifier HANDWRITTEN_FONT = Identifier.of("snowless", "handwritten");
+    public static final Identifier UI_FONT = Identifier.of("snowless", "clean");
 
     private GlassUi() {}
 
     public static Text styled(String text) {
-        return Text.literal(text).setStyle(Style.EMPTY.withFont(HANDWRITTEN_FONT));
+        return Text.literal(text).setStyle(Style.EMPTY.withFont(UI_FONT));
     }
 
     public static void drawText(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale) {
@@ -44,28 +44,6 @@ public final class GlassUi {
         return tr.getWidth(styled(text)) * scale;
     }
 
-    // Белое матовое стекло в стиле EvoVisuals
-    public static void drawFrostedPanel(DrawContext context, float x, float y, float w, float h, float r,
-                                        int topBg, int bottomBg, int borderColor, float alphaMult) {
-        // Мягкая внешняя тень для отделения от светлого фона
-        drawRoundedRect(context, x - 1.5f, y + 1.5f, w + 3f, h + 2.5f, r + 2f, applyAlpha(0x28080D16, alphaMult));
-        drawRoundedGradient(context, x, y, w, h, r, applyAlpha(topBg, alphaMult), applyAlpha(bottomBg, alphaMult));
-        // Верхний глянцевый блик
-        float sheenH = Math.max(5f, h * 0.34f);
-        drawRoundedGradient(context, x + 1f, y + 1f, w - 2f, sheenH, Math.max(1f, r - 1f),
-                applyAlpha(0x34FFFFFF, alphaMult), applyAlpha(0x00FFFFFF, alphaMult));
-        // Чёткая белая окантовка
-        drawRoundedOutline(context, x, y, w, h, r, 1.05f, applyAlpha(borderColor, alphaMult));
-    }
-
-    public static void drawGlassPanel(DrawContext context, float x, float y, float w, float h, float r,
-                                      int topBg, int bottomBg, int borderColor) {
-        drawRoundedGradient(context, x, y, w, h, r, topBg, bottomBg);
-        float sheenH = Math.max(4f, h * 0.36f);
-        drawRoundedGradient(context, x + 1f, y + 1f, w - 2f, sheenH, Math.max(1f, r - 1f), 0x28FFFFFF, 0x00FFFFFF);
-        drawRoundedOutline(context, x, y, w, h, r, 1.0f, borderColor);
-    }
-
     public static void drawRoundedRect(DrawContext context, float x, float y, float w, float h, float radius, int color) {
         drawRoundedGradient(context, x, y, w, h, radius, color, color);
     }
@@ -74,7 +52,7 @@ public final class GlassUi {
                                            int topColor, int bottomColor) {
         if (w <= 0f || h <= 0f) return;
         float r = Math.min(radius, Math.min(w, h) * 0.5f);
-        int segments = 12;
+        int segments = 10;
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -155,7 +133,7 @@ public final class GlassUi {
     }
 
     public static void drawCircle(DrawContext context, float cx, float cy, float radius, int color) {
-        int segments = 20;
+        int segments = 18;
         int a = (color >>> 24) & 0xFF;
         int r = (color >>> 16) & 0xFF;
         int g = (color >>> 8) & 0xFF;
@@ -177,6 +155,20 @@ public final class GlassUi {
         if (built != null) BufferRenderer.drawWithGlobalProgram(built);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
+    }
+
+    public static int darken(int rgb, float factor) {
+        int r = Math.max(0, Math.min(255, Math.round(((rgb >> 16) & 0xFF) * factor)));
+        int g = Math.max(0, Math.min(255, Math.round(((rgb >> 8) & 0xFF) * factor)));
+        int b = Math.max(0, Math.min(255, Math.round((rgb & 0xFF) * factor)));
+        return (r << 16) | (g << 8) | b;
+    }
+
+    public static int brighten(int rgb, float amount) {
+        int r = Math.min(255, Math.round(((rgb >> 16) & 0xFF) + (255 - ((rgb >> 16) & 0xFF)) * amount));
+        int g = Math.min(255, Math.round(((rgb >> 8) & 0xFF) + (255 - ((rgb >> 8) & 0xFF)) * amount));
+        int b = Math.min(255, Math.round((rgb & 0xFF) + (255 - (rgb & 0xFF)) * amount));
+        return (r << 16) | (g << 8) | b;
     }
 
     public static int lerpColor(int c1, int c2, float t) {
