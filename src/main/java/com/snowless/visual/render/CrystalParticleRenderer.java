@@ -47,13 +47,19 @@ public final class CrystalParticleRenderer {
 
         // 0: Кристаллы, 1: Сферы, 2: Кубы, 3: Снежинки, 4: Атом, 5: Звёзды, 6: Кольца
         int style = SnowlessClient.CONFIG.getParticleStyle();
-        int maxAmbient = (style == 4) ? 24 : 44;
+        int baseCount = SnowlessClient.CONFIG.getAmbientParticleCount();
+        int maxAmbient = (style == 4) ? Math.max(0, Math.round(baseCount * 0.6f)) : baseCount;
 
         int ambientCount = 0;
         Iterator<Particle> it = PARTICLES.iterator();
         while (it.hasNext()) {
             Particle p = it.next();
             p.age++;
+            if (p.age >= p.maxAge) {
+                it.remove();
+                continue;
+            }
+
             p.x += p.vx;
             p.y += p.vy;
             p.z += p.vz;
@@ -64,6 +70,10 @@ public final class CrystalParticleRenderer {
                 p.vy = p.vy * 0.91 - 0.003;
                 p.vz *= 0.91;
             } else {
+                if (ambientCount >= maxAmbient) {
+                    it.remove();
+                    continue;
+                }
                 if (style == 3) {
                     p.vy = -0.015;
                     p.x += Math.sin(p.age * 0.06f + p.phase) * 0.006;
@@ -73,10 +83,6 @@ public final class CrystalParticleRenderer {
                     p.vy = Math.sin(p.age * 0.07f + p.phase) * 0.009;
                 }
                 ambientCount++;
-            }
-
-            if (p.age >= p.maxAge) {
-                it.remove();
             }
         }
 
@@ -263,9 +269,7 @@ public final class CrystalParticleRenderer {
 
     private static void drawStar3D(BufferBuilder buf, Matrix4f m, float len, float thick, int cr, int cg, int cb, int alpha) {
         if (alpha <= 1) return;
-        // 3 взаимно перпендикулярных вытянутых октаэдра = объёмная 3D-звезда
         drawOctahedron(buf, m, thick, len, cr, cg, cb, alpha, false);
-        // Ось X
         float[][] eqX = {{0f, thick, 0f}, {0f, 0f, thick}, {0f, -thick, 0f}, {0f, 0f, -thick}};
         int br = shade(cr, 1.25f), bg = shade(cg, 1.25f), bb = shade(cb, 1.25f);
         for (int i = 0; i < 4; i++) {
@@ -278,7 +282,6 @@ public final class CrystalParticleRenderer {
             buf.vertex(m, b[0], b[1], b[2]).color(cr, cg, cb, alpha);
             buf.vertex(m, a[0], a[1], a[2]).color(cr, cg, cb, alpha);
         }
-        // Ось Z
         float[][] eqZ = {{thick, 0f, 0f}, {0f, thick, 0f}, {-thick, 0f, 0f}, {0f, -thick, 0f}};
         for (int i = 0; i < 4; i++) {
             float[] a = eqZ[i], b = eqZ[(i + 1) & 3];

@@ -12,7 +12,6 @@ public class SnowlessConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("snowless.json");
 
-    // Цвета акцента интерфейса (меню, тумблеры, Target HUD, обводки)
     public static final String[] UI_ACCENT_NAMES = {
             "Красный", "Голубой", "Синий", "Фиолет", "Розовый", "Мята", "Оранж", "Белый"
     };
@@ -20,7 +19,6 @@ public class SnowlessConfig {
             0xFF334B, 0x33C8FF, 0x3B7BFF, 0xA855FF, 0xFF54B0, 0x35F5BE, 0xFF8C33, 0xEBF2FA
     };
 
-    // Цвета фона инвентаря (клеточки всегда тёмно-серые)
     public static final String[] INV_COLOR_NAMES = {
             "Чёрный", "Графит", "Красный", "Синий", "Фиолет", "Голубой", "Мята"
     };
@@ -28,7 +26,6 @@ public class SnowlessConfig {
             0x0E1015, 0x1D2028, 0x2B1117, 0x101B30, 0x1F1230, 0x102530, 0x102922
     };
 
-    // Цвета прицела
     public static final String[] CROSSHAIR_COLOR_NAMES = {
             "Белый", "Красный", "Голубой", "Синий", "Фиолет", "Мята", "Жёлтый", "Чёрный"
     };
@@ -90,23 +87,34 @@ public class SnowlessConfig {
     };
 
     // Кастом меню и экрана
-    public int uiAccentIndex = 0; // По умолчанию как на 1 видео (красный) — меняется на любой
-    public boolean aspect43 = false; // false = 16:9, true = 4:3
+    public int uiAccentIndex = 0;
+    public boolean aspect43 = false;
 
-    // Интерфейс (HUD, прицел, инвентарь)
+    // Интерфейс
     public boolean hud = true;
     public boolean customCrosshair = true;
     public int crosshairColorIndex = 0;
     public boolean customInventory = true;
     public int inventoryColorIndex = 0;
 
-    // Руки и меч (ViewModel + Swing Animation)
+    // Камера осмотра
+    public boolean inspectCamera = true;
+    public float inspectDistance = 3.5f; // 2.0 .. 6.0
+
+    // Руки, меч и Small-режимы
     public boolean viewModel = true;
-    public float handDistance = 0.28f; // 0.0 .. 0.65
-    public float handScale = 0.80f;    // 0.50 .. 1.00
+    public float handDistance = 0.28f;
+    public float handScale = 0.80f;
     public boolean customSwing = true;
 
-    // Мир
+    public boolean noFireOverlay = false;
+    public boolean smallFire = true;
+    public boolean renderShield = true;
+    public boolean smallShield = true;
+    public boolean renderTotem = true;
+    public boolean smallTotem = true;
+
+    // Мир и частицы
     public boolean customSky = true;
     public boolean customFog = true;
     public boolean stormMood = true;
@@ -115,6 +123,7 @@ public class SnowlessConfig {
     public boolean whiteCrystals = true;
     public int particleStyle = 0;
     public int particleColorIndex = 0;
+    public int ambientParticleCount = 40; // 0 .. 100
     public boolean snowSteps = true;
 
     // Игрок
@@ -131,7 +140,6 @@ public class SnowlessConfig {
     public boolean autoSprint = true;
 
     // Рендер
-    public boolean noFireOverlay = true;
     public boolean blockOverlay = true;
     public int blockPaletteIndex = 0;
     public boolean hitColor = true;
@@ -161,12 +169,20 @@ public class SnowlessConfig {
         return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)];
     }
 
+    public float getInspectDistance() {
+        return Math.max(2.0f, Math.min(6.0f, inspectDistance));
+    }
+
     public float getHandDistance() {
         return Math.max(0.0f, Math.min(0.65f, handDistance));
     }
 
     public float getHandScale() {
         return Math.max(0.50f, Math.min(1.0f, handScale));
+    }
+
+    public int getAmbientParticleCount() {
+        return Math.max(0, Math.min(100, ambientParticleCount));
     }
 
     public int getHatColor() {
@@ -257,7 +273,9 @@ public class SnowlessConfig {
                 if (cfg != null) {
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
+                    if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
+                    cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
                     return cfg;
                 }
             } catch (Exception ignored) {

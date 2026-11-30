@@ -11,6 +11,7 @@ import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.util.HitColorTracker;
+import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.TargetTracker;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -28,6 +29,7 @@ public class SnowlessClient implements ClientModInitializer {
     public static final String NAME = "Snowless visual";
     public static SnowlessConfig CONFIG;
     private static KeyBinding guiKey;
+    private static KeyBinding inspectKey;
 
     @Override
     public void onInitializeClient() {
@@ -40,10 +42,23 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
+        // Осмотр персонажа (по умолчанию V — не занята в ванильном Minecraft)
+        inspectKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.snowless.inspect",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_V,
+                "category.snowless"
+        ));
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (guiKey.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ClickGuiScreen());
+                }
+            }
+            while (inspectKey.wasPressed()) {
+                if (client.currentScreen == null && client.player != null && CONFIG.inspectCamera) {
+                    InspectCamera.toggle(client.player);
                 }
             }
             if (CONFIG.autoSprint && client.player != null && client.currentScreen == null) {
@@ -54,6 +69,7 @@ public class SnowlessClient implements ClientModInitializer {
                     client.player.setSprinting(true);
                 }
             }
+            InspectCamera.tick(client);
             TargetTracker.tick(client);
             CrystalParticleRenderer.tick(client);
             EnderPearlRenderer.tick(client);
@@ -72,13 +88,9 @@ public class SnowlessClient implements ClientModInitializer {
             return ActionResult.PASS;
         });
 
-        // Переливающаяся подсветка блоков при наведении
         WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
-
-        // Кастомное зимнее небо
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
-        // 3D-визуалы поверх мира
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);
@@ -87,7 +99,6 @@ public class SnowlessClient implements ClientModInitializer {
             CrystalParticleRenderer.render(context);
         });
 
-        // HUD
         HudRenderCallback.EVENT.register(HudRenderer::render);
     }
 }

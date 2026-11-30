@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -15,6 +16,10 @@ public class InGameHudMixin {
 
     @Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true)
     private void snowless$customCrosshair(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+        if (InspectCamera.isRendering()) {
+            ci.cancel();
+            return;
+        }
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customCrosshair) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || !client.options.getPerspective().isFirstPerson() || client.options.hudHidden) {

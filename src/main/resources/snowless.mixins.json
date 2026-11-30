@@ -13,7 +13,9 @@
     "GameRendererMixin",
     "InGameHudMixin",
     "HandledScreenMixin",
-    "HeldItemRendererMixin"
+    "HeldItemRendererMixin",
+    "CameraMixin",
+    "EntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1
