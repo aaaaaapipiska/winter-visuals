@@ -149,7 +149,21 @@ public class ClickGuiScreen extends Screen {
     private void initModules() {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
-        // 1. Визуалы (Target ESP, Эффекты убийств, Осмотр, Пёрлы, PvP)
+        // 1. Визуалы (Волна приземления, Target ESP, Эффекты убийств, Осмотр, Пёрлы, PvP)
+        modules.add(ModuleItem.toggle("Волна приземления", Category.VISUALS,
+                () -> c.landingWave, v -> { c.landingWave = v; c.save(); }));
+        modules.add(ModuleItem.slider("Дальность волны", Category.VISUALS,
+                () -> (c.getLandingWaveRadius() - 1.0f) / 5.0f,
+                t -> c.landingWaveRadius = 1.0f + (float) t * 5.0f,
+                () -> String.format(Locale.US, "%.1f бл", c.getLandingWaveRadius())));
+        modules.add(ModuleItem.slider("Прозрачность волны", Category.VISUALS,
+                () -> (c.getLandingWaveOpacity() - 0.15f) / 0.85f,
+                t -> c.landingWaveOpacity = 0.15f + (float) t * 0.85f,
+                () -> Math.round(c.getLandingWaveOpacity() * 100f) + "%"));
+        modules.add(ModuleItem.colorRow("Цвет волны", Category.VISUALS, SnowlessConfig.PARTICLE_COLORS,
+                () -> Math.floorMod(c.landingWaveColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
+                idx -> { c.landingWaveColorIndex = idx; c.save(); },
+                c::getLandingWaveColorName));
         modules.add(ModuleItem.toggle("Target ESP", Category.VISUALS,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль Target ESP", Category.VISUALS,
@@ -181,7 +195,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Автобег", Category.VISUALS,
                 () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
-        // 2. Косметика (просторная база: Крылья, Нимб, China Hat, Тропа)
+        // 2. Косметика
         modules.add(ModuleItem.toggle("Крылья", Category.COSMETICS,
                 () -> c.wings, v -> { c.wings = v; c.save(); }));
         modules.add(ModuleItem.mode("Вид крыльев", Category.COSMETICS,
@@ -218,7 +232,22 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.trailColorIndex = idx; c.save(); },
                 c::getTrailColorName));
 
-        // 3. Рендер
+        // 3. Рендер (Стили меча, руки, огонь, щит, тотем, 4:3, блоки, цвет удара)
+        modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
+                () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
+        modules.add(ModuleItem.mode("Стиль меча", Category.RENDER,
+                () -> { c.swingStyle = (c.swingStyle + 1) % SnowlessConfig.SWING_STYLE_NAMES.length; c.save(); },
+                c::getSwingStyleName));
+        modules.add(ModuleItem.toggle("ViewModel (Руки)", Category.RENDER,
+                () -> c.viewModel, v -> { c.viewModel = v; c.save(); }));
+        modules.add(ModuleItem.slider("Отдаление рук", Category.RENDER,
+                () -> c.getHandDistance() / 0.65f,
+                t -> c.handDistance = (float) t * 0.65f,
+                () -> String.format(Locale.US, "%.2f", c.getHandDistance())));
+        modules.add(ModuleItem.slider("Размер предметов", Category.RENDER,
+                () -> (c.getHandScale() - 0.50f) / 0.50f,
+                t -> c.handScale = 0.50f + (float) t * 0.50f,
+                () -> Math.round(c.getHandScale() * 100f) + "%"));
         modules.add(ModuleItem.toggle("Скрыть огонь", Category.RENDER,
                 () -> c.noFireOverlay, v -> { c.noFireOverlay = v; c.save(); }));
         modules.add(ModuleItem.toggle("Small Fire", Category.RENDER,
@@ -231,18 +260,6 @@ public class ClickGuiScreen extends Screen {
                 () -> c.renderTotem, v -> { c.renderTotem = v; c.save(); }));
         modules.add(ModuleItem.toggle("Small Totem", Category.RENDER,
                 () -> c.smallTotem, v -> { c.smallTotem = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
-                () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
-        modules.add(ModuleItem.toggle("ViewModel (Руки)", Category.RENDER,
-                () -> c.viewModel, v -> { c.viewModel = v; c.save(); }));
-        modules.add(ModuleItem.slider("Отдаление рук", Category.RENDER,
-                () -> c.getHandDistance() / 0.65f,
-                t -> c.handDistance = (float) t * 0.65f,
-                () -> String.format(Locale.US, "%.2f", c.getHandDistance())));
-        modules.add(ModuleItem.slider("Размер предметов", Category.RENDER,
-                () -> (c.getHandScale() - 0.50f) / 0.50f,
-                t -> c.handScale = 0.50f + (float) t * 0.50f,
-                () -> Math.round(c.getHandScale() * 100f) + "%"));
         modules.add(ModuleItem.toggle("Режим 4:3", Category.RENDER,
                 () -> c.aspect43, v -> { c.aspect43 = v; c.save(); }));
         modules.add(ModuleItem.toggle("Подсветка блока", Category.RENDER,

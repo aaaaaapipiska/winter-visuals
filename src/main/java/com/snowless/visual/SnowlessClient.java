@@ -8,6 +8,7 @@ import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.render.EnderPearlRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
+import com.snowless.visual.render.LandingWaveRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
@@ -73,6 +74,7 @@ public class SnowlessClient implements ClientModInitializer {
             InspectCamera.tick(client);
             TargetTracker.tick(client);
             KillEffectRenderer.tick(client);
+            LandingWaveRenderer.tick(client);
             CrystalParticleRenderer.tick(client);
             EnderPearlRenderer.tick(client);
         });
@@ -95,6 +97,7 @@ public class SnowlessClient implements ClientModInitializer {
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+            LandingWaveRenderer.render(context);
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);
             TargetEspRenderer.render(context);

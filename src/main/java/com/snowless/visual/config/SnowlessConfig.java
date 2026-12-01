@@ -40,7 +40,6 @@ public class SnowlessConfig {
             0x66C8FF, 0xF0F7FF, 0xB07CFF, 0xFF4D6A, 0x3366FF, 0x4DFFCA
     };
 
-    // База цветов косметики (нимб, крылья)
     public static final String[] COSMETIC_COLOR_NAMES = {
             "Белый", "Золото", "Лёд", "Рубин", "Аметист", "Сапфир", "Мята", "Тьма"
     };
@@ -58,6 +57,10 @@ public class SnowlessConfig {
 
     public static final String[] KILL_EFFECT_STYLE_NAMES = {
             "Молния", "Солнце"
+    };
+
+    public static final String[] SWING_STYLE_NAMES = {
+            "Default", "Mode 1", "Mode 2", "HMI"
     };
 
     public static final String[] FOG_COLOR_NAMES = {
@@ -121,25 +124,31 @@ public class SnowlessConfig {
     public boolean inspectCamera = true;
     public float inspectDistance = 3.5f;
 
+    // Волна при приземлении
+    public boolean landingWave = true;
+    public float landingWaveRadius = 3.0f;  // 1.0 .. 6.0 блоков (дефолт 3.0)
+    public float landingWaveOpacity = 0.75f; // 0.15 .. 1.0
+    public int landingWaveColorIndex = 0;
+
     // Косметика
     public boolean chinaHat = true;
     public int hatColorIndex = 0;
     public float hatOpacity = 0.85f;
     public boolean halo = false;
-    public int haloColorIndex = 1; // Золото по умолчанию
+    public int haloColorIndex = 1;
     public boolean wings = false;
-    public int wingsStyle = 0;     // 0 = Ангел, 1 = Демон, 2 = Кристалл
+    public int wingsStyle = 0;
     public int wingsColorIndex = 0;
-    public float wingsScale = 1.0f; // 0.6 .. 1.45
+    public float wingsScale = 1.0f;
     public boolean playerTrail = true;
     public int trailColorIndex = 0;
 
     // Таргет и убийства
     public boolean targetEsp = true;
-    public int targetEspStyle = 0; // 0 = Сферы, 1 = Молнии, 2 = Кристаллы, 3 = Звезда
+    public int targetEspStyle = 0;
     public int targetEspColorIndex = 0;
     public boolean killEffect = true;
-    public int killEffectStyle = 0; // 0 = Молния, 1 = Солнце
+    public int killEffectStyle = 0;
 
     // Пёрлы, удары, бег
     public boolean pearlTrajectory = true;
@@ -147,11 +156,12 @@ public class SnowlessConfig {
     public int hitCrystalCount = 5;
     public boolean autoSprint = true;
 
-    // Руки и Small-режимы
+    // Руки, анимации меча и Small-режимы
     public boolean viewModel = true;
     public float handDistance = 0.28f;
     public float handScale = 0.80f;
     public boolean customSwing = true;
+    public int swingStyle = 0; // 0 = Default, 1 = Mode 1, 2 = Mode 2, 3 = HMI
 
     public boolean noFireOverlay = false;
     public boolean smallFire = true;
@@ -204,6 +214,30 @@ public class SnowlessConfig {
 
     public float getInspectDistance() {
         return Math.max(2.0f, Math.min(6.0f, inspectDistance));
+    }
+
+    public float getLandingWaveRadius() {
+        return Math.max(1.0f, Math.min(6.0f, landingWaveRadius));
+    }
+
+    public float getLandingWaveOpacity() {
+        return Math.max(0.15f, Math.min(1.0f, landingWaveOpacity));
+    }
+
+    public int getLandingWaveColor() {
+        return PARTICLE_COLORS[Math.floorMod(landingWaveColorIndex, PARTICLE_COLORS.length)];
+    }
+
+    public String getLandingWaveColorName() {
+        return PARTICLE_COLOR_NAMES[Math.floorMod(landingWaveColorIndex, PARTICLE_COLOR_NAMES.length)];
+    }
+
+    public int getSwingStyle() {
+        return Math.floorMod(swingStyle, SWING_STYLE_NAMES.length);
+    }
+
+    public String getSwingStyleName() {
+        return SWING_STYLE_NAMES[getSwingStyle()];
     }
 
     public float getHandDistance() {
@@ -352,6 +386,8 @@ public class SnowlessConfig {
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
                     if (cfg.wingsScale < 0.55f) cfg.wingsScale = 1.0f;
+                    if (cfg.landingWaveRadius < 1.0f) cfg.landingWaveRadius = 3.0f;
+                    if (cfg.landingWaveOpacity < 0.15f) cfg.landingWaveOpacity = 0.75f;
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
                     return cfg;
