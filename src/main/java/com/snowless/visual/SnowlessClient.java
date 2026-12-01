@@ -3,9 +3,11 @@ package com.snowless.visual;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.BlockOverlayRenderer;
 import com.snowless.visual.render.ChinaHatRenderer;
+import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.render.EnderPearlRenderer;
+import com.snowless.visual.render.KillEffectRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
@@ -42,7 +44,6 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
-        // Осмотр персонажа (по умолчанию V — не занята в ванильном Minecraft)
         inspectKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.snowless.inspect",
                 InputUtil.Type.KEYSYM,
@@ -71,6 +72,7 @@ public class SnowlessClient implements ClientModInitializer {
             }
             InspectCamera.tick(client);
             TargetTracker.tick(client);
+            KillEffectRenderer.tick(client);
             CrystalParticleRenderer.tick(client);
             EnderPearlRenderer.tick(client);
         });
@@ -78,6 +80,7 @@ public class SnowlessClient implements ClientModInitializer {
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient && entity instanceof LivingEntity target) {
                 TargetTracker.setTarget(target);
+                KillEffectRenderer.onAttack(target);
                 if (CONFIG.hitColor) {
                     HitColorTracker.markHit(target);
                 }
@@ -95,7 +98,9 @@ public class SnowlessClient implements ClientModInitializer {
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);
             TargetEspRenderer.render(context);
+            KillEffectRenderer.render(context);
             ChinaHatRenderer.render(context);
+            CosmeticsRenderer.render(context);
             CrystalParticleRenderer.render(context);
         });
 

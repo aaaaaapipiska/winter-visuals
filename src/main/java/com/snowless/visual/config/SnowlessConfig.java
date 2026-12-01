@@ -40,6 +40,26 @@ public class SnowlessConfig {
             0x66C8FF, 0xF0F7FF, 0xB07CFF, 0xFF4D6A, 0x3366FF, 0x4DFFCA
     };
 
+    // База цветов косметики (нимб, крылья)
+    public static final String[] COSMETIC_COLOR_NAMES = {
+            "Белый", "Золото", "Лёд", "Рубин", "Аметист", "Сапфир", "Мята", "Тьма"
+    };
+    public static final int[] COSMETIC_COLORS = {
+            0xF2F7FF, 0xFFD452, 0x52D0FF, 0xFF3352, 0xB466FF, 0x3370FF, 0x38FFBE, 0x1A1D28
+    };
+
+    public static final String[] WINGS_STYLE_NAMES = {
+            "Ангел", "Демон", "Кристалл"
+    };
+
+    public static final String[] TARGET_ESP_STYLE_NAMES = {
+            "Сферы", "Молнии", "Кристаллы", "Звезда"
+    };
+
+    public static final String[] KILL_EFFECT_STYLE_NAMES = {
+            "Молния", "Солнце"
+    };
+
     public static final String[] FOG_COLOR_NAMES = {
             "Буря", "Лёд", "Сумрак", "Пепел", "Багровый", "Бездна"
     };
@@ -86,7 +106,7 @@ public class SnowlessConfig {
             0x45D6FF, 0xF2F7FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
     };
 
-    // Кастом меню и экрана
+    // Меню и экран
     public int uiAccentIndex = 0;
     public boolean aspect43 = false;
 
@@ -99,9 +119,35 @@ public class SnowlessConfig {
 
     // Камера осмотра
     public boolean inspectCamera = true;
-    public float inspectDistance = 3.5f; // 2.0 .. 6.0
+    public float inspectDistance = 3.5f;
 
-    // Руки, меч и Small-режимы
+    // Косметика
+    public boolean chinaHat = true;
+    public int hatColorIndex = 0;
+    public float hatOpacity = 0.85f;
+    public boolean halo = false;
+    public int haloColorIndex = 1; // Золото по умолчанию
+    public boolean wings = false;
+    public int wingsStyle = 0;     // 0 = Ангел, 1 = Демон, 2 = Кристалл
+    public int wingsColorIndex = 0;
+    public float wingsScale = 1.0f; // 0.6 .. 1.45
+    public boolean playerTrail = true;
+    public int trailColorIndex = 0;
+
+    // Таргет и убийства
+    public boolean targetEsp = true;
+    public int targetEspStyle = 0; // 0 = Сферы, 1 = Молнии, 2 = Кристаллы, 3 = Звезда
+    public int targetEspColorIndex = 0;
+    public boolean killEffect = true;
+    public int killEffectStyle = 0; // 0 = Молния, 1 = Солнце
+
+    // Пёрлы, удары, бег
+    public boolean pearlTrajectory = true;
+    public boolean pearlTrails = true;
+    public int hitCrystalCount = 5;
+    public boolean autoSprint = true;
+
+    // Руки и Small-режимы
     public boolean viewModel = true;
     public float handDistance = 0.28f;
     public float handScale = 0.80f;
@@ -123,21 +169,8 @@ public class SnowlessConfig {
     public boolean whiteCrystals = true;
     public int particleStyle = 0;
     public int particleColorIndex = 0;
-    public int ambientParticleCount = 40; // 0 .. 100
+    public int ambientParticleCount = 40;
     public boolean snowSteps = true;
-
-    // Игрок
-    public boolean chinaHat = true;
-    public int hatColorIndex = 0;
-    public float hatOpacity = 0.85f;
-    public boolean playerTrail = true;
-    public int trailColorIndex = 0;
-    public boolean pearlTrajectory = true;
-    public boolean pearlTrails = true;
-    public boolean targetEsp = true;
-    public int targetEspColorIndex = 0;
-    public int hitCrystalCount = 5;
-    public boolean autoSprint = true;
 
     // Рендер
     public boolean blockOverlay = true;
@@ -195,6 +228,50 @@ public class SnowlessConfig {
 
     public float getHatOpacity() {
         return Math.max(0.15f, Math.min(1.0f, hatOpacity));
+    }
+
+    public int getHaloColor() {
+        return COSMETIC_COLORS[Math.floorMod(haloColorIndex, COSMETIC_COLORS.length)];
+    }
+
+    public String getHaloColorName() {
+        return COSMETIC_COLOR_NAMES[Math.floorMod(haloColorIndex, COSMETIC_COLOR_NAMES.length)];
+    }
+
+    public int getWingsStyle() {
+        return Math.floorMod(wingsStyle, WINGS_STYLE_NAMES.length);
+    }
+
+    public String getWingsStyleName() {
+        return WINGS_STYLE_NAMES[getWingsStyle()];
+    }
+
+    public int getWingsColor() {
+        return COSMETIC_COLORS[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)];
+    }
+
+    public String getWingsColorName() {
+        return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLOR_NAMES.length)];
+    }
+
+    public float getWingsScale() {
+        return Math.max(0.60f, Math.min(1.45f, wingsScale));
+    }
+
+    public int getTargetEspStyle() {
+        return Math.floorMod(targetEspStyle, TARGET_ESP_STYLE_NAMES.length);
+    }
+
+    public String getTargetEspStyleName() {
+        return TARGET_ESP_STYLE_NAMES[getTargetEspStyle()];
+    }
+
+    public int getKillEffectStyle() {
+        return Math.floorMod(killEffectStyle, KILL_EFFECT_STYLE_NAMES.length);
+    }
+
+    public String getKillEffectStyleName() {
+        return KILL_EFFECT_STYLE_NAMES[getKillEffectStyle()];
     }
 
     public int getFogColor() {
@@ -274,6 +351,7 @@ public class SnowlessConfig {
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
+                    if (cfg.wingsScale < 0.55f) cfg.wingsScale = 1.0f;
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
                     return cfg;
