@@ -64,13 +64,13 @@ public abstract class CameraMixin {
 
         boolean menuMode = InspectCamera.isMenuPreviewActive(client);
         float maxDist = menuMode
-                ? 3.15f
+                ? 3.45f
                 : (SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getInspectDistance() : 3.5f);
         float dist = maxDist * ease;
         float side = InspectCamera.getSideOffset();
 
         if (dist > 0.01f || side > 0.005f) {
-            this.moveBy(-this.clipToSpace(dist), menuMode ? -0.18f * ease : 0.0f, side);
+            this.moveBy(-this.clipToSpace(dist), menuMode ? -0.22f * ease : 0.0f, side);
         }
     }
 }
