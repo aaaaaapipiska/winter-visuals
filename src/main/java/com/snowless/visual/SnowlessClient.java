@@ -8,11 +8,13 @@ import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.render.EnderPearlRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
 import com.snowless.visual.render.LandingWaveRenderer;
+import com.snowless.visual.render.ProjectileHelperRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.SwapWheelScreen;
+import com.snowless.visual.util.AutoCritHelper;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
@@ -59,7 +61,6 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
-        // Круглое меню свапа талисманов/сфер (по умолчанию R — рядом с WASD и не занята в ванильном MC)
         swapKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.snowless.swap",
                 InputUtil.Type.KEYSYM,
@@ -95,6 +96,7 @@ public class SnowlessClient implements ClientModInitializer {
                     client.player.setSprinting(true);
                 }
             }
+            AutoCritHelper.tick(client);
             OffhandSwapManager.tick(client);
             InspectCamera.tick(client);
             TargetTracker.tick(client);
@@ -102,6 +104,7 @@ public class SnowlessClient implements ClientModInitializer {
             LandingWaveRenderer.tick(client);
             CrystalParticleRenderer.tick(client);
             EnderPearlRenderer.tick(client);
+            ProjectileHelperRenderer.tick(client);
         });
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
@@ -125,6 +128,7 @@ public class SnowlessClient implements ClientModInitializer {
             LandingWaveRenderer.render(context);
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);
+            ProjectileHelperRenderer.render(context);
             TargetEspRenderer.render(context);
             KillEffectRenderer.render(context);
             CosmeticsRenderer.render(context);

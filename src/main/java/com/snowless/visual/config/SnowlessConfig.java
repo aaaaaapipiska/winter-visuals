@@ -135,9 +135,18 @@ public class SnowlessConfig {
     public boolean aspect43 = false;
     public boolean menuCameraTurn = true;
 
+    // Помощь новичкам и FunTime
+    public boolean autoCritHold = true;
+    public boolean smartCrits = true;
+    public boolean bowTrajectory = true;
+    public boolean arrowSmokeTrail = true;
+    public int arrowSmokeColorIndex = 1; // Белый дым по умолчанию
+    public boolean potionTrajectory = true;
+    public boolean funtimeHelpers = true;
+
     // Свап-колесо и Авто-тотем
     public boolean autoTotem = true;
-    public float autoTotemHealth = 7.0f; // 2.0 .. 16.0 HP
+    public float autoTotemHealth = 7.0f;
     public boolean autoTotemOnFall = true;
     public String preferredTotemName = "";
 
@@ -341,6 +350,14 @@ public class SnowlessConfig {
 
     public float getAutoTotemHealth() {
         return Math.max(2.0f, Math.min(16.0f, autoTotemHealth));
+    }
+
+    public int getArrowSmokeColor() {
+        return PARTICLE_COLORS[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLORS.length)];
+    }
+
+    public String getArrowSmokeColorName() {
+        return PARTICLE_COLOR_NAMES[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLOR_NAMES.length)];
     }
 
     public int getUiAccent() { return UI_ACCENT_COLORS[Math.floorMod(uiAccentIndex, UI_ACCENT_COLORS.length)]; }

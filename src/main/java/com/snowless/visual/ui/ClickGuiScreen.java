@@ -28,6 +28,7 @@ public class ClickGuiScreen extends Screen {
 
     private enum Category {
         VISUALS("Визуалы"),
+        HELPER("Помощь"),
         COSMETICS("Косметика"),
         OPTIMIZATION("FPS"),
         RENDER("Рендер"),
@@ -175,11 +176,10 @@ public class ClickGuiScreen extends Screen {
 
     private float[] computeLayout() {
         boolean sideMode = SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.menuCameraTurn;
-        // Меню строго в левой половине экрана (<= 48.5% ширины) — персонаж справа всегда на 100% открыт
         float panelW = sideMode
                 ? Math.max(246f, Math.min(334f, this.width * 0.485f))
                 : Math.min(380f, this.width - 24f);
-        float panelH = Math.min(254f, this.height - 20f);
+        float panelH = Math.min(258f, this.height - 20f);
         float px = sideMode ? Math.max(10f, this.width * 0.022f) : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
         float sideW = Math.min(82f, panelW * 0.27f);
@@ -190,15 +190,7 @@ public class ClickGuiScreen extends Screen {
     private void initModules() {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
-        // 1. Визуалы и PvP
-        modules.add(ModuleItem.toggle("Авто-тотем (колесо R)", Category.VISUALS,
-                () -> c.autoTotem, v -> { c.autoTotem = v; c.save(); }));
-        modules.add(ModuleItem.slider("Порог авто-тотема", Category.VISUALS,
-                () -> (c.getAutoTotemHealth() - 2.0f) / 14.0f,
-                t -> c.autoTotemHealth = 2.0f + (float) t * 14.0f,
-                () -> Math.round(c.getAutoTotemHealth()) + " HP"));
-        modules.add(ModuleItem.toggle("Тотем при падении", Category.VISUALS,
-                () -> c.autoTotemOnFall, v -> { c.autoTotemOnFall = v; c.save(); }));
+        // 1. Визуалы
         modules.add(ModuleItem.toggle("Target ESP", Category.VISUALS,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль Target ESP", Category.VISUALS,
@@ -235,20 +227,46 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.floorMod(c.trailColorIndex, SnowlessConfig.TRAIL_COLORS.length),
                 idx -> { c.trailColorIndex = idx; c.save(); },
                 c::getTrailColorName));
-        modules.add(ModuleItem.toggle("Траектория перла", Category.VISUALS,
-                () -> c.pearlTrajectory, v -> { c.pearlTrajectory = v; c.save(); }));
-        modules.add(ModuleItem.toggle("След чужих перлов", Category.VISUALS,
-                () -> c.pearlTrails, v -> { c.pearlTrails = v; c.save(); }));
         modules.add(ModuleItem.slider("Гемы при ударе", Category.VISUALS,
                 () -> c.getHitCrystalCount() / 20.0,
                 t -> c.hitCrystalCount = (int) Math.round(t * 20.0),
                 () -> c.getHitCrystalCount() == 0 ? "Выкл" : c.getHitCrystalCount() + " шт"));
         modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
                 () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Автобег", Category.VISUALS,
+
+        // 2. Помощь новичкам и FunTime
+        modules.add(ModuleItem.toggle("Авто-крит (зажми ЛКМ)", Category.HELPER,
+                () -> c.autoCritHold, v -> { c.autoCritHold = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Ждать падения (криты)", Category.HELPER,
+                () -> c.smartCrits, v -> { c.smartCrits = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Предикт лука / арб.", Category.HELPER,
+                () -> c.bowTrajectory, v -> { c.bowTrajectory = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Дымный след стрел", Category.HELPER,
+                () -> c.arrowSmokeTrail, v -> { c.arrowSmokeTrail = v; c.save(); }));
+        modules.add(ModuleItem.color("Цвет дыма стрел", Category.HELPER, SnowlessConfig.PARTICLE_COLORS,
+                () -> Math.floorMod(c.arrowSmokeColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
+                idx -> { c.arrowSmokeColorIndex = idx; c.save(); },
+                c::getArrowSmokeColorName));
+        modules.add(ModuleItem.toggle("Предикт зелий + зона", Category.HELPER,
+                () -> c.potionTrajectory, v -> { c.potionTrajectory = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Предметы FunTime", Category.HELPER,
+                () -> c.funtimeHelpers, v -> { c.funtimeHelpers = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Траектория перла", Category.HELPER,
+                () -> c.pearlTrajectory, v -> { c.pearlTrajectory = v; c.save(); }));
+        modules.add(ModuleItem.toggle("След чужих перлов", Category.HELPER,
+                () -> c.pearlTrails, v -> { c.pearlTrails = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Авто-тотем (колесо R)", Category.HELPER,
+                () -> c.autoTotem, v -> { c.autoTotem = v; c.save(); }));
+        modules.add(ModuleItem.slider("Порог авто-тотема", Category.HELPER,
+                () -> (c.getAutoTotemHealth() - 2.0f) / 14.0f,
+                t -> c.autoTotemHealth = 2.0f + (float) t * 14.0f,
+                () -> Math.round(c.getAutoTotemHealth()) + " HP"));
+        modules.add(ModuleItem.toggle("Тотем при падении", Category.HELPER,
+                () -> c.autoTotemOnFall, v -> { c.autoTotemOnFall = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Автобег", Category.HELPER,
                 () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
-        // 2. Оптимизация и FPS
+        // 3. Оптимизация и FPS
         modules.add(ModuleItem.preset("Шаблон графики", Category.OPTIMIZATION,
                 () -> c.applyOptimizationPreset((c.optPreset + 1) % SnowlessConfig.OPT_PRESET_NAMES.length),
                 c::getOptPresetName));
@@ -285,7 +303,7 @@ public class ClickGuiScreen extends Screen {
                 t -> { c.biomeBlend = (int) Math.round(t * 4.0); c.syncMinecraftVideoOptions(); },
                 () -> c.biomeBlend == 0 ? "Выкл" : c.biomeBlend + "x"));
 
-        // 3. Рендер
+        // 4. Рендер
         modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль меча", Category.RENDER,
@@ -325,7 +343,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.hitColorIndex = idx; c.save(); },
                 c::getHitColorName));
 
-        // 4. Мир
+        // 5. Мир
         modules.add(ModuleItem.toggle("Частицы на карте", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); }));
         modules.add(ModuleItem.slider("Кол-во частиц", Category.WORLD,
@@ -355,7 +373,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Хруст снега", Category.WORLD,
                 () -> c.snowSteps, v -> { c.snowSteps = v; c.save(); }));
 
-        // 5. Интерфейс
+        // 6. Интерфейс
         modules.add(ModuleItem.toggle("HUD и Target HUD", Category.HUD,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
         modules.add(ModuleItem.toggle("Кастом прицел", Category.HUD,
@@ -371,7 +389,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
 
-        // 6. Меню
+        // 7. Меню
         modules.add(ModuleItem.color("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,
                 () -> Math.floorMod(c.uiAccentIndex, SnowlessConfig.UI_ACCENT_COLORS.length),
                 idx -> { c.uiAccentIndex = idx; c.save(); },
@@ -447,7 +465,6 @@ public class ClickGuiScreen extends Screen {
         }
 
         float ease = GlassUi.easeOutCubic(openAnim);
-        // Плавный выезд слева без разъезжающегося скейла со scissor
         float slideX = -14.0f * (1.0f - ease);
 
         if (tabAnim < 1f) {
@@ -520,14 +537,14 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(context, this.textRenderer, "Snowless", px + 21.5f, py + 12.0f,
                 GlassUi.applyAlpha(0xFFF4F7FC, ease), 0.78f);
 
-        // Динамический шаг категорий, чтобы они никогда не наезжали на ник внизу
+        // Динамический шаг категорий (8 вкладок, без наезда на профиль снизу)
         Category[] cats = Category.values();
-        float catStartY = py + 31f;
-        float footH = 17f;
-        float footY = py + panelH - footH - 7f;
-        float availCatH = Math.max(112f, footY - catStartY - 6f);
-        float catStep = Math.min(23.0f, availCatH / cats.length);
-        float catH = Math.min(19.5f, catStep - 2.5f);
+        float catStartY = py + 30f;
+        float footH = 16.5f;
+        float footY = py + panelH - footH - 6.5f;
+        float availCatH = Math.max(120f, footY - catStartY - 5f);
+        float catStep = Math.min(21.5f, availCatH / cats.length);
+        float catH = Math.min(18.5f, catStep - 2.0f);
 
         if (searchQuery.isEmpty()) {
             float pillY = catStartY + sidebarPillIndex * catStep;
@@ -536,7 +553,7 @@ public class ClickGuiScreen extends Screen {
                     GlassUi.applyAlpha(0x10000000 | accent, ease));
             GlassUi.drawRoundedOutline(context, px + 7.5f, pillY, sideW - 10.5f, catH, 5f, 0.7f,
                     GlassUi.applyAlpha(0x44000000 | accent, ease));
-            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.5f, 2.0f, catH - 7f, 1.0f,
+            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.2f, 2.0f, catH - 6.4f, 1.0f,
                     GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         }
 
@@ -552,8 +569,8 @@ public class ClickGuiScreen extends Screen {
                         GlassUi.applyAlpha(0x14FFFFFF, ease * catHover[i]));
             }
             int textCol = GlassUi.lerpColor(0xFF8C96A8, 0xFFF7FAFF, active ? 1f : catHover[i] * 0.55f);
-            GlassUi.drawText(context, this.textRenderer, cat.title, px + 14.5f, cy + (catH - 6.5f) * 0.5f,
-                    GlassUi.applyAlpha(textCol, ease), 0.70f);
+            GlassUi.drawText(context, this.textRenderer, cat.title, px + 14.5f, cy + (catH - 6.2f) * 0.5f,
+                    GlassUi.applyAlpha(textCol, ease), 0.69f);
         }
 
         // Нижняя карточка профиля
@@ -562,7 +579,7 @@ public class ClickGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         String nick = (mc != null && mc.getSession() != null) ? mc.getSession().getUsername() : "User";
         if (nick.length() > 8) nick = nick.substring(0, 8);
-        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 5.2f,
+        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 5.0f,
                 GlassUi.applyAlpha(0xFFD6DEEC, ease), 0.64f);
 
         // Заголовок раздела + Поиск
@@ -579,7 +596,7 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(context, this.textRenderer, searchText, searchX + 6f, searchY + 5.0f,
                 GlassUi.applyAlpha(searchQuery.isEmpty() && !searchFocused ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.65f);
 
-        // ================= РАБОЧАЯ ОБЛАСТЬ (БЕЗ НАЛОЖЕНИЙ) =================
+        // ================= РАБОЧАЯ ОБЛАСТЬ =================
         boolean inViewport = !closing && isInside(mouseX, mouseY, contentX - 2f, cardsStartY - 2f, contentW + 4f, viewportH + 4f);
         context.enableScissor(
                 (int) (contentX - 2f),
@@ -617,7 +634,6 @@ public class ClickGuiScreen extends Screen {
             GlassUi.drawRoundedRect(context, sbX, thumbY, sbW, thumbH, 1f, GlassUi.applyAlpha(0xCC000000 | accentBright, ease * scrollBarAlpha));
         }
 
-        // Ненавязчивая подсказка вращения под персонажем справа
         if (SnowlessClient.CONFIG.menuCameraTurn) {
             String hint = "ЛКМ справа — вращать персонажа";
             float hw = GlassUi.getTextWidth(this.textRenderer, hint, 0.64f);
@@ -630,14 +646,12 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    // ==================== СТУДИЯ КОСМЕТИКИ (ЧЁТКАЯ СЕТКА + ПАЛИТРА + ПОЛЗУНОК) ====================
     private void renderCosmeticsStudio(DrawContext context, float x, float y, float w, float h,
                                        int mouseX, int mouseY, boolean interactive, float alpha, float dt,
                                        int accent, int accentBright, int accentDark) {
         if (alpha <= 0.02f) return;
         SnowlessConfig c = SnowlessClient.CONFIG;
 
-        // 1. Верхние 5 вкладок
         float tabGap = 3f;
         float tabW = (w - tabGap * 4f) / 5f;
         float tabH = 18f;
@@ -657,12 +671,10 @@ public class ClickGuiScreen extends Screen {
                     GlassUi.applyAlpha(sel ? 0xFFFFFFFF : 0xFF8E98AB, alpha), 0.60f);
         }
 
-        // 2. Нижняя панель (палитра + контекстный ползунок размера/прозрачности)
         boolean hasExtraSlider = (activeCosmeticTab == 0 || activeCosmeticTab == 1);
         float bottomH = hasExtraSlider ? 46f : 28f;
         float barY = y + h - bottomH;
 
-        // 3. Сетка 3x2 — автоматически подстраивает высоту под оставшееся место (0 наложений!)
         float gridY = y + tabH + 6f;
         float gridAvailH = Math.max(76f, barY - gridY - 6f);
         float cardGap = 5.5f;
@@ -722,7 +734,6 @@ public class ClickGuiScreen extends Screen {
                     GlassUi.applyAlpha(selected ? 0xFFFFFFFF : 0xFFB0BACD, alpha), 0.58f);
         }
 
-        // Отрисовка нижней панели цвета + ползунка
         GlassUi.drawRoundedGradient(context, x, barY, w, bottomH, 6.5f,
                 GlassUi.applyAlpha(0xA4141822, alpha), GlassUi.applyAlpha(0xB40E1119, alpha));
         GlassUi.drawRoundedOutline(context, x, barY, w, bottomH, 6.5f, 0.7f, GlassUi.applyAlpha(0x1CFFFFFF, alpha));
@@ -847,7 +858,6 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    // ==================== РОВНЫЙ ОДНОКОЛОНОЧНЫЙ СПИСОК (НУЛЕВЫЕ КОЛЛИЗИИ ТЕКСТА) ====================
     private void renderSingleColumnList(DrawContext context, List<ModuleItem> items,
                                         float contentX, float startY, float clipTop, float clipBottom,
                                         float cardW, int mouseX, int mouseY,
@@ -1015,7 +1025,6 @@ public class ClickGuiScreen extends Screen {
         float[] lay = computeLayout();
         float px = lay[0], py = lay[1], panelW = lay[2], panelH = lay[3], sideW = lay[4], headerH = lay[5];
 
-        // Клик вне панели (справа, где стоит персонаж) -> вращаем камеру вокруг игрока
         if (!isInside(mouseX, mouseY, px, py, panelW, panelH)) {
             searchFocused = false;
             if (button == 0 && SnowlessClient.CONFIG.menuCameraTurn) {
@@ -1043,11 +1052,11 @@ public class ClickGuiScreen extends Screen {
         }
 
         Category[] cats = Category.values();
-        float catStartY = py + 31f;
-        float footY = py + panelH - 17f - 7f;
-        float availCatH = Math.max(112f, footY - catStartY - 6f);
-        float catStep = Math.min(23.0f, availCatH / cats.length);
-        float catH = Math.min(19.5f, catStep - 2.5f);
+        float catStartY = py + 30f;
+        float footY = py + panelH - 16.5f - 6.5f;
+        float availCatH = Math.max(120f, footY - catStartY - 5f);
+        float catStep = Math.min(21.5f, availCatH / cats.length);
+        float catH = Math.min(18.5f, catStep - 2.0f);
 
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {
@@ -1063,7 +1072,6 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
-        // Клики внутри Студии косметики
         if (selectedCategory == Category.COSMETICS && searchQuery.isEmpty() && button == 0) {
             SnowlessConfig c = SnowlessClient.CONFIG;
             float tabGap = 3f;
@@ -1103,7 +1111,6 @@ public class ClickGuiScreen extends Screen {
                 }
             }
 
-            // Клик по цветам внизу
             int count = SnowlessConfig.COSMETIC_COLORS.length;
             float startX = contentX + 42f;
             float spacing = (contentW - 52f) / Math.max(1, count - 1);
@@ -1123,7 +1130,6 @@ public class ClickGuiScreen extends Screen {
                 }
             }
 
-            // Клик по ползунку размера крыльев / плотности шляпы
             if (hasExtraSlider && isInside(mouseX, mouseY, contentX + 56f, barY + 24f, contentW - 86f, 18f)) {
                 draggingCosmeticSlider = true;
                 updateCosmeticSlider(mouseX);
@@ -1132,7 +1138,6 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
-        // Клики по одноколоночному списку модулей
         List<ModuleItem> visible = getModulesFor(selectedCategory, searchQuery);
         float cardW = contentW - 4f;
         for (int i = 0; i < visible.size(); i++) {
