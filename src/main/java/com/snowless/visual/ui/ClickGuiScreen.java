@@ -2,6 +2,7 @@ package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
+import com.snowless.visual.render.KillEffectRenderer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -21,9 +22,12 @@ import java.util.function.Supplier;
 
 public class ClickGuiScreen extends Screen {
 
+    public static int activeCosmeticTab = 0;
+
     private enum Category {
         VISUALS("Визуалы"),
         COSMETICS("Косметика"),
+        OPTIMIZATION("Оптимизация"),
         RENDER("Рендер"),
         WORLD("Мир"),
         HUD("Интерфейс"),
@@ -33,7 +37,7 @@ public class ClickGuiScreen extends Screen {
         Category(String title) { this.title = title; }
     }
 
-    private enum ItemType { TOGGLE, COLOR_ROW, PALETTE, MODE, SLIDER }
+    private enum ItemType { TOGGLE, COLOR, PALETTE, MODE, SLIDER, PRESET }
 
     private static class ModuleItem {
         final String name;
@@ -43,6 +47,7 @@ public class ClickGuiScreen extends Screen {
         BooleanSupplier boolGetter;
         Consumer<Boolean> boolSetter;
         Runnable onCycle;
+        Runnable onHover;
         Supplier<String> valueLabel;
 
         int[] swatchColors;
@@ -60,7 +65,6 @@ public class ClickGuiScreen extends Screen {
         float activeAnim;
         float clickPulse;
         float sliderDisplay;
-        float swatchRingPos;
         float lastX, lastW;
 
         static ModuleItem toggle(String name, Category cat, BooleanSupplier g, Consumer<Boolean> s) {
@@ -71,14 +75,13 @@ public class ClickGuiScreen extends Screen {
             return m;
         }
 
-        static ModuleItem colorRow(String name, Category cat, int[] swatches,
-                                   IntSupplier idxGet, IntConsumer idxSet, Supplier<String> label) {
-            ModuleItem m = new ModuleItem(name, cat, ItemType.COLOR_ROW);
+        static ModuleItem color(String name, Category cat, int[] swatches,
+                                IntSupplier idxGet, IntConsumer idxSet, Supplier<String> label) {
+            ModuleItem m = new ModuleItem(name, cat, ItemType.COLOR);
             m.swatchColors = swatches;
             m.indexGetter = idxGet;
             m.indexSetter = idxSet;
             m.valueLabel = label;
-            m.swatchRingPos = idxGet.getAsInt();
             return m;
         }
 
@@ -99,6 +102,13 @@ public class ClickGuiScreen extends Screen {
             return m;
         }
 
+        static ModuleItem preset(String name, Category cat, Runnable onCycle, Supplier<String> label) {
+            ModuleItem m = new ModuleItem(name, cat, ItemType.PRESET);
+            m.onCycle = onCycle;
+            m.valueLabel = label;
+            return m;
+        }
+
         static ModuleItem slider(String name, Category cat, DoubleSupplier getter, DoubleConsumer setter, Supplier<String> label) {
             ModuleItem m = new ModuleItem(name, cat, ItemType.SLIDER);
             m.sliderGetter = getter;
@@ -108,16 +118,20 @@ public class ClickGuiScreen extends Screen {
             return m;
         }
 
+        ModuleItem withHoverPreview(Runnable r) {
+            this.onHover = r;
+            return this;
+        }
+
         private ModuleItem(String name, Category category, ItemType type) {
             this.name = name;
             this.category = category;
             this.type = type;
         }
-
-        float getHeight() {
-            return (type == ItemType.SLIDER || type == ItemType.COLOR_ROW) ? 38f : 27f;
-        }
     }
+
+    private static final String[] COSMETIC_TAB_NAMES = {"Крылья", "Шляпы", "Плащи", "Мечи", "Яблоки"};
+    private static final float CARD_H = 26.5f;
 
     private final List<ModuleItem> modules = new ArrayList<>();
     private final float[] catHover = new float[Category.values().length];
@@ -128,6 +142,8 @@ public class ClickGuiScreen extends Screen {
     private float tabAnim = 1f;
     private float slideDir = 1f;
     private float sidebarPillIndex = 0f;
+    private float cosmeticTabAnim = 0f;
+    private float cosmeticColorRing = 0f;
 
     private ModuleItem draggingSlider = null;
     private String searchQuery = "";
@@ -149,41 +165,56 @@ public class ClickGuiScreen extends Screen {
     private void initModules() {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
-        // 1. Визуалы (Волна приземления, Target ESP, Эффекты убийств, Осмотр, Пёрлы, PvP)
-        modules.add(ModuleItem.toggle("Волна приземления", Category.VISUALS,
+        // 1. Визуалы и PvP
+        modules.add(ModuleItem.toggle("Авто-тотем (R)", Category.VISUALS,
+                () -> c.autoTotem, v -> { c.autoTotem = v; c.save(); }));
+        modules.add(ModuleItem.slider("Порог авто-тотема", Category.VISUALS,
+                () -> (c.getAutoTotemHealth() - 2.0f) / 14.0f,
+                t -> c.autoTotemHealth = 2.0f + (float) t * 14.0f,
+                () -> Math.round(c.getAutoTotemHealth()) + " HP"));
+        modules.add(ModuleItem.toggle("Тотем при падении", Category.VISUALS,
+                () -> c.autoTotemOnFall, v -> { c.autoTotemOnFall = v; c.save(); }));
+
+        modules.add(ModuleItem.toggle("Target ESP", Category.VISUALS,
+                () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
+        modules.add(ModuleItem.mode("Вид Target ESP", Category.VISUALS,
+                () -> { c.targetEspStyle = (c.targetEspStyle + 1) % SnowlessConfig.TARGET_ESP_STYLE_NAMES.length; c.save(); },
+                c::getTargetEspStyleName));
+        modules.add(ModuleItem.color("Цвет Target ESP", Category.VISUALS, SnowlessConfig.PARTICLE_COLORS,
+                () -> Math.floorMod(c.targetEspColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
+                idx -> { c.targetEspColorIndex = idx; c.save(); },
+                c::getTargetEspColorName));
+
+        modules.add(ModuleItem.toggle("Эффект убийства", Category.VISUALS,
+                () -> c.killEffect, v -> { c.killEffect = v; c.save(); if (v) KillEffectRenderer.triggerPreview(true); })
+                .withHoverPreview(() -> { if (c.killEffect) KillEffectRenderer.triggerPreview(false); }));
+        modules.add(ModuleItem.mode("Стиль убийства", Category.VISUALS,
+                () -> { c.killEffectStyle = (c.killEffectStyle + 1) % SnowlessConfig.KILL_EFFECT_STYLE_NAMES.length; c.save(); KillEffectRenderer.triggerPreview(true); },
+                c::getKillEffectStyleName)
+                .withHoverPreview(() -> { if (c.killEffect) KillEffectRenderer.triggerPreview(false); }));
+
+        modules.add(ModuleItem.toggle("Волна прыжка", Category.VISUALS,
                 () -> c.landingWave, v -> { c.landingWave = v; c.save(); }));
         modules.add(ModuleItem.slider("Дальность волны", Category.VISUALS,
                 () -> (c.getLandingWaveRadius() - 1.0f) / 5.0f,
                 t -> c.landingWaveRadius = 1.0f + (float) t * 5.0f,
-                () -> String.format(Locale.US, "%.1f бл", c.getLandingWaveRadius())));
-        modules.add(ModuleItem.slider("Прозрачность волны", Category.VISUALS,
+                () -> String.format(Locale.US, "%.1fм", c.getLandingWaveRadius())));
+        modules.add(ModuleItem.slider("Яркость волны", Category.VISUALS,
                 () -> (c.getLandingWaveOpacity() - 0.15f) / 0.85f,
                 t -> c.landingWaveOpacity = 0.15f + (float) t * 0.85f,
                 () -> Math.round(c.getLandingWaveOpacity() * 100f) + "%"));
-        modules.add(ModuleItem.colorRow("Цвет волны", Category.VISUALS, SnowlessConfig.PARTICLE_COLORS,
+        modules.add(ModuleItem.color("Цвет волны", Category.VISUALS, SnowlessConfig.PARTICLE_COLORS,
                 () -> Math.floorMod(c.landingWaveColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
                 idx -> { c.landingWaveColorIndex = idx; c.save(); },
                 c::getLandingWaveColorName));
-        modules.add(ModuleItem.toggle("Target ESP", Category.VISUALS,
-                () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
-        modules.add(ModuleItem.mode("Стиль Target ESP", Category.VISUALS,
-                () -> { c.targetEspStyle = (c.targetEspStyle + 1) % SnowlessConfig.TARGET_ESP_STYLE_NAMES.length; c.save(); },
-                c::getTargetEspStyleName));
-        modules.add(ModuleItem.colorRow("Цвет Target ESP", Category.VISUALS, SnowlessConfig.PARTICLE_COLORS,
-                () -> Math.floorMod(c.targetEspColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
-                idx -> { c.targetEspColorIndex = idx; c.save(); },
-                c::getTargetEspColorName));
-        modules.add(ModuleItem.toggle("Эффект убийства", Category.VISUALS,
-                () -> c.killEffect, v -> { c.killEffect = v; c.save(); }));
-        modules.add(ModuleItem.mode("Стиль убийства", Category.VISUALS,
-                () -> { c.killEffectStyle = (c.killEffectStyle + 1) % SnowlessConfig.KILL_EFFECT_STYLE_NAMES.length; c.save(); },
-                c::getKillEffectStyleName));
-        modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
-                () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
-        modules.add(ModuleItem.slider("Дистанция осмотра", Category.VISUALS,
-                () -> (c.getInspectDistance() - 2.0f) / 4.0f,
-                t -> c.inspectDistance = 2.0f + (float) t * 4.0f,
-                () -> String.format(Locale.US, "%.1fм", c.getInspectDistance())));
+
+        modules.add(ModuleItem.toggle("Тропа из спины", Category.VISUALS,
+                () -> c.playerTrail, v -> { c.playerTrail = v; c.save(); }));
+        modules.add(ModuleItem.color("Цвет тропы", Category.VISUALS, SnowlessConfig.TRAIL_COLORS,
+                () -> Math.floorMod(c.trailColorIndex, SnowlessConfig.TRAIL_COLORS.length),
+                idx -> { c.trailColorIndex = idx; c.save(); },
+                c::getTrailColorName));
+
         modules.add(ModuleItem.toggle("Траектория перла", Category.VISUALS,
                 () -> c.pearlTrajectory, v -> { c.pearlTrajectory = v; c.save(); }));
         modules.add(ModuleItem.toggle("След чужих перлов", Category.VISUALS,
@@ -192,47 +223,49 @@ public class ClickGuiScreen extends Screen {
                 () -> c.getHitCrystalCount() / 20.0,
                 t -> c.hitCrystalCount = (int) Math.round(t * 20.0),
                 () -> c.getHitCrystalCount() == 0 ? "Выкл" : c.getHitCrystalCount() + " шт"));
+        modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
+                () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
         modules.add(ModuleItem.toggle("Автобег", Category.VISUALS,
                 () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
-        // 2. Косметика
-        modules.add(ModuleItem.toggle("Крылья", Category.COSMETICS,
-                () -> c.wings, v -> { c.wings = v; c.save(); }));
-        modules.add(ModuleItem.mode("Вид крыльев", Category.COSMETICS,
-                () -> { c.wingsStyle = (c.wingsStyle + 1) % SnowlessConfig.WINGS_STYLE_NAMES.length; c.save(); },
-                c::getWingsStyleName));
-        modules.add(ModuleItem.colorRow("Цвет крыльев", Category.COSMETICS, SnowlessConfig.COSMETIC_COLORS,
-                () -> Math.floorMod(c.wingsColorIndex, SnowlessConfig.COSMETIC_COLORS.length),
-                idx -> { c.wingsColorIndex = idx; c.save(); },
-                c::getWingsColorName));
-        modules.add(ModuleItem.slider("Размер крыльев", Category.COSMETICS,
-                () -> (c.getWingsScale() - 0.60f) / 0.85f,
-                t -> c.wingsScale = 0.60f + (float) t * 0.85f,
-                () -> Math.round(c.getWingsScale() * 100f) + "%"));
-        modules.add(ModuleItem.toggle("Нимб", Category.COSMETICS,
-                () -> c.halo, v -> { c.halo = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Цвет нимба", Category.COSMETICS, SnowlessConfig.COSMETIC_COLORS,
-                () -> Math.floorMod(c.haloColorIndex, SnowlessConfig.COSMETIC_COLORS.length),
-                idx -> { c.haloColorIndex = idx; c.save(); },
-                c::getHaloColorName));
-        modules.add(ModuleItem.toggle("China Hat", Category.COSMETICS,
-                () -> c.chinaHat, v -> { c.chinaHat = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Цвет шляпы", Category.COSMETICS, SnowlessConfig.HAT_COLORS,
-                () -> Math.floorMod(c.hatColorIndex, SnowlessConfig.HAT_COLORS.length),
-                idx -> { c.hatColorIndex = idx; c.save(); },
-                c::getHatColorName));
-        modules.add(ModuleItem.slider("Плотность шляпы", Category.COSMETICS,
-                () -> (c.getHatOpacity() - 0.15f) / 0.85f,
-                t -> c.hatOpacity = 0.15f + (float) t * 0.85f,
-                () -> Math.round(c.getHatOpacity() * 100f) + "%"));
-        modules.add(ModuleItem.toggle("Тропа из спины", Category.COSMETICS,
-                () -> c.playerTrail, v -> { c.playerTrail = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Цвет тропы", Category.COSMETICS, SnowlessConfig.TRAIL_COLORS,
-                () -> Math.floorMod(c.trailColorIndex, SnowlessConfig.TRAIL_COLORS.length),
-                idx -> { c.trailColorIndex = idx; c.save(); },
-                c::getTrailColorName));
+        // 2. Оптимизация и FPS
+        modules.add(ModuleItem.preset("Шаблон графики", Category.OPTIMIZATION,
+                () -> c.applyOptimizationPreset((c.optPreset + 1) % SnowlessConfig.OPT_PRESET_NAMES.length),
+                c::getOptPresetName));
+        modules.add(ModuleItem.toggle("Обрезка за туманом", Category.OPTIMIZATION,
+                () -> c.fogCulling, v -> { c.fogCulling = v; c.save(); }));
+        modules.add(ModuleItem.slider("Старт тумана", Category.OPTIMIZATION,
+                () -> (c.fogStartPct - 0.05f) / 0.80f,
+                t -> { c.fogStartPct = 0.05f + (float) t * 0.80f; if (c.fogEndPct < c.fogStartPct + 0.12f) c.fogEndPct = Math.min(1.0f, c.fogStartPct + 0.12f); },
+                () -> Math.round(c.fogStartPct * 100f) + "%"));
+        modules.add(ModuleItem.slider("Конец тумана", Category.OPTIMIZATION,
+                () -> (c.fogEndPct - 0.30f) / 0.70f,
+                t -> c.fogEndPct = 0.30f + (float) t * 0.70f,
+                () -> Math.round(c.fogEndPct * 100f) + "%"));
+        modules.add(ModuleItem.toggle("Не рисовать за спиной", Category.OPTIMIZATION,
+                () -> c.frustumCulling, v -> { c.frustumCulling = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Не рисовать за стеной", Category.OPTIMIZATION,
+                () -> c.occlusionCulling, v -> { c.occlusionCulling = v; c.save(); }));
+        modules.add(ModuleItem.slider("Дальность сущностей", Category.OPTIMIZATION,
+                () -> (c.entityDistancePct - 0.25f) / 0.75f,
+                t -> { c.entityDistancePct = 0.25f + (float) t * 0.75f; c.syncMinecraftVideoOptions(); },
+                () -> Math.round(c.entityDistancePct * 100f) + "%"));
+        modules.add(ModuleItem.mode("Качество 3D-форм", Category.OPTIMIZATION,
+                () -> { c.visualQuality = (c.visualQuality + 1) % SnowlessConfig.VISUAL_QUALITY_NAMES.length; c.save(); },
+                c::getVisualQualityName));
+        modules.add(ModuleItem.mode("Частицы игры", Category.OPTIMIZATION,
+                () -> { c.vanillaParticlesMode = (c.vanillaParticlesMode + 1) % SnowlessConfig.VANILLA_PARTICLES_NAMES.length; c.syncMinecraftVideoOptions(); c.save(); },
+                c::getVanillaParticlesName));
+        modules.add(ModuleItem.toggle("Тени под игроками", Category.OPTIMIZATION,
+                () -> c.entityShadows, v -> { c.entityShadows = v; c.syncMinecraftVideoOptions(); c.save(); }));
+        modules.add(ModuleItem.toggle("Облака Minecraft", Category.OPTIMIZATION,
+                () -> c.vanillaClouds, v -> { c.vanillaClouds = v; c.syncMinecraftVideoOptions(); c.save(); }));
+        modules.add(ModuleItem.slider("Сглаживание биомов", Category.OPTIMIZATION,
+                () -> c.biomeBlend / 4.0,
+                t -> { c.biomeBlend = (int) Math.round(t * 4.0); c.syncMinecraftVideoOptions(); },
+                () -> c.biomeBlend == 0 ? "Выкл" : c.biomeBlend + "x"));
 
-        // 3. Рендер (Стили меча, руки, огонь, щит, тотем, 4:3, блоки, цвет удара)
+        // 3. Рендер
         modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль меча", Category.RENDER,
@@ -260,8 +293,6 @@ public class ClickGuiScreen extends Screen {
                 () -> c.renderTotem, v -> { c.renderTotem = v; c.save(); }));
         modules.add(ModuleItem.toggle("Small Totem", Category.RENDER,
                 () -> c.smallTotem, v -> { c.smallTotem = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Режим 4:3", Category.RENDER,
-                () -> c.aspect43, v -> { c.aspect43 = v; c.save(); }));
         modules.add(ModuleItem.toggle("Подсветка блока", Category.RENDER,
                 () -> c.blockOverlay, v -> { c.blockOverlay = v; c.save(); }));
         modules.add(ModuleItem.palette("Палитра блока", Category.RENDER,
@@ -269,7 +300,7 @@ public class ClickGuiScreen extends Screen {
                 c::getPaletteName, c::getPaletteStart, c::getPaletteEnd));
         modules.add(ModuleItem.toggle("Цвет при ударе", Category.RENDER,
                 () -> c.hitColor, v -> { c.hitColor = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Оттенок удара", Category.RENDER, SnowlessConfig.HIT_COLORS,
+        modules.add(ModuleItem.color("Оттенок удара", Category.RENDER, SnowlessConfig.HIT_COLORS,
                 () -> Math.floorMod(c.hitColorIndex, SnowlessConfig.HIT_COLORS.length),
                 idx -> { c.hitColorIndex = idx; c.save(); },
                 c::getHitColorName));
@@ -284,7 +315,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.mode("Форма частиц", Category.WORLD,
                 () -> { c.particleStyle = (c.particleStyle + 1) % SnowlessConfig.PARTICLE_STYLE_NAMES.length; c.save(); },
                 c::getParticleStyleName));
-        modules.add(ModuleItem.colorRow("Цвет частиц", Category.WORLD, SnowlessConfig.PARTICLE_COLORS,
+        modules.add(ModuleItem.color("Цвет частиц", Category.WORLD, SnowlessConfig.PARTICLE_COLORS,
                 () -> Math.floorMod(c.particleColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
                 idx -> { c.particleColorIndex = idx; c.save(); },
                 c::getParticleColorName));
@@ -292,7 +323,7 @@ public class ClickGuiScreen extends Screen {
                 () -> c.customSky, v -> { c.customSky = v; c.save(); }));
         modules.add(ModuleItem.toggle("Густой туман", Category.WORLD,
                 () -> c.customFog, v -> { c.customFog = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Цвет тумана", Category.WORLD, SnowlessConfig.FOG_COLORS,
+        modules.add(ModuleItem.color("Цвет тумана", Category.WORLD, SnowlessConfig.FOG_COLORS,
                 () -> Math.floorMod(c.fogColorIndex, SnowlessConfig.FOG_COLORS.length),
                 idx -> { c.fogColorIndex = idx; c.save(); },
                 c::getFogColorName));
@@ -309,30 +340,32 @@ public class ClickGuiScreen extends Screen {
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
         modules.add(ModuleItem.toggle("Кастом прицел", Category.HUD,
                 () -> c.customCrosshair, v -> { c.customCrosshair = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Цвет прицела", Category.HUD, SnowlessConfig.CROSSHAIR_COLORS,
+        modules.add(ModuleItem.color("Цвет прицела", Category.HUD, SnowlessConfig.CROSSHAIR_COLORS,
                 () -> Math.floorMod(c.crosshairColorIndex, SnowlessConfig.CROSSHAIR_COLORS.length),
                 idx -> { c.crosshairColorIndex = idx; c.save(); },
                 c::getCrosshairColorName));
         modules.add(ModuleItem.toggle("Кастом инвентарь", Category.HUD,
                 () -> c.customInventory, v -> { c.customInventory = v; c.save(); }));
-        modules.add(ModuleItem.colorRow("Цвет инвентаря", Category.HUD, SnowlessConfig.INV_COLORS,
+        modules.add(ModuleItem.color("Цвет инвентаря", Category.HUD, SnowlessConfig.INV_COLORS,
                 () -> Math.floorMod(c.inventoryColorIndex, SnowlessConfig.INV_COLORS.length),
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
 
         // 6. Меню
-        modules.add(ModuleItem.colorRow("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,
+        modules.add(ModuleItem.color("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,
                 () -> Math.floorMod(c.uiAccentIndex, SnowlessConfig.UI_ACCENT_COLORS.length),
                 idx -> { c.uiAccentIndex = idx; c.save(); },
                 c::getUiAccentName));
+        modules.add(ModuleItem.toggle("Камера к игроку", Category.MENU,
+                () -> c.menuCameraTurn, v -> { c.menuCameraTurn = v; c.save(); }));
         modules.add(ModuleItem.mode("Формат экрана", Category.MENU,
                 () -> { c.aspect43 = !c.aspect43; c.save(); },
                 () -> c.aspect43 ? "4:3" : "16:9"));
-        modules.add(ModuleItem.colorRow("Цвет инвентаря", Category.MENU, SnowlessConfig.INV_COLORS,
+        modules.add(ModuleItem.color("Цвет инвентаря", Category.MENU, SnowlessConfig.INV_COLORS,
                 () -> Math.floorMod(c.inventoryColorIndex, SnowlessConfig.INV_COLORS.length),
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
-        modules.add(ModuleItem.colorRow("Цвет прицела", Category.MENU, SnowlessConfig.CROSSHAIR_COLORS,
+        modules.add(ModuleItem.color("Цвет прицела", Category.MENU, SnowlessConfig.CROSSHAIR_COLORS,
                 () -> Math.floorMod(c.crosshairColorIndex, SnowlessConfig.CROSSHAIR_COLORS.length),
                 idx -> { c.crosshairColorIndex = idx; c.save(); },
                 c::getCrosshairColorName));
@@ -363,23 +396,6 @@ public class ClickGuiScreen extends Screen {
         return list;
     }
 
-    private int countActiveIn(Category cat) {
-        int n = 0;
-        for (ModuleItem m : modules) {
-            if (m.category == cat && m.type == ItemType.TOGGLE && m.boolGetter.getAsBoolean()) n++;
-        }
-        return n;
-    }
-
-    private float computeColumnHeight(List<ModuleItem> items, int colIndex, float gap) {
-        float h = 0f;
-        for (int i = colIndex; i < items.size(); i += 2) {
-            if (h > 0f) h += gap;
-            h += items.get(i).getHeight();
-        }
-        return h;
-    }
-
     private void requestClose() {
         closing = true;
         draggingSlider = null;
@@ -398,7 +414,7 @@ public class ClickGuiScreen extends Screen {
         lastFrameNanos = now;
 
         if (closing) {
-            openAnim = Math.max(0f, openAnim - dt * 9.5f);
+            openAnim = Math.max(0f, openAnim - dt * 10.0f);
             if (openAnim <= 0.01f) {
                 super.close();
                 return;
@@ -408,54 +424,55 @@ public class ClickGuiScreen extends Screen {
         }
 
         float ease = GlassUi.easeOutCubic(openAnim);
-        float scale = 0.94f + 0.06f * ease;
+        float scale = 0.95f + 0.05f * ease;
 
         if (tabAnim < 1f) {
-            tabAnim = Math.min(1f, tabAnim + dt * 5.2f);
+            tabAnim = Math.min(1f, tabAnim + dt * 6.0f);
             if (tabAnim >= 1f) outgoingCategory = null;
         }
         float tabEase = GlassUi.easeOutCubic(tabAnim);
 
         sidebarPillIndex = GlassUi.smooth(sidebarPillIndex, selectedCategory.ordinal(), 18f, dt);
+        cosmeticTabAnim = GlassUi.smooth(cosmeticTabAnim, activeCosmeticTab, 18f, dt);
         searchFocusAnim = GlassUi.smooth(searchFocusAnim, searchFocused ? 1f : 0f, 15f, dt);
 
         int accent = SnowlessClient.CONFIG.getUiAccent() & 0x00FFFFFF;
-        int accentBright = GlassUi.brighten(accent, 0.30f);
-        int accentDark = GlassUi.darken(accent, 0.65f);
+        int accentBright = GlassUi.brighten(accent, 0.32f);
+        int accentDark = GlassUi.darken(accent, 0.62f);
 
-        context.fill(0, 0, this.width, this.height, GlassUi.applyAlpha(0x4605070B, ease));
-
-        // Увеличенный размер окна под просторный каталог косметики и визуалов
-        float panelW = Math.min(468f, this.width - 16f);
-        float panelH = Math.min(286f, this.height - 16f);
-        float px = (this.width - panelW) * 0.5f;
+        float panelW = Math.min(402f, this.width * 0.64f);
+        float panelH = Math.min(248f, this.height - 22f);
+        float px = SnowlessClient.CONFIG.menuCameraTurn
+                ? Math.max(14f, this.width * 0.045f)
+                : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
 
-        float sideW = 108f;
-        float headerH = 30f;
+        float sideW = 94f;
+        float headerH = 29f;
         float contentX = px + sideW + 10f;
-        float contentW = panelW - sideW - 22f;
-        float cardsStartY = py + headerH + 8f;
-        float viewportH = panelH - headerH - 16f;
+        float contentW = panelW - sideW - 20f;
+        float cardsStartY = py + headerH + 7f;
+        float viewportH = panelH - headerH - 14f;
 
-        float searchW = 108f;
-        float searchH = 18f;
+        float searchW = 92f;
+        float searchH = 17f;
         float searchX = px + panelW - searchW - 10f;
         float searchY = py + 6f;
 
-        List<ModuleItem> visible = getModulesFor(selectedCategory, searchQuery);
+        boolean isCosmeticsView = (selectedCategory == Category.COSMETICS && searchQuery.isEmpty());
+        List<ModuleItem> visible = isCosmeticsView ? List.of() : getModulesFor(selectedCategory, searchQuery);
         float gap = 6f;
         float colW = (contentW - gap) * 0.5f;
 
-        float maxColH = Math.max(computeColumnHeight(visible, 0, gap), computeColumnHeight(visible, 1, gap));
-        float maxScroll = Math.max(0f, maxColH + 8f - viewportH);
+        int rows = (visible.size() + 1) / 2;
+        float totalGridH = rows * CARD_H + Math.max(0, rows - 1) * gap + 6f;
+        float maxScroll = isCosmeticsView ? 0f : Math.max(0f, totalGridH - viewportH);
         targetScrollY = Math.max(0f, Math.min(maxScroll, targetScrollY));
         float prevScroll = scrollY;
         scrollY = GlassUi.smooth(scrollY, targetScrollY, 18f, dt);
 
         boolean scrolling = Math.abs(scrollY - prevScroll) > 0.05f;
-        boolean hoverContent = isInside(mouseX, mouseY, contentX - 4f, cardsStartY - 2f, contentW + 14f, viewportH + 4f);
-        float targetBarAlpha = (maxScroll > 1f) ? (scrolling ? 0.95f : (hoverContent ? 0.55f : 0.22f)) : 0f;
+        float targetBarAlpha = (maxScroll > 1f) ? (scrolling ? 0.9f : 0.30f) : 0f;
         scrollBarAlpha = GlassUi.smooth(scrollBarAlpha, targetBarAlpha, 10f, dt);
 
         context.getMatrices().push();
@@ -463,45 +480,44 @@ public class ClickGuiScreen extends Screen {
         context.getMatrices().scale(scale, scale, 1f);
         context.getMatrices().translate(-(px + panelW * 0.5f), -(py + panelH * 0.5f), 0f);
 
-        GlassUi.drawSoftShadow(context, px, py, panelW, panelH, 12f, 10f, GlassUi.applyAlpha(0x78000000, ease));
-        GlassUi.drawRoundedGradient(context, px, py, panelW, panelH, 11f,
-                GlassUi.applyAlpha(0xDB0E1117, ease),
-                GlassUi.applyAlpha(0xE8080A0F, ease));
+        // Глубокий профессиональный корпус с мягкой тенью и тончайшей стеклянной гранью
+        GlassUi.drawSoftShadow(context, px, py, panelW, panelH, 12f, 11f, GlassUi.applyAlpha(0x7C000000, ease));
+        GlassUi.drawRoundedGradient(context, px, py, panelW, panelH, 12f,
+                GlassUi.applyAlpha(0xDD0D1016, ease),
+                GlassUi.applyAlpha(0xE6080A0E, ease));
+        GlassUi.drawGlowCircle(context, px + 36f, py + 20f, 56f, GlassUi.applyAlpha(0x14000000 | accent, ease));
+        GlassUi.drawRoundedOutline(context, px, py, panelW, panelH, 12f, 0.85f,
+                GlassUi.applyAlpha(0x1EFFFFFF, ease));
+        GlassUi.drawTopHighlight(context, px, py, panelW, 12f, GlassUi.applyAlpha(0x28FFFFFF, ease));
 
-        GlassUi.drawGlowCircle(context, px + 34f, py + 18f, 52f, GlassUi.applyAlpha(0x18000000 | accent, ease));
+        // Внутренняя боковая панель навигации
+        GlassUi.drawRoundedGradient(context, px + 5f, py + 5f, sideW - 5f, panelH - 10f, 8.5f,
+                GlassUi.applyAlpha(0x7A121620, ease),
+                GlassUi.applyAlpha(0x7A0C0F16, ease));
+        GlassUi.drawRoundedOutline(context, px + 5f, py + 5f, sideW - 5f, panelH - 10f, 8.5f, 0.7f,
+                GlassUi.applyAlpha(0x10FFFFFF, ease));
+        GlassUi.drawRoundedHorizontalGradient(context, contentX, py + headerH, contentW, 0.75f, 0f,
+                GlassUi.applyAlpha(0x1EFFFFFF, ease), GlassUi.applyAlpha(0x04FFFFFF, ease));
 
-        GlassUi.drawRoundedGradient(context, px + 5f, py + 5f, sideW - 5f, panelH - 10f, 8f,
-                GlassUi.applyAlpha(0x78131722, ease),
-                GlassUi.applyAlpha(0x780C0F16, ease));
-        GlassUi.drawRoundedOutline(context, px + 5f, py + 5f, sideW - 5f, panelH - 10f, 8f, 0.7f,
-                GlassUi.applyAlpha(0x14FFFFFF, ease));
+        // Логотип с мягким ореолом
+        GlassUi.drawGlowCircle(context, px + 16f, py + 16.5f, 8f, GlassUi.applyAlpha(0x45000000 | accent, ease));
+        GlassUi.drawCircle(context, px + 16f, py + 16.5f, 2.8f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
+        GlassUi.drawText(context, this.textRenderer, "Snowless", px + 24f, py + 12.8f,
+                GlassUi.applyAlpha(0xFFF4F7FC, ease), 0.84f);
 
-        GlassUi.drawRoundedOutline(context, px, py, panelW, panelH, 11f, 0.95f,
-                GlassUi.applyAlpha(0x2AFFFFFF, ease));
-        GlassUi.drawTopHighlight(context, px, py, panelW, 11f, GlassUi.applyAlpha(0x36FFFFFF, ease));
-
-        GlassUi.drawRoundedHorizontalGradient(context, contentX, py + headerH, contentW + 6f, 0.8f, 0f,
-                GlassUi.applyAlpha(0x28FFFFFF, ease), GlassUi.applyAlpha(0x06FFFFFF, ease));
-
-        GlassUi.drawGlowCircle(context, px + 18f, py + 17.5f, 9f, GlassUi.applyAlpha(0x46000000 | accent, ease));
-        GlassUi.drawCircle(context, px + 18f, py + 17.5f, 3.2f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
-        GlassUi.drawText(context, this.textRenderer, "Snowless", px + 26f, py + 13.5f,
-                GlassUi.applyAlpha(0xFFF5F8FF, ease), 0.92f);
-
-        float catStartY = py + 37f;
-        float catStep = 25f;
-        float catH = 21.5f;
+        // Скользящая капсула выбранного раздела
+        float catStartY = py + 34f;
+        float catStep = 22.5f;
+        float catH = 19.5f;
 
         if (searchQuery.isEmpty()) {
             float pillY = catStartY + sidebarPillIndex * catStep;
-            GlassUi.drawRoundedHorizontalGradient(context, px + 9f, pillY, sideW - 13f, catH, 6f,
-                    GlassUi.applyAlpha(0x36000000 | accent, ease),
-                    GlassUi.applyAlpha(0x12000000 | accent, ease));
-            GlassUi.drawRoundedOutline(context, px + 9f, pillY, sideW - 13f, catH, 6f, 0.75f,
-                    GlassUi.applyAlpha(0x48000000 | accent, ease));
-            GlassUi.drawGlowCircle(context, px + 11f, pillY + catH * 0.5f, 9f,
+            GlassUi.drawRoundedHorizontalGradient(context, px + 8f, pillY, sideW - 11f, catH, 5.5f,
+                    GlassUi.applyAlpha(0x34000000 | accent, ease),
+                    GlassUi.applyAlpha(0x10000000 | accent, ease));
+            GlassUi.drawRoundedOutline(context, px + 8f, pillY, sideW - 11f, catH, 5.5f, 0.7f,
                     GlassUi.applyAlpha(0x42000000 | accent, ease));
-            GlassUi.drawRoundedRect(context, px + 9.5f, pillY + 4.5f, 2.2f, catH - 9f, 1.1f,
+            GlassUi.drawRoundedRect(context, px + 8.5f, pillY + 4f, 2.0f, catH - 8f, 1.0f,
                     GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         }
 
@@ -510,394 +526,408 @@ public class ClickGuiScreen extends Screen {
             Category cat = cats[i];
             float cy = catStartY + i * catStep;
             boolean active = (cat == selectedCategory && searchQuery.isEmpty());
-            boolean hovered = !closing && isInside(mouseX, mouseY, px + 9f, cy, sideW - 13f, catH);
+            boolean hovered = !closing && isInside(mouseX, mouseY, px + 8f, cy, sideW - 11f, catH);
             catHover[i] = GlassUi.smooth(catHover[i], hovered && !active ? 1f : 0f, 15f, dt);
 
             if (catHover[i] > 0.01f) {
-                GlassUi.drawRoundedRect(context, px + 9f, cy, sideW - 13f, catH, 6f,
-                        GlassUi.applyAlpha(0x16FFFFFF, ease * catHover[i]));
+                GlassUi.drawRoundedRect(context, px + 8f, cy, sideW - 11f, catH, 5.5f,
+                        GlassUi.applyAlpha(0x14FFFFFF, ease * catHover[i]));
             }
 
-            float activeFactor = active ? 1f : catHover[i] * 0.45f;
-            int iconCol = GlassUi.lerpColor(0xFF778196, 0xFF000000 | accentBright, active ? 1f : catHover[i] * 0.35f);
-            int textCol = GlassUi.lerpColor(0xFF9BA5B8, 0xFFF7FAFF, activeFactor);
-
-            drawCategoryIcon(context, cat, px + 20f, cy + catH * 0.5f, GlassUi.applyAlpha(iconCol, ease));
-            GlassUi.drawText(context, this.textRenderer, cat.title, px + 29f, cy + 7.0f,
-                    GlassUi.applyAlpha(textCol, ease), 0.77f);
-
-            int activeCnt = countActiveIn(cat);
-            if (activeCnt > 0) {
-                String badge = String.valueOf(activeCnt);
-                float bw = GlassUi.getTextWidth(this.textRenderer, badge, 0.64f);
-                GlassUi.drawText(context, this.textRenderer, badge, px + sideW - bw - 8f, cy + 7.6f,
-                        GlassUi.applyAlpha(active ? (0xEE000000 | accentBright) : 0xFF636D82, ease), 0.64f);
-            }
+            int textCol = GlassUi.lerpColor(0xFF8C96A8, 0xFFF7FAFF, active ? 1f : catHover[i] * 0.55f);
+            GlassUi.drawText(context, this.textRenderer, cat.title, px + 15.5f, cy + 6.2f,
+                    GlassUi.applyAlpha(textCol, ease), 0.73f);
         }
 
-        float footY = py + panelH - 31f;
-        GlassUi.drawRoundedGradient(context, px + 9f, footY, sideW - 13f, 22f, 6.5f,
-                GlassUi.applyAlpha(0x88171B26, ease),
-                GlassUi.applyAlpha(0x8810131C, ease));
-        GlassUi.drawRoundedOutline(context, px + 9f, footY, sideW - 13f, 22f, 6.5f, 0.7f,
-                GlassUi.applyAlpha(0x1CFFFFFF, ease));
-        GlassUi.drawGlowCircle(context, px + 18.5f, footY + 11f, 7f, GlassUi.applyAlpha(0x40000000 | accent, ease));
-        GlassUi.drawCircle(context, px + 18.5f, footY + 11f, 2.8f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
-
+        // Карточка игрока снизу сайдбара
+        float footY = py + panelH - 25f;
+        GlassUi.drawRoundedRect(context, px + 8f, footY, sideW - 11f, 17.5f, 5f, GlassUi.applyAlpha(0x70161B25, ease));
+        GlassUi.drawRoundedOutline(context, px + 8f, footY, sideW - 11f, 17.5f, 5f, 0.65f, GlassUi.applyAlpha(0x14FFFFFF, ease));
+        GlassUi.drawCircle(context, px + 15f, footY + 8.7f, 2.4f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         MinecraftClient mc = MinecraftClient.getInstance();
-        String nick = (mc != null && mc.getSession() != null) ? mc.getSession().getUsername() : "Player";
-        if (nick.length() > 10) nick = nick.substring(0, 10);
-        GlassUi.drawText(context, this.textRenderer, nick, px + 26f, footY + 4.2f,
-                GlassUi.applyAlpha(0xFFE6ECF7, ease), 0.72f);
-        GlassUi.drawText(context, this.textRenderer, "1.21.4 visual", px + 26f, footY + 13.0f,
-                GlassUi.applyAlpha(0xFF6F798E, ease), 0.58f);
+        String nick = (mc != null && mc.getSession() != null) ? mc.getSession().getUsername() : "User";
+        if (nick.length() > 9) nick = nick.substring(0, 9);
+        GlassUi.drawText(context, this.textRenderer, nick, px + 21f, footY + 5.4f,
+                GlassUi.applyAlpha(0xFFD6DEEC, ease), 0.66f);
 
+        // Заголовок раздела
         String headerTitle = searchQuery.isEmpty() ? selectedCategory.title : "Поиск";
-        GlassUi.drawText(context, this.textRenderer, headerTitle, contentX + 1f, py + 11f,
-                GlassUi.applyAlpha(0xFFF3F6FC, ease), 0.90f);
-        String subCount = visible.size() + " шт";
-        float htW = GlassUi.getTextWidth(this.textRenderer, headerTitle, 0.90f);
-        GlassUi.drawText(context, this.textRenderer, subCount, contentX + htW + 7f, py + 13f,
-                GlassUi.applyAlpha(0xFF6F7A90, ease), 0.68f);
+        GlassUi.drawText(context, this.textRenderer, headerTitle, contentX + 1f, py + 10.5f,
+                GlassUi.applyAlpha(0xFFF3F6FC, ease), 0.84f);
 
-        int searchBg = GlassUi.lerpColor(0x8A141720, 0xB81B202D, searchFocusAnim);
-        int searchBorder = GlassUi.lerpColor(0x20FFFFFF, 0x99000000 | accent, searchFocusAnim);
-        GlassUi.drawRoundedRect(context, searchX, searchY, searchW, searchH, 5.5f, GlassUi.applyAlpha(searchBg, ease));
-        GlassUi.drawRoundedOutline(context, searchX, searchY, searchW, searchH, 5.5f, 0.8f, GlassUi.applyAlpha(searchBorder, ease));
-
-        int magCol = GlassUi.lerpColor(0xFF7B859A, 0xFF000000 | accentBright, searchFocusAnim);
-        GlassUi.drawRing(context, searchX + 8.5f, searchY + 8.3f, 2.7f, 0.85f, GlassUi.applyAlpha(magCol, ease));
-        GlassUi.drawLine(context, searchX + 10.4f, searchY + 10.2f, searchX + 12.4f, searchY + 12.2f, 0.95f, GlassUi.applyAlpha(magCol, ease));
-
+        // Поле поиска
+        int searchBg = GlassUi.lerpColor(0x88131720, 0xB81A202D, searchFocusAnim);
+        int searchBorder = GlassUi.lerpColor(0x1CFFFFFF, 0x88000000 | accent, searchFocusAnim);
+        GlassUi.drawRoundedRect(context, searchX, searchY, searchW, searchH, 5f, GlassUi.applyAlpha(searchBg, ease));
+        GlassUi.drawRoundedOutline(context, searchX, searchY, searchW, searchH, 5f, 0.75f, GlassUi.applyAlpha(searchBorder, ease));
         boolean blink = searchFocused && ((System.currentTimeMillis() / 500L) % 2L == 0L);
         String searchText = searchQuery.isEmpty() && !searchFocused ? "Поиск..." : searchQuery + (blink ? "|" : "");
-        GlassUi.drawText(context, this.textRenderer, searchText, searchX + 16f, searchY + 5.5f,
-                GlassUi.applyAlpha(searchQuery.isEmpty() && !searchFocused ? 0xFF707A8E : 0xFFF0F4FC, ease), 0.72f);
+        GlassUi.drawText(context, this.textRenderer, searchText, searchX + 6.5f, searchY + 5.2f,
+                GlassUi.applyAlpha(searchQuery.isEmpty() && !searchFocused ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.67f);
 
         context.getMatrices().pop();
 
+        // ================= РАБОЧАЯ ОБЛАСТЬ =================
         boolean inViewport = !closing && isInside(mouseX, mouseY, contentX - 2f, cardsStartY - 2f, contentW + 4f, viewportH + 4f);
         context.enableScissor(
-                (int) (contentX - 4f),
-                (int) (cardsStartY - 3f),
+                (int) (contentX - 3f),
+                (int) (cardsStartY - 2f),
                 (int) (px + panelW - 5f),
-                (int) (py + panelH - 6f)
+                (int) (py + panelH - 5f)
         );
 
-        if (outgoingCategory != null && tabAnim < 0.99f) {
-            float outAlpha = ease * (1f - tabEase);
-            float outShiftY = -slideDir * 10f * tabEase;
-            List<ModuleItem> outItems = getModulesFor(outgoingCategory, "");
-            renderModuleGrid(context, outItems, contentX, cardsStartY + outShiftY - outgoingScrollY,
-                    cardsStartY, py + panelH, colW, gap, mouseX, mouseY, false, outAlpha, dt, accent, accentBright, accentDark, false);
-        }
+        if (isCosmeticsView) {
+            renderCosmeticsStudio(context, contentX, cardsStartY, contentW, viewportH, mouseX, mouseY, inViewport, ease * tabEase, dt, accent, accentBright);
+        } else {
+            if (outgoingCategory != null && outgoingCategory != Category.COSMETICS && tabAnim < 0.99f) {
+                float outAlpha = ease * (1f - tabEase);
+                float outShiftY = -slideDir * 8f * tabEase;
+                List<ModuleItem> outItems = getModulesFor(outgoingCategory, "");
+                renderUniformGrid(context, outItems, contentX, cardsStartY + outShiftY - outgoingScrollY,
+                        cardsStartY, py + panelH, colW, gap, mouseX, mouseY, false, outAlpha, dt, accent, accentBright, accentDark, false);
+            }
 
-        float inAlpha = ease * tabEase;
-        float inShiftY = slideDir * 12f * (1f - tabEase);
-        renderModuleGrid(context, visible, contentX, cardsStartY + inShiftY - scrollY,
-                cardsStartY, py + panelH, colW, gap, mouseX, mouseY, inViewport, inAlpha, dt, accent, accentBright, accentDark, true);
-
-        if (visible.isEmpty() && !searchQuery.isEmpty()) {
-            String empty = "Ничего не найдено";
-            float ew = GlassUi.getTextWidth(this.textRenderer, empty, 0.80f);
-            GlassUi.drawText(context, this.textRenderer, empty,
-                    contentX + (contentW - ew) * 0.5f, cardsStartY + viewportH * 0.42f,
-                    GlassUi.applyAlpha(0xFF757F94, inAlpha), 0.80f);
+            float inAlpha = ease * tabEase;
+            float inShiftY = slideDir * 10f * (1f - tabEase);
+            renderUniformGrid(context, visible, contentX, cardsStartY + inShiftY - scrollY,
+                    cardsStartY, py + panelH, colW, gap, mouseX, mouseY, inViewport, inAlpha, dt, accent, accentBright, accentDark, true);
         }
 
         context.disableScissor();
 
         if (scrollBarAlpha > 0.01f && maxScroll > 1f) {
-            float sbX = px + panelW - 8.5f;
-            float sbW = 2.4f;
-            float thumbRatio = Math.max(0.18f, viewportH / (viewportH + maxScroll));
-            float thumbH = Math.max(20f, viewportH * thumbRatio);
+            float sbX = px + panelW - 7f;
+            float sbW = 2.0f;
+            float thumbRatio = Math.max(0.20f, viewportH / (viewportH + maxScroll));
+            float thumbH = Math.max(18f, viewportH * thumbRatio);
             float thumbY = cardsStartY + (scrollY / maxScroll) * (viewportH - thumbH);
-
-            GlassUi.drawRoundedRect(context, sbX, cardsStartY, sbW, viewportH, 1.2f,
-                    GlassUi.applyAlpha(0x18FFFFFF, ease * scrollBarAlpha));
-            GlassUi.drawRoundedGradient(context, sbX, thumbY, sbW, thumbH, 1.2f,
-                    GlassUi.applyAlpha(0xCC000000 | accentBright, ease * scrollBarAlpha),
-                    GlassUi.applyAlpha(0xAA000000 | accent, ease * scrollBarAlpha));
+            GlassUi.drawRoundedRect(context, sbX, cardsStartY, sbW, viewportH, 1f, GlassUi.applyAlpha(0x16FFFFFF, ease * scrollBarAlpha));
+            GlassUi.drawRoundedRect(context, sbX, thumbY, sbW, thumbH, 1f, GlassUi.applyAlpha(0xCC000000 | accentBright, ease * scrollBarAlpha));
         }
     }
 
-    private void renderModuleGrid(DrawContext context, List<ModuleItem> items,
-                                  float contentX, float startY, float clipTop, float clipBottom,
-                                  float colW, float gap, int mouseX, int mouseY,
-                                  boolean interactive, float alpha, float dt,
-                                  int accent, int accentBright, int accentDark, boolean updateLayout) {
+    private void renderCosmeticsStudio(DrawContext context, float x, float y, float w, float h,
+                                       int mouseX, int mouseY, boolean interactive, float alpha, float dt,
+                                       int accent, int accentBright) {
+        if (alpha <= 0.02f) return;
+        SnowlessConfig c = SnowlessClient.CONFIG;
+
+        float tabGap = 4f;
+        float tabW = (w - tabGap * 4f) / 5f;
+        float tabH = 19f;
+
+        float pillX = x + cosmeticTabAnim * (tabW + tabGap);
+        GlassUi.drawRoundedHorizontalGradient(context, pillX, y, tabW, tabH, 5.5f,
+                GlassUi.applyAlpha(0x38000000 | accent, alpha),
+                GlassUi.applyAlpha(0x18000000 | accent, alpha));
+        GlassUi.drawRoundedOutline(context, pillX, y, tabW, tabH, 5.5f, 0.75f, GlassUi.applyAlpha(0x88000000 | accentBright, alpha));
+
+        for (int t = 0; t < 5; t++) {
+            float tx = x + t * (tabW + tabGap);
+            boolean sel = (t == activeCosmeticTab);
+            float tw = GlassUi.getTextWidth(this.textRenderer, COSMETIC_TAB_NAMES[t], 0.65f);
+            int col = sel ? 0xFFFFFFFF : 0xFF8E98AB;
+            GlassUi.drawText(context, this.textRenderer, COSMETIC_TAB_NAMES[t],
+                    tx + (tabW - tw) * 0.5f, y + 6.3f, GlassUi.applyAlpha(col, alpha), 0.65f);
+        }
+
+        String[] styleNames = switch (activeCosmeticTab) {
+            case 0 -> SnowlessConfig.WINGS_STYLE_NAMES;
+            case 1 -> SnowlessConfig.HAT_STYLE_NAMES;
+            case 2 -> SnowlessConfig.CAPE_STYLE_NAMES;
+            case 3 -> SnowlessConfig.SWORD_STYLE_NAMES;
+            default -> SnowlessConfig.APPLE_STYLE_NAMES;
+        };
+        int selectedStyle = switch (activeCosmeticTab) {
+            case 0 -> c.getWingsStyle();
+            case 1 -> c.getHatStyle();
+            case 2 -> c.getCapeStyle();
+            case 3 -> c.getSwordStyle();
+            default -> c.getAppleStyle();
+        };
+        int activeCosmRgb = switch (activeCosmeticTab) {
+            case 0 -> c.getWingsColor();
+            case 1 -> c.getHatColor();
+            case 2 -> c.getCapeColor();
+            case 3 -> c.getSwordColor();
+            default -> c.getAppleColor();
+        } & 0x00FFFFFF;
+
+        float gridY = y + tabH + 8f;
+        float cardGap = 6.5f;
+        float cardW = (w - cardGap * 2f) / 3f;
+        float cardH = 57f;
+
+        for (int i = 0; i < styleNames.length; i++) {
+            int colIdx = i % 3;
+            int rowIdx = i / 3;
+            float cx = x + colIdx * (cardW + cardGap);
+            float cy = gridY + rowIdx * (cardH + cardGap);
+
+            boolean selected = (i == selectedStyle);
+            boolean hovered = interactive && isInside(mouseX, mouseY, cx, cy, cardW, cardH);
+
+            int bgTop = selected ? (0x3A000000 | GlassUi.darken(activeCosmRgb, 0.45f)) : (hovered ? 0xBA1A202D : 0x99131721);
+            int bgBot = selected ? (0x5A000000 | GlassUi.darken(activeCosmRgb, 0.25f)) : 0xAA0E1118;
+            int border = selected ? (0xCC000000 | activeCosmRgb) : (hovered ? 0x3AFFFFFF : 0x16FFFFFF);
+
+            GlassUi.drawRoundedGradient(context, cx, cy, cardW, cardH, 7.5f,
+                    GlassUi.applyAlpha(bgTop, alpha), GlassUi.applyAlpha(bgBot, alpha));
+            GlassUi.drawRoundedOutline(context, cx, cy, cardW, cardH, 7.5f, selected ? 0.95f : 0.7f,
+                    GlassUi.applyAlpha(border, alpha));
+            GlassUi.drawTopHighlight(context, cx, cy, cardW, 7.5f, GlassUi.applyAlpha(0x1CFFFFFF, alpha));
+
+            if (selected) {
+                GlassUi.drawGlowCircle(context, cx + cardW * 0.5f, cy + 22f, 19f,
+                        GlassUi.applyAlpha(0x42000000 | activeCosmRgb, alpha));
+            }
+
+            int artCol = (i == 0) ? 0xFF687286 : (0xFF000000 | activeCosmRgb);
+            drawCosmeticPreviewArt(context, activeCosmeticTab, i, cx + cardW * 0.5f, cy + 22f, GlassUi.applyAlpha(artCol, alpha));
+
+            String lbl = styleNames[i];
+            float lw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.63f);
+            GlassUi.drawText(context, this.textRenderer, lbl,
+                    cx + (cardW - lw) * 0.5f, cy + cardH - 13f,
+                    GlassUi.applyAlpha(selected ? 0xFFFFFFFF : 0xFFB0BACD, alpha), 0.63f);
+        }
+
+        float barY = y + h - 31f;
+        float barH = 27f;
+        GlassUi.drawRoundedGradient(context, x, barY, w, barH, 7f,
+                GlassUi.applyAlpha(0xA4141822, alpha), GlassUi.applyAlpha(0xB40E1119, alpha));
+        GlassUi.drawRoundedOutline(context, x, barY, w, barH, 7f, 0.75f, GlassUi.applyAlpha(0x1CFFFFFF, alpha));
+
+        String colorTitle = "Цвет (" + COSMETIC_TAB_NAMES[activeCosmeticTab] + ")";
+        GlassUi.drawText(context, this.textRenderer, colorTitle, x + 9f, barY + 9.5f,
+                GlassUi.applyAlpha(0xFFD2DCEB, alpha), 0.66f);
+
+        int selColorIdx = switch (activeCosmeticTab) {
+            case 0 -> Math.floorMod(c.wingsColorIndex, SnowlessConfig.COSMETIC_COLORS.length);
+            case 1 -> Math.floorMod(c.hatColorIndex, SnowlessConfig.COSMETIC_COLORS.length);
+            case 2 -> Math.floorMod(c.capeColorIndex, SnowlessConfig.COSMETIC_COLORS.length);
+            case 3 -> Math.floorMod(c.swordColorIndex, SnowlessConfig.COSMETIC_COLORS.length);
+            default -> Math.floorMod(c.appleColorIndex, SnowlessConfig.COSMETIC_COLORS.length);
+        };
+        cosmeticColorRing = GlassUi.smooth(cosmeticColorRing, selColorIdx, 18f, dt);
+
+        int count = SnowlessConfig.COSMETIC_COLORS.length;
+        float startX = x + 104f;
+        float spacing = Math.min(16.5f, (w - 114f) / Math.max(1, count - 1));
+        float dotY = barY + barH * 0.5f;
+
+        for (int s = 0; s < count; s++) {
+            float dx = startX + s * spacing;
+            int rgb = SnowlessConfig.COSMETIC_COLORS[s] & 0x00FFFFFF;
+            GlassUi.drawCircle(context, dx, dotY, (s == selColorIdx) ? 4.4f : 3.8f, GlassUi.applyAlpha(0xFF000000 | rgb, alpha));
+        }
+        GlassUi.drawRing(context, startX + cosmeticColorRing * spacing, dotY, 6.4f, 1.1f, GlassUi.applyAlpha(0xFFFFFFFF, alpha));
+    }
+
+    private static void drawCosmeticPreviewArt(DrawContext context, int tab, int style, float cx, float cy, int color) {
+        if (style == 0) {
+            GlassUi.drawRing(context, cx, cy, 7.5f, 1.1f, color);
+            GlassUi.drawLine(context, cx - 5.0f, cy + 5.0f, cx + 5.0f, cy - 5.0f, 1.1f, color);
+            return;
+        }
+        int bright = GlassUi.lerpColor(color, 0xFFFFFFFF, 0.55f);
+        switch (tab) {
+            case 0 -> {
+                for (int s : new int[]{-1, 1}) {
+                    GlassUi.drawLine(context, cx + s * 2f, cy + 1f, cx + s * 13f, cy - 8f, 1.3f, bright);
+                    GlassUi.drawLine(context, cx + s * 13f, cy - 8f, cx + s * 11f, cy + 6f, 1.2f, color);
+                    GlassUi.drawLine(context, cx + s * 11f, cy + 6f, cx + s * 3f, cy + 5f, 1.1f, color);
+                    if (style == 2 || style == 4) {
+                        GlassUi.drawLine(context, cx + s * 13f, cy - 8f, cx + s * 16f, cy - 11f, 1.1f, bright);
+                    }
+                }
+            }
+            case 1 -> {
+                if (style == 1) {
+                    GlassUi.drawLine(context, cx, cy - 7f, cx - 13f, cy + 4f, 1.3f, color);
+                    GlassUi.drawLine(context, cx, cy - 7f, cx + 13f, cy + 4f, 1.3f, color);
+                    GlassUi.drawLine(context, cx - 13f, cy + 4f, cx + 13f, cy + 4f, 1.4f, bright);
+                } else if (style == 2) {
+                    GlassUi.drawRing(context, cx, cy, 8.5f, 1.6f, color);
+                    GlassUi.drawRing(context, cx, cy, 8.5f, 0.7f, bright);
+                } else if (style == 3) {
+                    GlassUi.drawLine(context, cx - 9f, cy + 5f, cx - 9f, cy - 4f, 1.3f, color);
+                    GlassUi.drawLine(context, cx - 9f, cy - 4f, cx - 4f, cy + 1f, 1.2f, color);
+                    GlassUi.drawLine(context, cx - 4f, cy + 1f, cx, cy - 6f, 1.3f, bright);
+                    GlassUi.drawLine(context, cx, cy - 6f, cx + 4f, cy + 1f, 1.3f, bright);
+                    GlassUi.drawLine(context, cx + 4f, cy + 1f, cx + 9f, cy - 4f, 1.2f, color);
+                    GlassUi.drawLine(context, cx + 9f, cy - 4f, cx + 9f, cy + 5f, 1.3f, color);
+                    GlassUi.drawLine(context, cx - 9f, cy + 5f, cx + 9f, cy + 5f, 1.4f, bright);
+                } else {
+                    for (int s : new int[]{-1, 1}) {
+                        GlassUi.drawLine(context, cx + s * 4f, cy + 6f, cx + s * 9f, cy, 1.6f, color);
+                        GlassUi.drawLine(context, cx + s * 9f, cy, cx + s * 7f, cy - 8f, 1.3f, bright);
+                    }
+                }
+            }
+            case 2 -> {
+                GlassUi.drawRoundedRect(context, cx - 7f, cy - 8f, 14f, 17f, 2.5f, GlassUi.applyAlpha(color, 0.55f));
+                GlassUi.drawRoundedOutline(context, cx - 7f, cy - 8f, 14f, 17f, 2.5f, 1.1f, bright);
+                GlassUi.drawCircle(context, cx, cy, 2.5f, bright);
+            }
+            case 3 -> {
+                if (style == 4) {
+                    GlassUi.drawLine(context, cx - 5f, cy + 9f, cx + 5f, cy - 8f, 1.3f, bright);
+                    GlassUi.drawLine(context, cx + 5f, cy - 8f, cx - 7f, cy - 6f, 1.6f, color);
+                } else {
+                    float w = (style == 2) ? 2.2f : 1.3f;
+                    GlassUi.drawLine(context, cx - 7f, cy + 7f, cx + 8f, cy - 8f, w, color);
+                    GlassUi.drawLine(context, cx - 6f, cy + 6f, cx + 7f, cy - 7f, 0.8f, bright);
+                    GlassUi.drawLine(context, cx - 7f, cy + 2f, cx - 2f, cy + 7f, 1.4f, bright);
+                }
+            }
+            default -> {
+                GlassUi.drawCircle(context, cx, cy + 1f, 7.2f, GlassUi.applyAlpha(color, 0.7f));
+                GlassUi.drawRing(context, cx, cy + 1f, 7.5f, 1.1f, bright);
+                GlassUi.drawLine(context, cx, cy - 6f, cx + 2f, cy - 10f, 1.2f, bright);
+            }
+        }
+    }
+
+    private void renderUniformGrid(DrawContext context, List<ModuleItem> items,
+                                   float contentX, float startY, float clipTop, float clipBottom,
+                                   float colW, float gap, int mouseX, int mouseY,
+                                   boolean interactive, float alpha, float dt,
+                                   int accent, int accentBright, int accentDark, boolean updateLayout) {
         if (alpha <= 0.015f) return;
-        float[] colY = { startY, startY };
 
         for (int i = 0; i < items.size(); i++) {
             ModuleItem m = items.get(i);
             int col = i % 2;
+            int row = i / 2;
             float cx = contentX + col * (colW + gap);
-            float cy = colY[col];
-            float ch = m.getHeight();
-            colY[col] += ch + gap;
+            float cy = startY + row * (CARD_H + gap);
 
             if (updateLayout) {
                 m.lastX = cx;
                 m.lastW = colW;
             }
-            if (cy + ch < clipTop - 6f || cy > clipBottom + 4f) continue;
+            if (cy + CARD_H < clipTop - 4f || cy > clipBottom + 4f) continue;
 
             boolean enabled = m.type != ItemType.TOGGLE || m.boolGetter.getAsBoolean();
             boolean dragging = (draggingSlider == m);
-            boolean hovered = interactive && (dragging || isInside(mouseX, mouseY, cx, cy, colW, ch));
+            boolean hovered = interactive && (dragging || isInside(mouseX, mouseY, cx, cy, colW, CARD_H));
+
+            if (hovered && m.onHover != null && m.hoverAnim < 0.25f) {
+                m.onHover.run();
+            }
 
             m.toggleAnim = GlassUi.smooth(m.toggleAnim, enabled ? 1f : 0f, 15f, dt);
             m.hoverAnim = GlassUi.smooth(m.hoverAnim, hovered ? 1f : 0f, 14f, dt);
             m.activeAnim = GlassUi.smooth(m.activeAnim, dragging ? 1f : (hovered ? 0.55f : 0f), 16f, dt);
             m.clickPulse = GlassUi.smooth(m.clickPulse, 0f, 10f, dt);
 
-            int bgTop = GlassUi.lerpColor(0xA6151923, 0xCC1C2230, m.hoverAnim);
-            int bgBot = GlassUi.lerpColor(0xAE10131B, 0xD2151924, m.hoverAnim);
-            if (m.type == ItemType.TOGGLE && m.toggleAnim > 0.01f) {
-                bgTop = GlassUi.lerpColor(bgTop, 0xB8000000 | GlassUi.lerpColor(0x171B26, accentDark, 0.22f), m.toggleAnim);
-            }
+            int bgTop = GlassUi.lerpColor(0xA4141822, 0xCC1B212E, m.hoverAnim);
+            int bgBot = GlassUi.lerpColor(0xAE0F121A, 0xD4141822, m.hoverAnim);
+            int borderCol = (m.type == ItemType.TOGGLE)
+                    ? GlassUi.lerpColor(GlassUi.lerpColor(0x16FFFFFF, 0x32FFFFFF, m.hoverAnim), 0x5A000000 | accent, m.toggleAnim)
+                    : GlassUi.lerpColor(0x18FFFFFF, 0x4E000000 | accent, Math.max(m.activeAnim, m.clickPulse));
 
-            int borderCol;
-            if (m.type == ItemType.TOGGLE) {
-                int baseBorder = GlassUi.lerpColor(0x1BFFFFFF, 0x38FFFFFF, m.hoverAnim);
-                borderCol = GlassUi.lerpColor(baseBorder, 0x66000000 | accent, m.toggleAnim);
-            } else {
-                borderCol = GlassUi.lerpColor(0x1CFFFFFF, 0x5C000000 | accent, Math.max(m.activeAnim, m.clickPulse));
-            }
-
-            GlassUi.drawRoundedGradient(context, cx, cy, colW, ch, 7f,
-                    GlassUi.applyAlpha(bgTop, alpha),
-                    GlassUi.applyAlpha(bgBot, alpha));
-            GlassUi.drawRoundedOutline(context, cx, cy, colW, ch, 7f, 0.8f, GlassUi.applyAlpha(borderCol, alpha));
-            GlassUi.drawTopHighlight(context, cx, cy, colW, 7f,
-                    GlassUi.applyAlpha(GlassUi.lerpColor(0x16FFFFFF, 0x32FFFFFF, m.hoverAnim), alpha));
-
-            if (m.type == ItemType.TOGGLE && m.toggleAnim > 0.02f) {
-                GlassUi.drawRoundedRect(context, cx + 1.2f, cy + 6f, 1.8f, ch - 12f, 0.9f,
-                        GlassUi.applyAlpha(0xEE000000 | accentBright, alpha * m.toggleAnim));
-            }
+            GlassUi.drawRoundedGradient(context, cx, cy, colW, CARD_H, 6.5f,
+                    GlassUi.applyAlpha(bgTop, alpha), GlassUi.applyAlpha(bgBot, alpha));
+            GlassUi.drawRoundedOutline(context, cx, cy, colW, CARD_H, 6.5f, 0.7f, GlassUi.applyAlpha(borderCol, alpha));
+            GlassUi.drawTopHighlight(context, cx, cy, colW, 6.5f, GlassUi.applyAlpha(0x16FFFFFF, alpha));
 
             int titleCol = (m.type == ItemType.TOGGLE)
-                    ? GlassUi.lerpColor(0xFFA2ACC0, 0xFFF7FAFF, Math.max(m.toggleAnim, m.hoverAnim * 0.6f))
-                    : GlassUi.lerpColor(0xFFDCE3F0, 0xFFFFFFFF, m.hoverAnim);
-            float titleY = (ch > 30f) ? (cy + 6.5f) : (cy + 9.2f);
-            GlassUi.drawText(context, this.textRenderer, m.name, cx + 9f, titleY,
-                    GlassUi.applyAlpha(titleCol, alpha), 0.76f);
+                    ? GlassUi.lerpColor(0xFF9EA8BA, 0xFFF7FAFF, Math.max(m.toggleAnim, m.hoverAnim * 0.6f))
+                    : GlassUi.lerpColor(0xFFD6DEEC, 0xFFFFFFFF, m.hoverAnim);
+            GlassUi.drawText(context, this.textRenderer, m.name, cx + 8f, cy + 9.2f,
+                    GlassUi.applyAlpha(titleCol, alpha), 0.71f);
 
             if (m.type == ItemType.TOGGLE) {
-                float swW = 24f;
-                float swH = 12.5f;
-                float swX = cx + colW - swW - 8f;
-                float swY = cy + (ch - swH) * 0.5f;
+                float swW = 22f, swH = 11.5f;
+                float swX = cx + colW - swW - 7f;
+                float swY = cy + (CARD_H - swH) * 0.5f;
 
-                if (m.toggleAnim > 0.05f) {
-                    GlassUi.drawGlowCircle(context, swX + swW * 0.55f, swY + swH * 0.5f, 13f,
-                            GlassUi.applyAlpha(0x36000000 | accent, alpha * m.toggleAnim));
-                }
-
-                int trLeft = GlassUi.lerpColor(0xFF1F2330, 0xFF000000 | accentDark, m.toggleAnim);
-                int trRight = GlassUi.lerpColor(0xFF282E3D, 0xFF000000 | accentBright, m.toggleAnim);
-                int trBorder = GlassUi.lerpColor(0x2AFFFFFF, 0x7A000000 | accentBright, m.toggleAnim);
+                int trLeft = GlassUi.lerpColor(0xFF1D222E, 0xFF000000 | accentDark, m.toggleAnim);
+                int trRight = GlassUi.lerpColor(0xFF272D3C, 0xFF000000 | accentBright, m.toggleAnim);
                 GlassUi.drawRoundedHorizontalGradient(context, swX, swY, swW, swH, swH * 0.5f,
                         GlassUi.applyAlpha(trLeft, alpha), GlassUi.applyAlpha(trRight, alpha));
-                GlassUi.drawRoundedOutline(context, swX, swY, swW, swH, swH * 0.5f, 0.75f,
-                        GlassUi.applyAlpha(trBorder, alpha));
 
-                float stretch = (float) Math.sin(m.toggleAnim * Math.PI) * 2.2f;
-                float knobD = 8.4f + m.hoverAnim * 0.5f;
-                float knobW = knobD + stretch;
-                float travel = swW - knobW - 4.2f;
-                float knobX = swX + 2.1f + travel * m.toggleAnim;
+                float knobD = 7.8f;
+                float knobX = swX + 1.8f + (swW - knobD - 3.6f) * m.toggleAnim;
                 float knobY = swY + (swH - knobD) * 0.5f;
-
-                GlassUi.drawRoundedRect(context, knobX, knobY + 0.8f, knobW, knobD, knobD * 0.5f,
-                        GlassUi.applyAlpha(0x50000000, alpha));
-                int knobTop = GlassUi.lerpColor(0xFFD5DDEA, 0xFFFFFFFF, m.toggleAnim);
-                int knobBot = GlassUi.lerpColor(0xFFB4BED0, 0xFFE6EEF9, m.toggleAnim);
-                GlassUi.drawRoundedGradient(context, knobX, knobY, knobW, knobD, knobD * 0.5f,
-                        GlassUi.applyAlpha(knobTop, alpha), GlassUi.applyAlpha(knobBot, alpha));
+                GlassUi.drawRoundedRect(context, knobX, knobY, knobD, knobD, knobD * 0.5f,
+                        GlassUi.applyAlpha(0xFFF6F9FF, alpha));
 
             } else if (m.type == ItemType.SLIDER) {
                 float targetVal = (float) Math.max(0.0, Math.min(1.0, m.sliderGetter.getAsDouble()));
                 m.sliderDisplay = GlassUi.smooth(m.sliderDisplay, targetVal, 22f, dt);
 
                 String val = m.valueLabel.get();
-                float tw = GlassUi.getTextWidth(this.textRenderer, val, 0.66f);
-                float badgeW = tw + 9f;
-                float badgeH = 12f;
-                float badgeX = cx + colW - badgeW - 7f;
-                float badgeY = cy + 5.0f;
-                int badgeBg = GlassUi.lerpColor(0x881B202C, 0x44000000 | accent, m.activeAnim);
-                int badgeBorder = GlassUi.lerpColor(0x20FFFFFF, 0x88000000 | accent, m.activeAnim);
-                GlassUi.drawRoundedRect(context, badgeX, badgeY, badgeW, badgeH, 4f, GlassUi.applyAlpha(badgeBg, alpha));
-                GlassUi.drawRoundedOutline(context, badgeX, badgeY, badgeW, badgeH, 4f, 0.65f, GlassUi.applyAlpha(badgeBorder, alpha));
-                GlassUi.drawText(context, this.textRenderer, val, badgeX + 4.5f, badgeY + 2.8f,
-                        GlassUi.applyAlpha(GlassUi.lerpColor(0xFFBFC8DA, 0xFFFFFFFF, m.activeAnim), alpha), 0.66f);
+                float tw = GlassUi.getTextWidth(this.textRenderer, val, 0.63f);
+                float trackW = 40f;
+                float trackH = 4.0f;
+                float trackX = cx + colW - trackW - 7f;
+                float trackY = cy + (CARD_H - trackH) * 0.5f;
 
-                float trackX = cx + 9f;
-                float trackW = colW - 18f;
-                float trackY = cy + 25.5f;
-                float trackH = 4.6f;
-                float t = m.sliderDisplay;
+                GlassUi.drawText(context, this.textRenderer, val, trackX - tw - 5f, cy + 9.4f,
+                        GlassUi.applyAlpha(0xFF939EB2, alpha), 0.63f);
 
-                GlassUi.drawRoundedGradient(context, trackX, trackY, trackW, trackH, trackH * 0.5f,
-                        GlassUi.applyAlpha(0xFF12151E, alpha),
-                        GlassUi.applyAlpha(0xFF1D2230, alpha));
-                GlassUi.drawRoundedOutline(context, trackX, trackY, trackW, trackH, trackH * 0.5f, 0.65f,
-                        GlassUi.applyAlpha(0x1EFFFFFF, alpha));
-
-                float fillW = Math.max(trackH, trackW * t);
-                if (t > 0.004f) {
-                    GlassUi.drawSoftShadow(context, trackX, trackY, fillW, trackH, trackH * 0.5f, 3.2f,
-                            GlassUi.applyAlpha(0x46000000 | accent, alpha * (0.65f + 0.35f * m.activeAnim)));
-                    GlassUi.drawRoundedHorizontalGradient(context, trackX, trackY, fillW, trackH, trackH * 0.5f,
+                GlassUi.drawRoundedRect(context, trackX, trackY, trackW, trackH, 2.0f, GlassUi.applyAlpha(0xFF181C27, alpha));
+                float fillW = Math.max(trackH, trackW * m.sliderDisplay);
+                if (m.sliderDisplay > 0.005f) {
+                    GlassUi.drawRoundedHorizontalGradient(context, trackX, trackY, fillW, trackH, 2.0f,
                             GlassUi.applyAlpha(0xFF000000 | accentDark, alpha),
                             GlassUi.applyAlpha(0xFF000000 | accentBright, alpha));
-                    GlassUi.drawRoundedRect(context, trackX + 1.5f, trackY + 0.6f, Math.max(0f, fillW - 3f), 1.3f, 0.65f,
-                            GlassUi.applyAlpha(0x48FFFFFF, alpha));
                 }
+                float kx = trackX + trackW * m.sliderDisplay;
+                float ky = trackY + trackH * 0.5f;
+                GlassUi.drawGlowCircle(context, kx, ky, 6.5f + m.activeAnim * 2.5f,
+                        GlassUi.applyAlpha(0x44000000 | accent, alpha));
+                GlassUi.drawCircle(context, kx, ky, 3.4f + m.activeAnim * 0.6f, GlassUi.applyAlpha(0xFFFFFFFF, alpha));
 
-                float knobX = trackX + trackW * t;
-                float knobY = trackY + trackH * 0.5f;
-                float haloR = 7.5f + m.activeAnim * 3.8f;
-                float outerR = 4.7f + m.activeAnim * 0.9f;
-                float coreR = 3.1f + m.activeAnim * 0.45f;
-
-                GlassUi.drawGlowCircle(context, knobX, knobY, haloR,
-                        GlassUi.applyAlpha(0x52000000 | accent, alpha * (0.45f + 0.55f * m.activeAnim)));
-                GlassUi.drawCircle(context, knobX, knobY + 0.9f, outerR, GlassUi.applyAlpha(0x58000000, alpha));
-                GlassUi.drawCircle(context, knobX, knobY, outerR, GlassUi.applyAlpha(0xFF000000 | accentBright, alpha));
-                GlassUi.drawCircle(context, knobX, knobY, coreR, GlassUi.applyAlpha(0xFFFFFFFF, alpha));
-
-            } else if (m.type == ItemType.COLOR_ROW) {
+            } else if (m.type == ItemType.COLOR) {
+                int rgb = m.swatchColors[Math.floorMod(m.indexGetter.getAsInt(), m.swatchColors.length)] & 0x00FFFFFF;
                 String val = m.valueLabel.get();
-                float tw = GlassUi.getTextWidth(this.textRenderer, val, 0.66f);
-                GlassUi.drawText(context, this.textRenderer, val, cx + colW - tw - 8f, cy + 7.0f,
-                        GlassUi.applyAlpha(0xFF8F99AF, alpha), 0.66f);
+                float tw = GlassUi.getTextWidth(this.textRenderer, val, 0.63f);
+                float dotX = cx + colW - 12f;
+                float dotY = cy + CARD_H * 0.5f;
 
-                int count = m.swatchColors.length;
-                int selIdx = m.indexGetter.getAsInt();
-                m.swatchRingPos = GlassUi.smooth(m.swatchRingPos, selIdx, 18f, dt);
+                GlassUi.drawText(context, this.textRenderer, val, dotX - tw - 8.5f, cy + 9.4f,
+                        GlassUi.applyAlpha(0xFF939EB2, alpha), 0.63f);
+                GlassUi.drawCircle(context, dotX, dotY, 4.5f, GlassUi.applyAlpha(0xFF000000 | rgb, alpha));
+                GlassUi.drawRing(context, dotX, dotY, 5.8f, 0.9f, GlassUi.applyAlpha(0xDDFFFFFF, alpha));
 
-                float startX = cx + 12.5f;
-                float spacing = Math.min(15.5f, (colW - 25f) / Math.max(1, count - 1));
-                float dotY = cy + 25.5f;
-
-                float ringX = startX + m.swatchRingPos * spacing;
-                int selRgb = m.swatchColors[Math.floorMod(selIdx, count)] & 0x00FFFFFF;
-                GlassUi.drawGlowCircle(context, ringX, dotY, 8.5f, GlassUi.applyAlpha(0x55000000 | selRgb, alpha));
-
-                for (int s = 0; s < count; s++) {
-                    float dx = startX + s * spacing;
-                    int rgb = m.swatchColors[s] & 0x00FFFFFF;
-                    boolean sel = (s == selIdx);
-                    boolean dotHover = interactive && Math.hypot(mouseX - dx, mouseY - dotY) <= 6.5;
-                    float rad = sel ? 4.0f : (dotHover ? 4.1f : 3.5f);
-
-                    GlassUi.drawCircle(context, dx, dotY + 0.7f, rad, GlassUi.applyAlpha(0x55000000, alpha));
-                    GlassUi.drawCircle(context, dx, dotY, rad, GlassUi.applyAlpha(0xFF000000 | rgb, alpha));
-                    GlassUi.drawCircle(context, dx - rad * 0.28f, dotY - rad * 0.28f, rad * 0.26f,
-                            GlassUi.applyAlpha(0x55FFFFFF, alpha));
-                }
-
-                GlassUi.drawRing(context, ringX, dotY, 6.0f, 1.15f, GlassUi.applyAlpha(0xF5FFFFFF, alpha));
-
-            } else if (m.type == ItemType.MODE) {
+            } else if (m.type == ItemType.MODE || m.type == ItemType.PRESET) {
                 String lbl = m.valueLabel.get();
-                float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.70f);
-                float pillW = Math.max(46f, tw + 18f);
-                float pillH = 15.5f;
-                float pillX = cx + colW - pillW - 7f;
-                float pillY = cy + (ch - pillH) * 0.5f;
+                float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.65f);
+                float pillW = Math.max(40f, tw + 12f);
+                float pillH = 14.5f;
+                float pillX = cx + colW - pillW - 6.5f;
+                float pillY = cy + (CARD_H - pillH) * 0.5f;
 
-                float pulse = Math.max(m.hoverAnim * 0.5f, m.clickPulse);
-                int pLeft = GlassUi.lerpColor(0x28000000 | accentDark, 0x55000000 | accent, pulse);
-                int pRight = GlassUi.lerpColor(0x36000000 | accent, 0x70000000 | accentBright, pulse);
-                int pBorder = GlassUi.lerpColor(0x5E000000 | accent, 0xCC000000 | accentBright, pulse);
-
-                GlassUi.drawRoundedHorizontalGradient(context, pillX, pillY, pillW, pillH, 5f,
-                        GlassUi.applyAlpha(pLeft, alpha), GlassUi.applyAlpha(pRight, alpha));
-                GlassUi.drawRoundedOutline(context, pillX, pillY, pillW, pillH, 5f, 0.75f, GlassUi.applyAlpha(pBorder, alpha));
-
-                GlassUi.drawText(context, this.textRenderer, lbl, pillX + (pillW - tw) * 0.5f, pillY + 4.4f,
-                        GlassUi.applyAlpha(0xFFFFFFFF, alpha), 0.70f);
-
-                if (m.hoverAnim > 0.05f) {
-                    int arrCol = GlassUi.applyAlpha(0xCCFFFFFF, alpha * m.hoverAnim);
-                    GlassUi.drawText(context, this.textRenderer, "‹", pillX + 3.2f, pillY + 3.8f, arrCol, 0.70f);
-                    GlassUi.drawText(context, this.textRenderer, "›", pillX + pillW - 6.2f, pillY + 3.8f, arrCol, 0.70f);
-                }
+                GlassUi.drawRoundedHorizontalGradient(context, pillX, pillY, pillW, pillH, 4.5f,
+                        GlassUi.applyAlpha(0x28000000 | accentDark, alpha),
+                        GlassUi.applyAlpha(0x42000000 | accent, alpha));
+                GlassUi.drawRoundedOutline(context, pillX, pillY, pillW, pillH, 4.5f, 0.7f,
+                        GlassUi.applyAlpha(0x6E000000 | accentBright, alpha));
+                GlassUi.drawText(context, this.textRenderer, lbl, pillX + (pillW - tw) * 0.5f, pillY + 4.0f,
+                        GlassUi.applyAlpha(0xFFFFFFFF, alpha), 0.65f);
 
             } else if (m.type == ItemType.PALETTE) {
                 int rgbA = m.colorA.getAsInt() & 0x00FFFFFF;
                 int rgbB = m.colorB.getAsInt() & 0x00FFFFFF;
-                float barW = 36f;
-                float barH = 11f;
-                float barX = cx + colW - barW - 8f;
-                float barY = cy + (ch - barH) * 0.5f;
-
-                GlassUi.drawSoftShadow(context, barX, barY, barW, barH, barH * 0.5f, 2.5f,
-                        GlassUi.applyAlpha(0x36000000 | rgbA, alpha * (0.4f + 0.6f * m.hoverAnim)));
+                float barW = 32f, barH = 10f;
+                float barX = cx + colW - barW - 7f;
+                float barY = cy + (CARD_H - barH) * 0.5f;
                 GlassUi.drawRoundedHorizontalGradient(context, barX, barY, barW, barH, barH * 0.5f,
                         GlassUi.applyAlpha(0xFF000000 | rgbA, alpha),
                         GlassUi.applyAlpha(0xFF000000 | rgbB, alpha));
-                GlassUi.drawRoundedOutline(context, barX, barY, barW, barH, barH * 0.5f, 0.8f,
-                        GlassUi.applyAlpha(GlassUi.lerpColor(0x55FFFFFF, 0xCCFFFFFF, Math.max(m.hoverAnim, m.clickPulse)), alpha));
-            }
-        }
-    }
-
-    private static void drawCategoryIcon(DrawContext context, Category cat, float cx, float cy, int color) {
-        switch (cat) {
-            case VISUALS -> {
-                GlassUi.drawLine(context, cx, cy - 3.6f, cx + 3.6f, cy, 0.9f, color);
-                GlassUi.drawLine(context, cx + 3.6f, cy, cx, cy + 3.6f, 0.9f, color);
-                GlassUi.drawLine(context, cx, cy + 3.6f, cx - 3.6f, cy, 0.9f, color);
-                GlassUi.drawLine(context, cx - 3.6f, cy, cx, cy - 3.6f, 0.9f, color);
-                GlassUi.drawCircle(context, cx, cy, 1.3f, color);
-            }
-            case COSMETICS -> {
-                // Корона / крылья косметики
-                GlassUi.drawLine(context, cx - 3.6f, cy + 2.4f, cx - 3.0f, cy - 2.2f, 0.9f, color);
-                GlassUi.drawLine(context, cx - 3.0f, cy - 2.2f, cx - 0.9f, cy + 0.2f, 0.9f, color);
-                GlassUi.drawLine(context, cx - 0.9f, cy + 0.2f, cx, cy - 3.0f, 0.9f, color);
-                GlassUi.drawLine(context, cx, cy - 3.0f, cx + 0.9f, cy + 0.2f, 0.9f, color);
-                GlassUi.drawLine(context, cx + 0.9f, cy + 0.2f, cx + 3.0f, cy - 2.2f, 0.9f, color);
-                GlassUi.drawLine(context, cx + 3.0f, cy - 2.2f, cx + 3.6f, cy + 2.4f, 0.9f, color);
-                GlassUi.drawLine(context, cx - 3.6f, cy + 2.4f, cx + 3.6f, cy + 2.4f, 0.9f, color);
-            }
-            case RENDER -> {
-                GlassUi.drawLine(context, cx - 3.4f, cy - 1.6f, cx, cy - 3.4f, 0.9f, color);
-                GlassUi.drawLine(context, cx, cy - 3.4f, cx + 3.4f, cy - 1.6f, 0.9f, color);
-                GlassUi.drawLine(context, cx - 3.4f, cy - 1.6f, cx, cy + 0.2f, 0.9f, color);
-                GlassUi.drawLine(context, cx + 3.4f, cy - 1.6f, cx, cy + 0.2f, 0.9f, color);
-                GlassUi.drawLine(context, cx - 3.2f, cy + 1.2f, cx, cy + 3.0f, 0.9f, color);
-                GlassUi.drawLine(context, cx + 3.2f, cy + 1.2f, cx, cy + 3.0f, 0.9f, color);
-            }
-            case WORLD -> {
-                GlassUi.drawRing(context, cx, cy, 3.4f, 0.9f, color);
-                GlassUi.drawLine(context, cx - 3.2f, cy, cx + 3.2f, cy, 0.75f, color);
-                GlassUi.drawLine(context, cx, cy - 3.2f, cx, cy + 3.2f, 0.75f, color);
-            }
-            case HUD -> {
-                GlassUi.drawRoundedOutline(context, cx - 3.6f, cy - 3.0f, 7.2f, 6.0f, 1.6f, 0.85f, color);
-                GlassUi.drawLine(context, cx - 2.2f, cy - 1.0f, cx + 2.2f, cy - 1.0f, 0.8f, color);
-                GlassUi.drawLine(context, cx - 2.2f, cy + 1.1f, cx + 0.6f, cy + 1.1f, 0.8f, color);
-            }
-            case MENU -> {
-                GlassUi.drawLine(context, cx - 3.5f, cy - 1.8f, cx + 3.5f, cy - 1.8f, 0.85f, color);
-                GlassUi.drawCircle(context, cx - 1.2f, cy - 1.8f, 1.35f, color);
-                GlassUi.drawLine(context, cx - 3.5f, cy + 1.8f, cx + 3.5f, cy + 1.8f, 0.85f, color);
-                GlassUi.drawCircle(context, cx + 1.3f, cy + 1.8f, 1.35f, color);
+                GlassUi.drawRoundedOutline(context, barX, barY, barW, barH, barH * 0.5f, 0.75f,
+                        GlassUi.applyAlpha(0x88FFFFFF, alpha));
             }
         }
     }
 
     private void updateSliderFromMouse(ModuleItem slider, double mouseX) {
-        float trackX = slider.lastX + 9f;
-        float trackW = Math.max(1f, slider.lastW - 18f);
+        float trackW = 40f;
+        float trackX = slider.lastX + slider.lastW - trackW - 7f;
         double t = Math.max(0.0, Math.min(1.0, (mouseX - trackX) / trackW));
         slider.sliderSetter.accept(t);
     }
@@ -905,7 +935,7 @@ public class ClickGuiScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (closing) return true;
-        targetScrollY -= (float) (verticalAmount * 26.0);
+        targetScrollY -= (float) (verticalAmount * 25.0);
         return true;
     }
 
@@ -914,19 +944,21 @@ public class ClickGuiScreen extends Screen {
         if (closing) return true;
         if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
 
-        float panelW = Math.min(468f, this.width - 16f);
-        float panelH = Math.min(286f, this.height - 16f);
-        float px = (this.width - panelW) * 0.5f;
+        float panelW = Math.min(402f, this.width * 0.64f);
+        float panelH = Math.min(248f, this.height - 22f);
+        float px = SnowlessClient.CONFIG.menuCameraTurn
+                ? Math.max(14f, this.width * 0.045f)
+                : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
 
-        float sideW = 108f;
-        float headerH = 30f;
+        float sideW = 94f;
+        float headerH = 29f;
         float contentX = px + sideW + 10f;
-        float contentW = panelW - sideW - 22f;
-        float cardsStartY = py + headerH + 8f;
-        float viewportH = panelH - headerH - 16f;
+        float contentW = panelW - sideW - 20f;
+        float cardsStartY = py + headerH + 7f;
+        float viewportH = panelH - headerH - 14f;
 
-        float searchW = 108f, searchH = 18f;
+        float searchW = 92f, searchH = 17f;
         float searchX = px + panelW - searchW - 10f;
         float searchY = py + 6f;
 
@@ -937,13 +969,13 @@ public class ClickGuiScreen extends Screen {
             searchFocused = false;
         }
 
-        float catStartY = py + 37f;
-        float catStep = 25f;
-        float catH = 21.5f;
+        float catStartY = py + 34f;
+        float catStep = 22.5f;
+        float catH = 19.5f;
         Category[] cats = Category.values();
         for (int i = 0; i < cats.length; i++) {
             float cy = catStartY + i * catStep;
-            if (isInside(mouseX, mouseY, px + 9f, cy, sideW - 13f, catH)) {
+            if (isInside(mouseX, mouseY, px + 8f, cy, sideW - 11f, catH)) {
                 switchCategory(cats[i]);
                 return true;
             }
@@ -953,20 +985,75 @@ public class ClickGuiScreen extends Screen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
 
+        if (selectedCategory == Category.COSMETICS && searchQuery.isEmpty()) {
+            SnowlessConfig c = SnowlessClient.CONFIG;
+            float tabGap = 4f;
+            float tabW = (contentW - tabGap * 4f) / 5f;
+            float tabH = 19f;
+
+            for (int t = 0; t < 5; t++) {
+                float tx = contentX + t * (tabW + tabGap);
+                if (isInside(mouseX, mouseY, tx, cardsStartY, tabW, tabH)) {
+                    activeCosmeticTab = t;
+                    return true;
+                }
+            }
+
+            float gridY = cardsStartY + tabH + 8f;
+            float cardGap = 6.5f;
+            float cardW = (contentW - cardGap * 2f) / 3f;
+            float cardH = 57f;
+            for (int i = 0; i < 5; i++) {
+                float cx = contentX + (i % 3) * (cardW + cardGap);
+                float cy = gridY + (i / 3) * (cardH + cardGap);
+                if (isInside(mouseX, mouseY, cx, cy, cardW, cardH)) {
+                    switch (activeCosmeticTab) {
+                        case 0 -> c.wingsStyle = i;
+                        case 1 -> c.hatStyle = i;
+                        case 2 -> c.capeStyle = i;
+                        case 3 -> c.swordStyle = i;
+                        default -> c.appleStyle = i;
+                    }
+                    c.save();
+                    return true;
+                }
+            }
+
+            float barY = cardsStartY + viewportH - 31f;
+            float barH = 27f;
+            if (isInside(mouseX, mouseY, contentX, barY, contentW, barH)) {
+                int count = SnowlessConfig.COSMETIC_COLORS.length;
+                float startX = contentX + 104f;
+                float spacing = Math.min(16.5f, (contentW - 114f) / Math.max(1, count - 1));
+                float dotY = barY + barH * 0.5f;
+                for (int s = 0; s < count; s++) {
+                    float dx = startX + s * spacing;
+                    if (Math.hypot(mouseX - dx, mouseY - dotY) <= 7.5) {
+                        switch (activeCosmeticTab) {
+                            case 0 -> c.wingsColorIndex = s;
+                            case 1 -> c.hatColorIndex = s;
+                            case 2 -> c.capeColorIndex = s;
+                            case 3 -> c.swordColorIndex = s;
+                            default -> c.appleColorIndex = s;
+                        }
+                        c.save();
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
+
         List<ModuleItem> visible = getModulesFor(selectedCategory, searchQuery);
         float gap = 6f;
         float colW = (contentW - gap) * 0.5f;
-        float[] colY = { cardsStartY - scrollY, cardsStartY - scrollY };
 
         for (int i = 0; i < visible.size(); i++) {
             ModuleItem m = visible.get(i);
-            int col = i % 2;
-            float cx = contentX + col * (colW + gap);
-            float cy = colY[col];
-            float ch = m.getHeight();
-            colY[col] += ch + gap;
+            float cx = contentX + (i % 2) * (colW + gap);
+            float cy = cardsStartY - scrollY + (i / 2) * (CARD_H + gap);
 
-            if (isInside(mouseX, mouseY, cx, cy, colW, ch)) {
+            if (isInside(mouseX, mouseY, cx, cy, colW, CARD_H)) {
                 m.clickPulse = 1f;
                 if (m.type == ItemType.TOGGLE) {
                     m.boolSetter.accept(!m.boolGetter.getAsBoolean());
@@ -975,23 +1062,8 @@ public class ClickGuiScreen extends Screen {
                     m.lastW = colW;
                     draggingSlider = m;
                     updateSliderFromMouse(m, mouseX);
-                } else if (m.type == ItemType.COLOR_ROW) {
-                    int count = m.swatchColors.length;
-                    float startX = cx + 12.5f;
-                    float spacing = Math.min(15.5f, (colW - 25f) / Math.max(1, count - 1));
-                    float dotY = cy + 25.5f;
-                    boolean hitDot = false;
-                    for (int s = 0; s < count; s++) {
-                        float dx = startX + s * spacing;
-                        if (Math.hypot(mouseX - dx, mouseY - dotY) <= 7.5) {
-                            m.indexSetter.accept(s);
-                            hitDot = true;
-                            break;
-                        }
-                    }
-                    if (!hitDot) {
-                        m.indexSetter.accept((m.indexGetter.getAsInt() + 1) % count);
-                    }
+                } else if (m.type == ItemType.COLOR) {
+                    m.indexSetter.accept((m.indexGetter.getAsInt() + 1) % m.swatchColors.length);
                 } else if (m.onCycle != null) {
                     m.onCycle.run();
                 }

@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.render.CosmeticsRenderer;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.item.HeldItemRenderer;
@@ -50,6 +51,25 @@ public class HeldItemRendererMixin {
         this.snowless$currentItem = item;
     }
 
+    @Inject(
+            method = "renderFirstPersonItem",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;pop()V")
+    )
+    private void snowless$renderCustomItemOverlay(
+            AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
+            float swingProgress, ItemStack item, float equipProgress,
+            MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light,
+            CallbackInfo ci
+    ) {
+        if (SnowlessClient.CONFIG == null) return;
+        if (item.isIn(ItemTags.SWORDS) && SnowlessClient.CONFIG.getSwordStyle() > 0) {
+            CosmeticsRenderer.renderCustomSword3D(matrices, false);
+        } else if ((item.isOf(Items.GOLDEN_APPLE) || item.isOf(Items.ENCHANTED_GOLDEN_APPLE))
+                && SnowlessClient.CONFIG.getAppleStyle() > 0) {
+            CosmeticsRenderer.renderCustomApple3D(matrices, false);
+        }
+    }
+
     @Inject(method = "renderFirstPersonItem", at = @At("RETURN"))
     private void snowless$clearCurrentItem(CallbackInfo ci) {
         this.snowless$currentItem = ItemStack.EMPTY;
@@ -59,6 +79,13 @@ public class HeldItemRendererMixin {
     private void snowless$viewModelAndSmallItems(MatrixStack matrices, Arm arm, float equipProgress, CallbackInfo ci) {
         if (SnowlessClient.CONFIG == null) return;
         int side = (arm == Arm.RIGHT) ? 1 : -1;
+        
+        if (arm == Arm.LEFT) {
+            float swapAnim = com.snowless.visual.util.OffhandSwapManager.consumeEquipAnimation();
+            if (swapAnim > 0.001f) {
+                matrices.translate(0.0f, -0.32f * swapAnim, -0.14f * swapAnim);
+            }
+        }
 
         if (SnowlessClient.CONFIG.viewModel) {
             float dist = SnowlessClient.CONFIG.getHandDistance();
@@ -75,7 +102,6 @@ public class HeldItemRendererMixin {
             matrices.scale(0.62f, 0.62f, 0.62f);
         }
 
-        // Mode 2: плоская горизонтальная стойка меча (как на 0:06–0:09 видео)
         if (SnowlessClient.CONFIG.customSwing
                 && SnowlessClient.CONFIG.getSwingStyle() == 2
                 && this.snowless$currentItem.isIn(ItemTags.SWORDS)) {
@@ -96,7 +122,6 @@ public class HeldItemRendererMixin {
             return;
         }
 
-        // Отслеживаем начало нового удара для чередования взмахов в режиме HMI
         if (this.snowless$lastSwing <= 0.0f || swingProgress < this.snowless$lastSwing - 0.18f) {
             this.snowless$hmiAlt = !this.snowless$hmiAlt;
         }
@@ -109,33 +134,27 @@ public class HeldItemRendererMixin {
         float sweep = MathHelper.sin(swingProgress * (float) Math.PI);
 
         if (style == 0) {
-            // Default: плавный диагональный PvP-взмах (0:00–0:03 видео)
             matrices.translate(side * (-0.22f * smooth), -0.02f * smooth, -0.20f * smooth);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (42.0f * smooth)));
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-72.0f * smooth - 10.0f * punch));
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-32.0f * smooth)));
         } else if (style == 1) {
-            // Mode 1: короткий собранный вертикальный удар (0:03–0:06 видео)
             matrices.translate(side * (-0.08f * smooth), 0.02f * punch, -0.10f * smooth);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (24.0f * smooth)));
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-20.0f * punch)));
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-48.0f * smooth));
         } else if (style == 2) {
-            // Mode 2: мягкий горизонтальный выпад-подсечка (0:06–0:09 видео)
             matrices.translate(side * (-0.11f * smooth), -0.04f * smooth, -0.15f * smooth);
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-24.0f * smooth));
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (18.0f * smooth)));
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-14.0f * punch)));
         } else {
-            // HMI: размашистое чередующееся 3D-комбо с глубоким разворотом руки (0:09–0:12 видео)
             if (!this.snowless$hmiAlt) {
-                // Прямой широкий удар справа налево
                 matrices.translate(side * (-0.36f * smooth), 0.06f * smooth - 0.08f * sweep, -0.24f * smooth);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (72.0f * smooth)));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-80.0f * smooth));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-44.0f * sweep)));
             } else {
-                // Обратный удар (бэкхенд) снизу-слева вверх-направо
                 matrices.translate(side * (-0.26f * smooth), -0.14f * sweep, -0.20f * smooth);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (-52.0f * smooth)));
                 matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-62.0f * smooth));

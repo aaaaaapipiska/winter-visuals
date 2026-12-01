@@ -52,7 +52,6 @@ public abstract class CameraMixin {
         float prog = InspectCamera.getProgress();
         float ease = InspectCamera.getEasedProgress();
 
-        // Отрисовываем модель игрока, пока камера выдвинута
         this.thirdPerson = prog > 0.04f;
 
         double eyeX = MathHelper.lerp(tickDelta, focusedEntity.prevX, focusedEntity.getX());
@@ -63,10 +62,15 @@ public abstract class CameraMixin {
         this.setPos(eyeX, eyeY, eyeZ);
         this.setRotation(InspectCamera.getYaw(), InspectCamera.getPitch());
 
-        float maxDist = SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getInspectDistance() : 3.5f;
+        boolean menuMode = InspectCamera.isMenuPreviewActive(client);
+        float maxDist = menuMode
+                ? 3.15f
+                : (SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getInspectDistance() : 3.5f);
         float dist = maxDist * ease;
-        if (dist > 0.01f) {
-            this.moveBy(-this.clipToSpace(dist), 0.0f, 0.0f);
+        float side = InspectCamera.getSideOffset();
+
+        if (dist > 0.01f || side > 0.005f) {
+            this.moveBy(-this.clipToSpace(dist), menuMode ? -0.18f * ease : 0.0f, side);
         }
     }
 }

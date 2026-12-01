@@ -45,14 +45,16 @@ public class BackgroundRendererMixin {
         float g = ((rgb >> 8) & 0xFF) / 255.0f;
         float b = (rgb & 0xFF) / 255.0f;
 
+        float startPct = Math.max(0.05f, Math.min(0.85f, SnowlessClient.CONFIG.fogStartPct));
+        float endPct = Math.max(startPct + 0.12f, Math.min(1.0f, SnowlessClient.CONFIG.fogEndPct));
+
         if (fogType == BackgroundRenderer.FogType.FOG_SKY) {
-            float skyEnd = Math.max(18.0f, viewDistance * 0.65f);
-            cir.setReturnValue(new Fog(0.0f, skyEnd, FogShape.SPHERE, r, g, b, 0.96f));
+            float skyEnd = Math.max(18.0f, viewDistance * (endPct * 0.78f));
+            cir.setReturnValue(new Fog(0.0f, skyEnd, FogShape.SPHERE, r, g, b, 0.98f));
         } else {
-            // Плавный плотный туман: вблизи всё чисто, к границе прорисовки уходит в густую дымку
-            float start = Math.max(6.0f, viewDistance * 0.16f);
-            float end = Math.max(start + 14.0f, viewDistance * 0.82f);
-            cir.setReturnValue(new Fog(start, end, FogShape.SPHERE, r, g, b, 0.98f));
+            float start = Math.max(4.0f, viewDistance * startPct);
+            float end = Math.max(start + 10.0f, viewDistance * endPct);
+            cir.setReturnValue(new Fog(start, end, FogShape.SPHERE, r, g, b, 1.0f));
         }
     }
 }

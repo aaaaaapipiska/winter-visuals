@@ -15,7 +15,9 @@
     "HandledScreenMixin",
     "HeldItemRendererMixin",
     "CameraMixin",
-    "EntityMixin"
+    "EntityMixin",
+    "EntityRenderDispatcherMixin",
+    "ClientPlayNetworkHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

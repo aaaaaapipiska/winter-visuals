@@ -3,6 +3,10 @@ package com.snowless.visual.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.CloudRenderMode;
+import net.minecraft.client.option.GameOptions;
+import net.minecraft.particle.ParticlesMode;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -33,22 +37,27 @@ public class SnowlessConfig {
             0xFFFFFF, 0xFF2E46, 0x33D4FF, 0x3B7BFF, 0xB466FF, 0x38FFBE, 0xFFE44D, 0x101218
     };
 
-    public static final String[] HAT_COLOR_NAMES = {
-            "Лёд", "Снег", "Аметист", "Рубин", "Сапфир", "Мята"
-    };
-    public static final int[] HAT_COLORS = {
-            0x66C8FF, 0xF0F7FF, 0xB07CFF, 0xFF4D6A, 0x3366FF, 0x4DFFCA
-    };
-
     public static final String[] COSMETIC_COLOR_NAMES = {
-            "Белый", "Золото", "Лёд", "Рубин", "Аметист", "Сапфир", "Мята", "Тьма"
+            "Лёд", "Белый", "Золото", "Рубин", "Аметист", "Сапфир", "Мята", "Неон", "Закат", "Тьма"
     };
     public static final int[] COSMETIC_COLORS = {
-            0xF2F7FF, 0xFFD452, 0x52D0FF, 0xFF3352, 0xB466FF, 0x3370FF, 0x38FFBE, 0x1A1D28
+            0x52D0FF, 0xF4F8FF, 0xFFD452, 0xFF3352, 0xB466FF, 0x3370FF, 0x38FFBE, 0xFF54C8, 0xFF7A33, 0x1A1E2B
     };
 
     public static final String[] WINGS_STYLE_NAMES = {
-            "Ангел", "Демон", "Кристалл"
+            "Без крыльев", "Ангел", "Демон", "Кристалл", "Феникс"
+    };
+    public static final String[] HAT_STYLE_NAMES = {
+            "Без шляпы", "China Hat", "Нимб", "Корона", "Рога"
+    };
+    public static final String[] CAPE_STYLE_NAMES = {
+            "Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"
+    };
+    public static final String[] SWORD_STYLE_NAMES = {
+            "Стандарт", "Катана", "Клеймор", "Кинжал", "Коса"
+    };
+    public static final String[] APPLE_STYLE_NAMES = {
+            "Стандарт", "Кристалл", "Рубин", "Изумруд", "Космос"
     };
 
     public static final String[] TARGET_ESP_STYLE_NAMES = {
@@ -56,11 +65,23 @@ public class SnowlessConfig {
     };
 
     public static final String[] KILL_EFFECT_STYLE_NAMES = {
-            "Молния", "Солнце"
+            "Молния", "Луч света", "Распад"
     };
 
     public static final String[] SWING_STYLE_NAMES = {
             "Default", "Mode 1", "Mode 2", "HMI"
+    };
+
+    public static final String[] OPT_PRESET_NAMES = {
+            "Картошка", "Низкие", "Средние", "Супер"
+    };
+
+    public static final String[] VANILLA_PARTICLES_NAMES = {
+            "Выкл", "Минимум", "Все"
+    };
+
+    public static final String[] VISUAL_QUALITY_NAMES = {
+            "Низкое", "Среднее", "Высокое"
     };
 
     public static final String[] FOG_COLOR_NAMES = {
@@ -112,6 +133,13 @@ public class SnowlessConfig {
     // Меню и экран
     public int uiAccentIndex = 0;
     public boolean aspect43 = false;
+    public boolean menuCameraTurn = true;
+
+    // Свап-колесо и Авто-тотем
+    public boolean autoTotem = true;
+    public float autoTotemHealth = 7.0f; // 2.0 .. 16.0 HP
+    public boolean autoTotemOnFall = true;
+    public String preferredTotemName = "";
 
     // Интерфейс
     public boolean hud = true;
@@ -126,20 +154,28 @@ public class SnowlessConfig {
 
     // Волна при приземлении
     public boolean landingWave = true;
-    public float landingWaveRadius = 3.0f;  // 1.0 .. 6.0 блоков (дефолт 3.0)
-    public float landingWaveOpacity = 0.75f; // 0.15 .. 1.0
+    public float landingWaveRadius = 3.0f;
+    public float landingWaveOpacity = 0.75f;
     public int landingWaveColorIndex = 0;
 
     // Косметика
-    public boolean chinaHat = true;
-    public int hatColorIndex = 0;
-    public float hatOpacity = 0.85f;
-    public boolean halo = false;
-    public int haloColorIndex = 1;
-    public boolean wings = false;
     public int wingsStyle = 0;
     public int wingsColorIndex = 0;
     public float wingsScale = 1.0f;
+
+    public int hatStyle = 1;
+    public int hatColorIndex = 0;
+    public float hatOpacity = 0.85f;
+
+    public int capeStyle = 0;
+    public int capeColorIndex = 0;
+
+    public int swordStyle = 0;
+    public int swordColorIndex = 0;
+
+    public int appleStyle = 0;
+    public int appleColorIndex = 2;
+
     public boolean playerTrail = true;
     public int trailColorIndex = 0;
 
@@ -161,7 +197,7 @@ public class SnowlessConfig {
     public float handDistance = 0.28f;
     public float handScale = 0.80f;
     public boolean customSwing = true;
-    public int swingStyle = 0; // 0 = Default, 1 = Mode 1, 2 = Mode 2, 3 = HMI
+    public int swingStyle = 0;
 
     public boolean noFireOverlay = false;
     public boolean smallFire = true;
@@ -170,16 +206,18 @@ public class SnowlessConfig {
     public boolean renderTotem = true;
     public boolean smallTotem = true;
 
-    // Мир и частицы
+    // Мир и туман
     public boolean customSky = true;
     public boolean customFog = true;
+    public float fogStartPct = 0.42f;
+    public float fogEndPct = 0.92f;
     public boolean stormMood = true;
     public int fogColorIndex = 0;
     public int timeMode = 0;
     public boolean whiteCrystals = true;
     public int particleStyle = 0;
     public int particleColorIndex = 0;
-    public int ambientParticleCount = 40;
+    public int ambientParticleCount = 32;
     public boolean snowSteps = true;
 
     // Рендер
@@ -188,193 +226,196 @@ public class SnowlessConfig {
     public boolean hitColor = true;
     public int hitColorIndex = 0;
 
-    public int getUiAccent() {
-        return UI_ACCENT_COLORS[Math.floorMod(uiAccentIndex, UI_ACCENT_COLORS.length)];
+    // Оптимизация и FPS
+    public int optPreset = 2;
+    public boolean fogCulling = true;
+    public boolean frustumCulling = true;
+    public boolean occlusionCulling = true;
+    public float entityDistancePct = 0.85f;
+    public int visualQuality = 1;
+    public int vanillaParticlesMode = 1;
+    public boolean entityShadows = false;
+    public boolean vanillaClouds = false;
+    public int biomeBlend = 1;
+
+    public void applyOptimizationPreset(int preset) {
+        this.optPreset = Math.floorMod(preset, OPT_PRESET_NAMES.length);
+        switch (this.optPreset) {
+            case 0 -> {
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = true;
+                this.fogStartPct = 0.32f;
+                this.fogEndPct = 0.84f;
+                this.entityDistancePct = 0.45f;
+                this.visualQuality = 0;
+                this.ambientParticleCount = 14;
+                this.hitCrystalCount = 3;
+                this.vanillaParticlesMode = 0;
+                this.entityShadows = false;
+                this.vanillaClouds = false;
+                this.biomeBlend = 0;
+            }
+            case 1 -> {
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = true;
+                this.fogStartPct = 0.38f;
+                this.fogEndPct = 0.88f;
+                this.entityDistancePct = 0.65f;
+                this.visualQuality = 0;
+                this.ambientParticleCount = 24;
+                this.hitCrystalCount = 4;
+                this.vanillaParticlesMode = 1;
+                this.entityShadows = false;
+                this.vanillaClouds = false;
+                this.biomeBlend = 1;
+            }
+            case 2 -> {
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = true;
+                this.fogStartPct = 0.45f;
+                this.fogEndPct = 0.93f;
+                this.entityDistancePct = 0.85f;
+                this.visualQuality = 1;
+                this.ambientParticleCount = 38;
+                this.hitCrystalCount = 5;
+                this.vanillaParticlesMode = 1;
+                this.entityShadows = true;
+                this.vanillaClouds = false;
+                this.biomeBlend = 2;
+            }
+            case 3 -> {
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = false;
+                this.fogStartPct = 0.55f;
+                this.fogEndPct = 0.98f;
+                this.entityDistancePct = 1.00f;
+                this.visualQuality = 2;
+                this.ambientParticleCount = 65;
+                this.hitCrystalCount = 8;
+                this.vanillaParticlesMode = 2;
+                this.entityShadows = true;
+                this.vanillaClouds = true;
+                this.biomeBlend = 3;
+            }
+        }
+        syncMinecraftVideoOptions();
+        save();
     }
 
-    public String getUiAccentName() {
-        return UI_ACCENT_NAMES[Math.floorMod(uiAccentIndex, UI_ACCENT_NAMES.length)];
+    public void syncMinecraftVideoOptions() {
+        try {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc == null || mc.options == null) return;
+            GameOptions opts = mc.options;
+            opts.getEntityShadows().setValue(this.entityShadows);
+            opts.getBiomeBlendRadius().setValue(Math.max(0, Math.min(5, this.biomeBlend)));
+            opts.getEntityDistanceScaling().setValue((double) Math.max(0.5f, Math.min(2.0f, this.entityDistancePct * 1.25f)));
+            opts.getCloudRenderMode().setValue(this.vanillaClouds ? CloudRenderMode.FANCY : CloudRenderMode.OFF);
+            ParticlesMode pm = switch (Math.floorMod(this.vanillaParticlesMode, 3)) {
+                case 0 -> ParticlesMode.MINIMAL;
+                case 1 -> ParticlesMode.DECREASED;
+                default -> ParticlesMode.ALL;
+            };
+            opts.getParticles().setValue(pm);
+        } catch (Throwable ignored) {
+        }
     }
 
-    public int getInventoryColor() {
-        return INV_COLORS[Math.floorMod(inventoryColorIndex, INV_COLORS.length)];
+    public float getFogCutoffDistance() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        float viewDist = (mc != null && mc.options != null) ? mc.options.getClampedViewDistance() * 16.0f : 128.0f;
+        return Math.max(16.0f, viewDist * Math.max(0.30f, Math.min(1.0f, fogEndPct)) + 1.5f);
     }
 
-    public String getInventoryColorName() {
-        return INV_COLOR_NAMES[Math.floorMod(inventoryColorIndex, INV_COLOR_NAMES.length)];
+    public int getQualitySegments(int highSegs) {
+        return switch (Math.floorMod(visualQuality, 3)) {
+            case 0 -> Math.max(10, highSegs / 3);
+            case 1 -> Math.max(14, (highSegs * 2) / 3);
+            default -> highSegs;
+        };
     }
 
-    public int getCrosshairColor() {
-        return CROSSHAIR_COLORS[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLORS.length)];
+    public float getAutoTotemHealth() {
+        return Math.max(2.0f, Math.min(16.0f, autoTotemHealth));
     }
 
-    public String getCrosshairColorName() {
-        return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)];
-    }
+    public int getUiAccent() { return UI_ACCENT_COLORS[Math.floorMod(uiAccentIndex, UI_ACCENT_COLORS.length)]; }
+    public String getUiAccentName() { return UI_ACCENT_NAMES[Math.floorMod(uiAccentIndex, UI_ACCENT_NAMES.length)]; }
+    public int getInventoryColor() { return INV_COLORS[Math.floorMod(inventoryColorIndex, INV_COLORS.length)]; }
+    public String getInventoryColorName() { return INV_COLOR_NAMES[Math.floorMod(inventoryColorIndex, INV_COLOR_NAMES.length)]; }
+    public int getCrosshairColor() { return CROSSHAIR_COLORS[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLORS.length)]; }
+    public String getCrosshairColorName() { return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)]; }
 
-    public float getInspectDistance() {
-        return Math.max(2.0f, Math.min(6.0f, inspectDistance));
-    }
+    public float getInspectDistance() { return Math.max(2.0f, Math.min(6.0f, inspectDistance)); }
+    public float getLandingWaveRadius() { return Math.max(1.0f, Math.min(6.0f, landingWaveRadius)); }
+    public float getLandingWaveOpacity() { return Math.max(0.15f, Math.min(1.0f, landingWaveOpacity)); }
+    public int getLandingWaveColor() { return PARTICLE_COLORS[Math.floorMod(landingWaveColorIndex, PARTICLE_COLORS.length)]; }
+    public String getLandingWaveColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(landingWaveColorIndex, PARTICLE_COLOR_NAMES.length)]; }
 
-    public float getLandingWaveRadius() {
-        return Math.max(1.0f, Math.min(6.0f, landingWaveRadius));
-    }
+    public int getWingsStyle() { return Math.floorMod(wingsStyle, WINGS_STYLE_NAMES.length); }
+    public String getWingsStyleName() { return WINGS_STYLE_NAMES[getWingsStyle()]; }
+    public int getWingsColor() { return COSMETIC_COLORS[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)]; }
+    public String getWingsColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public float getWingsScale() { return Math.max(0.60f, Math.min(1.45f, wingsScale)); }
 
-    public float getLandingWaveOpacity() {
-        return Math.max(0.15f, Math.min(1.0f, landingWaveOpacity));
-    }
+    public int getHatStyle() { return Math.floorMod(hatStyle, HAT_STYLE_NAMES.length); }
+    public String getHatStyleName() { return HAT_STYLE_NAMES[getHatStyle()]; }
+    public int getHatColor() { return COSMETIC_COLORS[Math.floorMod(hatColorIndex, COSMETIC_COLORS.length)]; }
+    public String getHatColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(hatColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public float getHatOpacity() { return Math.max(0.15f, Math.min(1.0f, hatOpacity)); }
 
-    public int getLandingWaveColor() {
-        return PARTICLE_COLORS[Math.floorMod(landingWaveColorIndex, PARTICLE_COLORS.length)];
-    }
+    public int getCapeStyle() { return Math.floorMod(capeStyle, CAPE_STYLE_NAMES.length); }
+    public String getCapeStyleName() { return CAPE_STYLE_NAMES[getCapeStyle()]; }
+    public int getCapeColor() { return COSMETIC_COLORS[Math.floorMod(capeColorIndex, COSMETIC_COLORS.length)]; }
+    public String getCapeColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(capeColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
-    public String getLandingWaveColorName() {
-        return PARTICLE_COLOR_NAMES[Math.floorMod(landingWaveColorIndex, PARTICLE_COLOR_NAMES.length)];
-    }
+    public int getSwordStyle() { return Math.floorMod(swordStyle, SWORD_STYLE_NAMES.length); }
+    public String getSwordStyleName() { return SWORD_STYLE_NAMES[getSwordStyle()]; }
+    public int getSwordColor() { return COSMETIC_COLORS[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
+    public String getSwordColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(swordColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
-    public int getSwingStyle() {
-        return Math.floorMod(swingStyle, SWING_STYLE_NAMES.length);
-    }
+    public int getAppleStyle() { return Math.floorMod(appleStyle, APPLE_STYLE_NAMES.length); }
+    public String getAppleStyleName() { return APPLE_STYLE_NAMES[getAppleStyle()]; }
+    public int getAppleColor() { return COSMETIC_COLORS[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
+    public String getAppleColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(appleColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
-    public String getSwingStyleName() {
-        return SWING_STYLE_NAMES[getSwingStyle()];
-    }
+    public int getSwingStyle() { return Math.floorMod(swingStyle, SWING_STYLE_NAMES.length); }
+    public String getSwingStyleName() { return SWING_STYLE_NAMES[getSwingStyle()]; }
+    public float getHandDistance() { return Math.max(0.0f, Math.min(0.65f, handDistance)); }
+    public float getHandScale() { return Math.max(0.50f, Math.min(1.0f, handScale)); }
+    public int getAmbientParticleCount() { return Math.max(0, Math.min(100, ambientParticleCount)); }
 
-    public float getHandDistance() {
-        return Math.max(0.0f, Math.min(0.65f, handDistance));
-    }
+    public int getTargetEspStyle() { return Math.floorMod(targetEspStyle, TARGET_ESP_STYLE_NAMES.length); }
+    public String getTargetEspStyleName() { return TARGET_ESP_STYLE_NAMES[getTargetEspStyle()]; }
+    public int getKillEffectStyle() { return Math.floorMod(killEffectStyle, KILL_EFFECT_STYLE_NAMES.length); }
+    public String getKillEffectStyleName() { return KILL_EFFECT_STYLE_NAMES[getKillEffectStyle()]; }
 
-    public float getHandScale() {
-        return Math.max(0.50f, Math.min(1.0f, handScale));
-    }
+    public int getFogColor() { return FOG_COLORS[Math.floorMod(fogColorIndex, FOG_COLORS.length)]; }
+    public String getFogColorName() { return FOG_COLOR_NAMES[Math.floorMod(fogColorIndex, FOG_COLOR_NAMES.length)]; }
+    public String getTimeModeName() { return TIME_MODE_NAMES[Math.floorMod(timeMode, TIME_MODE_NAMES.length)]; }
+    public int getPaletteStart() { return PALETTE_START[Math.floorMod(blockPaletteIndex, PALETTE_START.length)]; }
+    public int getPaletteEnd() { return PALETTE_END[Math.floorMod(blockPaletteIndex, PALETTE_END.length)]; }
+    public String getPaletteName() { return PALETTE_NAMES[Math.floorMod(blockPaletteIndex, PALETTE_NAMES.length)]; }
+    public int getHitColor() { return HIT_COLORS[Math.floorMod(hitColorIndex, HIT_COLORS.length)]; }
+    public String getHitColorName() { return HIT_COLOR_NAMES[Math.floorMod(hitColorIndex, HIT_COLOR_NAMES.length)]; }
 
-    public int getAmbientParticleCount() {
-        return Math.max(0, Math.min(100, ambientParticleCount));
-    }
+    public int getParticleStyle() { return Math.floorMod(particleStyle, PARTICLE_STYLE_NAMES.length); }
+    public String getParticleStyleName() { return PARTICLE_STYLE_NAMES[getParticleStyle()]; }
+    public int getParticleColor() { return PARTICLE_COLORS[Math.floorMod(particleColorIndex, PARTICLE_COLORS.length)]; }
+    public String getParticleColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(particleColorIndex, PARTICLE_COLOR_NAMES.length)]; }
+    public int getTargetEspColor() { return PARTICLE_COLORS[Math.floorMod(targetEspColorIndex, PARTICLE_COLORS.length)]; }
+    public String getTargetEspColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(targetEspColorIndex, PARTICLE_COLOR_NAMES.length)]; }
+    public int getTrailColor() { return TRAIL_COLORS[Math.floorMod(trailColorIndex, TRAIL_COLORS.length)]; }
+    public String getTrailColorName() { return TRAIL_COLOR_NAMES[Math.floorMod(trailColorIndex, TRAIL_COLOR_NAMES.length)]; }
+    public int getHitCrystalCount() { return Math.max(0, Math.min(20, hitCrystalCount)); }
 
-    public int getHatColor() {
-        return HAT_COLORS[Math.floorMod(hatColorIndex, HAT_COLORS.length)];
-    }
-
-    public String getHatColorName() {
-        return HAT_COLOR_NAMES[Math.floorMod(hatColorIndex, HAT_COLOR_NAMES.length)];
-    }
-
-    public float getHatOpacity() {
-        return Math.max(0.15f, Math.min(1.0f, hatOpacity));
-    }
-
-    public int getHaloColor() {
-        return COSMETIC_COLORS[Math.floorMod(haloColorIndex, COSMETIC_COLORS.length)];
-    }
-
-    public String getHaloColorName() {
-        return COSMETIC_COLOR_NAMES[Math.floorMod(haloColorIndex, COSMETIC_COLOR_NAMES.length)];
-    }
-
-    public int getWingsStyle() {
-        return Math.floorMod(wingsStyle, WINGS_STYLE_NAMES.length);
-    }
-
-    public String getWingsStyleName() {
-        return WINGS_STYLE_NAMES[getWingsStyle()];
-    }
-
-    public int getWingsColor() {
-        return COSMETIC_COLORS[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)];
-    }
-
-    public String getWingsColorName() {
-        return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLOR_NAMES.length)];
-    }
-
-    public float getWingsScale() {
-        return Math.max(0.60f, Math.min(1.45f, wingsScale));
-    }
-
-    public int getTargetEspStyle() {
-        return Math.floorMod(targetEspStyle, TARGET_ESP_STYLE_NAMES.length);
-    }
-
-    public String getTargetEspStyleName() {
-        return TARGET_ESP_STYLE_NAMES[getTargetEspStyle()];
-    }
-
-    public int getKillEffectStyle() {
-        return Math.floorMod(killEffectStyle, KILL_EFFECT_STYLE_NAMES.length);
-    }
-
-    public String getKillEffectStyleName() {
-        return KILL_EFFECT_STYLE_NAMES[getKillEffectStyle()];
-    }
-
-    public int getFogColor() {
-        return FOG_COLORS[Math.floorMod(fogColorIndex, FOG_COLORS.length)];
-    }
-
-    public String getFogColorName() {
-        return FOG_COLOR_NAMES[Math.floorMod(fogColorIndex, FOG_COLOR_NAMES.length)];
-    }
-
-    public String getTimeModeName() {
-        return TIME_MODE_NAMES[Math.floorMod(timeMode, TIME_MODE_NAMES.length)];
-    }
-
-    public int getPaletteStart() {
-        return PALETTE_START[Math.floorMod(blockPaletteIndex, PALETTE_START.length)];
-    }
-
-    public int getPaletteEnd() {
-        return PALETTE_END[Math.floorMod(blockPaletteIndex, PALETTE_END.length)];
-    }
-
-    public String getPaletteName() {
-        return PALETTE_NAMES[Math.floorMod(blockPaletteIndex, PALETTE_NAMES.length)];
-    }
-
-    public int getHitColor() {
-        return HIT_COLORS[Math.floorMod(hitColorIndex, HIT_COLORS.length)];
-    }
-
-    public String getHitColorName() {
-        return HIT_COLOR_NAMES[Math.floorMod(hitColorIndex, HIT_COLOR_NAMES.length)];
-    }
-
-    public int getParticleStyle() {
-        return Math.floorMod(particleStyle, PARTICLE_STYLE_NAMES.length);
-    }
-
-    public String getParticleStyleName() {
-        return PARTICLE_STYLE_NAMES[getParticleStyle()];
-    }
-
-    public int getParticleColor() {
-        return PARTICLE_COLORS[Math.floorMod(particleColorIndex, PARTICLE_COLORS.length)];
-    }
-
-    public String getParticleColorName() {
-        return PARTICLE_COLOR_NAMES[Math.floorMod(particleColorIndex, PARTICLE_COLOR_NAMES.length)];
-    }
-
-    public int getTargetEspColor() {
-        return PARTICLE_COLORS[Math.floorMod(targetEspColorIndex, PARTICLE_COLORS.length)];
-    }
-
-    public String getTargetEspColorName() {
-        return PARTICLE_COLOR_NAMES[Math.floorMod(targetEspColorIndex, PARTICLE_COLOR_NAMES.length)];
-    }
-
-    public int getTrailColor() {
-        return TRAIL_COLORS[Math.floorMod(trailColorIndex, TRAIL_COLORS.length)];
-    }
-
-    public String getTrailColorName() {
-        return TRAIL_COLOR_NAMES[Math.floorMod(trailColorIndex, TRAIL_COLOR_NAMES.length)];
-    }
-
-    public int getHitCrystalCount() {
-        return Math.max(0, Math.min(20, hitCrystalCount));
-    }
+    public String getOptPresetName() { return OPT_PRESET_NAMES[Math.floorMod(optPreset, OPT_PRESET_NAMES.length)]; }
+    public String getVanillaParticlesName() { return VANILLA_PARTICLES_NAMES[Math.floorMod(vanillaParticlesMode, VANILLA_PARTICLES_NAMES.length)]; }
+    public String getVisualQualityName() { return VISUAL_QUALITY_NAMES[Math.floorMod(visualQuality, VISUAL_QUALITY_NAMES.length)]; }
 
     public static SnowlessConfig load() {
         if (Files.exists(FILE)) {
@@ -388,6 +429,10 @@ public class SnowlessConfig {
                     if (cfg.wingsScale < 0.55f) cfg.wingsScale = 1.0f;
                     if (cfg.landingWaveRadius < 1.0f) cfg.landingWaveRadius = 3.0f;
                     if (cfg.landingWaveOpacity < 0.15f) cfg.landingWaveOpacity = 0.75f;
+                    if (cfg.fogEndPct < 0.30f) cfg.fogEndPct = 0.92f;
+                    if (cfg.entityDistancePct < 0.25f) cfg.entityDistancePct = 0.85f;
+                    if (cfg.autoTotemHealth < 2.0f) cfg.autoTotemHealth = 7.0f;
+                    if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
                     return cfg;

@@ -142,8 +142,13 @@ public final class CrystalParticleRenderer {
 
         float tickDelta = context.tickCounter().getTickDelta(false);
         Vec3d cam = context.camera().getPos();
-        int style = SnowlessClient.CONFIG.getParticleStyle();
+        Vec3d camLook = Vec3d.fromPolar(context.camera().getPitch(), context.camera().getYaw());
+        boolean cullBehind = SnowlessClient.CONFIG.frustumCulling;
+        boolean cullFog = SnowlessClient.CONFIG.fogCulling && SnowlessClient.CONFIG.customFog;
+        double fogCutSq = SnowlessClient.CONFIG.getFogCutoffDistance();
+        fogCutSq *= fogCutSq;
 
+        int style = SnowlessClient.CONFIG.getParticleStyle();
         int col = SnowlessClient.CONFIG.getParticleColor();
         int cr = (col >> 16) & 0xFF;
         int cg = (col >> 8) & 0xFF;
@@ -166,16 +171,24 @@ public final class CrystalParticleRenderer {
             float life = (p.age + tickDelta) / (float) p.maxAge;
             if (life >= 1f) continue;
 
+            double rx = p.x + p.vx * tickDelta - cam.x;
+            double ry = p.y + p.vy * tickDelta - cam.y;
+            double rz = p.z + p.vz * tickDelta - cam.z;
+
+            // Отсечение невидимых частиц позади камеры и за границей тумана
+            if (cullBehind && (rx * camLook.x + ry * camLook.y + rz * camLook.z) < -0.35) {
+                continue;
+            }
+            if (cullFog && (rx * rx + ry * ry + rz * rz) > fogCutSq) {
+                continue;
+            }
+
             float fade = life < 0.18f ? (life / 0.18f) : (life > 0.72f ? (1f - (life - 0.72f) / 0.28f) : 1f);
             float scale = p.size * (p.burst ? (1.15f - life * 0.55f) : (0.80f + 0.20f * fade));
             float animTime = (p.age + tickDelta) * 0.14f + p.phase;
 
             matrices.push();
-            matrices.translate(
-                    p.x + p.vx * tickDelta - cam.x,
-                    p.y + p.vy * tickDelta - cam.y,
-                    p.z + p.vz * tickDelta - cam.z
-            );
+            matrices.translate(rx, ry, rz);
 
             if (p.burst || style == 0) {
                 // 0: 3D-кристаллы

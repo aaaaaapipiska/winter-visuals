@@ -2,7 +2,6 @@ package com.snowless.visual;
 
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.BlockOverlayRenderer;
-import com.snowless.visual.render.ChinaHatRenderer;
 import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
@@ -13,8 +12,10 @@ import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
+import com.snowless.visual.ui.SwapWheelScreen;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.InspectCamera;
+import com.snowless.visual.util.OffhandSwapManager;
 import com.snowless.visual.util.TargetTracker;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -33,6 +34,12 @@ public class SnowlessClient implements ClientModInitializer {
     public static SnowlessConfig CONFIG;
     private static KeyBinding guiKey;
     private static KeyBinding inspectKey;
+    private static KeyBinding swapKey;
+    private static boolean optionsSynced = false;
+
+    public static boolean matchesSwapKey(int keyCode, int scanCode) {
+        return swapKey != null && swapKey.matchesKey(keyCode, scanCode);
+    }
 
     @Override
     public void onInitializeClient() {
@@ -52,7 +59,19 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
+        // Круглое меню свапа талисманов/сфер (по умолчанию R — рядом с WASD и не занята в ванильном MC)
+        swapKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.snowless.swap",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_R,
+                "category.snowless"
+        ));
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!optionsSynced && client.options != null) {
+                optionsSynced = true;
+                CONFIG.syncMinecraftVideoOptions();
+            }
             while (guiKey.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ClickGuiScreen());
@@ -63,6 +82,11 @@ public class SnowlessClient implements ClientModInitializer {
                     InspectCamera.toggle(client.player);
                 }
             }
+            while (swapKey.wasPressed()) {
+                if (client.currentScreen == null && client.player != null) {
+                    client.setScreen(new SwapWheelScreen());
+                }
+            }
             if (CONFIG.autoSprint && client.player != null && client.currentScreen == null) {
                 if (client.options.forwardKey.isPressed()
                         && !client.player.isSneaking()
@@ -71,6 +95,7 @@ public class SnowlessClient implements ClientModInitializer {
                     client.player.setSprinting(true);
                 }
             }
+            OffhandSwapManager.tick(client);
             InspectCamera.tick(client);
             TargetTracker.tick(client);
             KillEffectRenderer.tick(client);
@@ -102,7 +127,6 @@ public class SnowlessClient implements ClientModInitializer {
             EnderPearlRenderer.render(context);
             TargetEspRenderer.render(context);
             KillEffectRenderer.render(context);
-            ChinaHatRenderer.render(context);
             CosmeticsRenderer.render(context);
             CrystalParticleRenderer.render(context);
         });
