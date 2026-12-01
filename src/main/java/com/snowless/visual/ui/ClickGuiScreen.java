@@ -3,6 +3,7 @@ package com.snowless.visual.ui;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.KillEffectRenderer;
+import com.snowless.visual.util.BestAura;
 import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -23,11 +24,12 @@ import java.util.function.Supplier;
 
 public class ClickGuiScreen extends Screen {
 
-    public static int activeCosmeticTab = 0; // 0=Крылья, 1=Шляпы, 2=Плащи, 3=Мечи, 4=Яблоки
+    public static int activeCosmeticTab = 0;
     private static Category lastCategory = Category.VISUALS;
 
     private enum Category {
         VISUALS("Визуалы"),
+        AURA("BestAura"),
         HELPER("Помощь"),
         COSMETICS("Косметика"),
         OPTIMIZATION("FPS"),
@@ -177,13 +179,13 @@ public class ClickGuiScreen extends Screen {
     private float[] computeLayout() {
         boolean sideMode = SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.menuCameraTurn;
         float panelW = sideMode
-                ? Math.max(246f, Math.min(334f, this.width * 0.485f))
-                : Math.min(380f, this.width - 24f);
-        float panelH = Math.min(258f, this.height - 20f);
+                ? Math.max(246f, Math.min(338f, this.width * 0.485f))
+                : Math.min(384f, this.width - 24f);
+        float panelH = Math.min(268f, this.height - 16f);
         float px = sideMode ? Math.max(10f, this.width * 0.022f) : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
         float sideW = Math.min(82f, panelW * 0.27f);
-        float headerH = 28f;
+        float headerH = 27f;
         return new float[]{px, py, panelW, panelH, sideW, headerH};
     }
 
@@ -234,7 +236,48 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
                 () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
 
-        // 2. Помощь новичкам и FunTime
+        // 2. BestAura (полная настройка)
+        modules.add(ModuleItem.toggle("Включить BestAura (K)", Category.AURA,
+                () -> c.bestAura, v -> { c.bestAura = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Скрытый поворот", Category.AURA,
+                () -> c.auraSilentRotate, v -> { c.auraSilentRotate = v; c.save(); }));
+        modules.add(ModuleItem.slider("Скорость поворота", Category.AURA,
+                () -> (c.getAuraRotateSpeed() - 25.0f) / 155.0f,
+                t -> c.auraRotateSpeed = 25.0f + (float) t * 155.0f,
+                () -> Math.round(c.getAuraRotateSpeed()) + "°"));
+        modules.add(ModuleItem.slider("Дистанция удара", Category.AURA,
+                () -> (c.getAuraRange() - 2.5f) / 3.5f,
+                t -> c.auraRange = 2.5f + (float) t * 3.5f,
+                () -> String.format(Locale.US, "%.2f бл", c.getAuraRange())));
+        modules.add(ModuleItem.toggle("Только криты", Category.AURA,
+                () -> c.auraOnlyCrits, v -> { c.auraOnlyCrits = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Автопрыжок", Category.AURA,
+                () -> c.auraAutoJump, v -> { c.auraAutoJump = v; c.save(); }));
+        modules.add(ModuleItem.slider("Пауза прыжков", Category.AURA,
+                () -> (c.getAuraJumpInterval() - 0.45f) / 1.55f,
+                t -> c.auraJumpInterval = 0.45f + (float) t * 1.55f,
+                () -> String.format(Locale.US, "%.2fс", c.getAuraJumpInterval())));
+        modules.add(ModuleItem.slider("Откат удара", Category.AURA,
+                () -> (c.getAuraCooldownPct() - 0.80f) / 0.20f,
+                t -> c.auraCooldownPct = 0.80f + (float) t * 0.20f,
+                () -> Math.round(c.getAuraCooldownPct() * 100f) + "%"));
+        modules.add(ModuleItem.toggle("Сброс спринта (крит)", Category.AURA,
+                () -> c.auraSprintReset, v -> { c.auraSprintReset = v; c.save(); }));
+        modules.add(ModuleItem.mode("Фокус цели (G)", Category.AURA,
+                () -> BestAura.clearLock(MinecraftClient.getInstance().player, true),
+                () -> BestAura.hasLockedTarget() ? BestAura.getLockedName() : "Ближайший"));
+        modules.add(ModuleItem.toggle("Бить игроков", Category.AURA,
+                () -> c.auraTargetPlayers, v -> { c.auraTargetPlayers = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Бить мобов", Category.AURA,
+                () -> c.auraTargetMobs, v -> { c.auraTargetMobs = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Игнор невидимых", Category.AURA,
+                () -> c.auraIgnoreInvis, v -> { c.auraIgnoreInvis = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Бить через стены", Category.AURA,
+                () -> c.auraThroughWalls, v -> { c.auraThroughWalls = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Пауза при еде", Category.AURA,
+                () -> c.auraPauseOnUse, v -> { c.auraPauseOnUse = v; c.save(); }));
+
+        // 3. Помощь новичкам и FunTime
         modules.add(ModuleItem.toggle("Авто-крит (зажми ЛКМ)", Category.HELPER,
                 () -> c.autoCritHold, v -> { c.autoCritHold = v; c.save(); }));
         modules.add(ModuleItem.toggle("Ждать падения (криты)", Category.HELPER,
@@ -266,7 +309,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Автобег", Category.HELPER,
                 () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
-        // 3. Оптимизация и FPS
+        // 4. Оптимизация и FPS
         modules.add(ModuleItem.preset("Шаблон графики", Category.OPTIMIZATION,
                 () -> c.applyOptimizationPreset((c.optPreset + 1) % SnowlessConfig.OPT_PRESET_NAMES.length),
                 c::getOptPresetName));
@@ -303,7 +346,7 @@ public class ClickGuiScreen extends Screen {
                 t -> { c.biomeBlend = (int) Math.round(t * 4.0); c.syncMinecraftVideoOptions(); },
                 () -> c.biomeBlend == 0 ? "Выкл" : c.biomeBlend + "x"));
 
-        // 4. Рендер
+        // 5. Рендер
         modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль меча", Category.RENDER,
@@ -343,7 +386,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.hitColorIndex = idx; c.save(); },
                 c::getHitColorName));
 
-        // 5. Мир
+        // 6. Мир
         modules.add(ModuleItem.toggle("Частицы на карте", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); }));
         modules.add(ModuleItem.slider("Кол-во частиц", Category.WORLD,
@@ -373,7 +416,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Хруст снега", Category.WORLD,
                 () -> c.snowSteps, v -> { c.snowSteps = v; c.save(); }));
 
-        // 6. Интерфейс
+        // 7. Интерфейс
         modules.add(ModuleItem.toggle("HUD и Target HUD", Category.HUD,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
         modules.add(ModuleItem.toggle("Кастом прицел", Category.HUD,
@@ -389,7 +432,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
 
-        // 7. Меню
+        // 8. Меню
         modules.add(ModuleItem.color("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,
                 () -> Math.floorMod(c.uiAccentIndex, SnowlessConfig.UI_ACCENT_COLORS.length),
                 idx -> { c.uiAccentIndex = idx; c.save(); },
@@ -497,7 +540,7 @@ public class ClickGuiScreen extends Screen {
         float searchW = Math.min(88f, contentW * 0.44f);
         float searchH = 16.5f;
         float searchX = px + panelW - searchW - 9f;
-        float searchY = py + 5.5f;
+        float searchY = py + 5.2f;
 
         boolean isCosmeticsView = (selectedCategory == Category.COSMETICS && searchQuery.isEmpty());
         List<ModuleItem> visible = isCosmeticsView ? List.of() : getModulesFor(selectedCategory, searchQuery);
@@ -532,19 +575,19 @@ public class ClickGuiScreen extends Screen {
                 GlassUi.applyAlpha(0x1EFFFFFF, ease), GlassUi.applyAlpha(0x04FFFFFF, ease));
 
         // Логотип
-        GlassUi.drawGlowCircle(context, px + 14.5f, py + 15.5f, 7f, GlassUi.applyAlpha(0x46000000 | accent, ease));
-        GlassUi.drawCircle(context, px + 14.5f, py + 15.5f, 2.5f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
-        GlassUi.drawText(context, this.textRenderer, "Snowless", px + 21.5f, py + 12.0f,
+        GlassUi.drawGlowCircle(context, px + 14.5f, py + 15.0f, 7f, GlassUi.applyAlpha(0x46000000 | accent, ease));
+        GlassUi.drawCircle(context, px + 14.5f, py + 15.0f, 2.5f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
+        GlassUi.drawText(context, this.textRenderer, "Snowless", px + 21.5f, py + 11.5f,
                 GlassUi.applyAlpha(0xFFF4F7FC, ease), 0.78f);
 
-        // Динамический шаг категорий (8 вкладок, без наезда на профиль снизу)
+        // Динамический шаг категорий (9 вкладок без наезда на профиль снизу)
         Category[] cats = Category.values();
-        float catStartY = py + 30f;
-        float footH = 16.5f;
-        float footY = py + panelH - footH - 6.5f;
-        float availCatH = Math.max(120f, footY - catStartY - 5f);
-        float catStep = Math.min(21.5f, availCatH / cats.length);
-        float catH = Math.min(18.5f, catStep - 2.0f);
+        float catStartY = py + 29f;
+        float footH = 16.0f;
+        float footY = py + panelH - footH - 6.0f;
+        float availCatH = Math.max(135f, footY - catStartY - 4f);
+        float catStep = Math.min(20.5f, availCatH / cats.length);
+        float catH = Math.min(18.0f, catStep - 1.8f);
 
         if (searchQuery.isEmpty()) {
             float pillY = catStartY + sidebarPillIndex * catStep;
@@ -553,7 +596,7 @@ public class ClickGuiScreen extends Screen {
                     GlassUi.applyAlpha(0x10000000 | accent, ease));
             GlassUi.drawRoundedOutline(context, px + 7.5f, pillY, sideW - 10.5f, catH, 5f, 0.7f,
                     GlassUi.applyAlpha(0x44000000 | accent, ease));
-            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.2f, 2.0f, catH - 6.4f, 1.0f,
+            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.0f, 2.0f, catH - 6.0f, 1.0f,
                     GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         }
 
@@ -570,7 +613,7 @@ public class ClickGuiScreen extends Screen {
             }
             int textCol = GlassUi.lerpColor(0xFF8C96A8, 0xFFF7FAFF, active ? 1f : catHover[i] * 0.55f);
             GlassUi.drawText(context, this.textRenderer, cat.title, px + 14.5f, cy + (catH - 6.2f) * 0.5f,
-                    GlassUi.applyAlpha(textCol, ease), 0.69f);
+                    GlassUi.applyAlpha(textCol, ease), 0.68f);
         }
 
         // Нижняя карточка профиля
@@ -579,12 +622,12 @@ public class ClickGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         String nick = (mc != null && mc.getSession() != null) ? mc.getSession().getUsername() : "User";
         if (nick.length() > 8) nick = nick.substring(0, 8);
-        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 5.0f,
+        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 4.8f,
                 GlassUi.applyAlpha(0xFFD6DEEC, ease), 0.64f);
 
         // Заголовок раздела + Поиск
         String headerTitle = searchQuery.isEmpty() ? selectedCategory.title : "Поиск";
-        GlassUi.drawText(context, this.textRenderer, headerTitle, contentX + 1f, py + 10.0f,
+        GlassUi.drawText(context, this.textRenderer, headerTitle, contentX + 1f, py + 9.5f,
                 GlassUi.applyAlpha(0xFFF3F6FC, ease), 0.80f);
 
         int searchBg = GlassUi.lerpColor(0x88131720, 0xB81A202D, searchFocusAnim);
@@ -593,7 +636,7 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawRoundedOutline(context, searchX, searchY, searchW, searchH, 4.5f, 0.75f, GlassUi.applyAlpha(searchBorder, ease));
         boolean blink = searchFocused && ((System.currentTimeMillis() / 500L) % 2L == 0L);
         String searchText = searchQuery.isEmpty() && !searchFocused ? "Поиск..." : searchQuery + (blink ? "|" : "");
-        GlassUi.drawText(context, this.textRenderer, searchText, searchX + 6f, searchY + 5.0f,
+        GlassUi.drawText(context, this.textRenderer, searchText, searchX + 6f, searchY + 4.8f,
                 GlassUi.applyAlpha(searchQuery.isEmpty() && !searchFocused ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.65f);
 
         // ================= РАБОЧАЯ ОБЛАСТЬ =================
@@ -966,7 +1009,8 @@ public class ClickGuiScreen extends Screen {
 
             } else if (m.type == ItemType.MODE || m.type == ItemType.PRESET) {
                 String lbl = m.valueLabel.get();
-                float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.65f);
+                if (lbl.length() > 12) lbl = lbl.substring(0, 12);
+                float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.64f);
                 float pillW = Math.max(48f, tw + 14f);
                 float pillH = 14.5f;
                 float pillX = contentX + cardW - pillW - 7.5f;
@@ -978,7 +1022,7 @@ public class ClickGuiScreen extends Screen {
                 GlassUi.drawRoundedOutline(context, pillX, pillY, pillW, pillH, 4.5f, 0.7f,
                         GlassUi.applyAlpha(0x70000000 | accentBright, alpha));
                 GlassUi.drawText(context, this.textRenderer, lbl, pillX + (pillW - tw) * 0.5f, pillY + 4.0f,
-                        GlassUi.applyAlpha(0xFFFFFFFF, alpha), 0.65f);
+                        GlassUi.applyAlpha(0xFFFFFFFF, alpha), 0.64f);
 
             } else if (m.type == ItemType.PALETTE) {
                 int rgbA = m.colorA.getAsInt() & 0x00FFFFFF;
@@ -1042,7 +1086,7 @@ public class ClickGuiScreen extends Screen {
         float searchW = Math.min(88f, contentW * 0.44f);
         float searchH = 16.5f;
         float searchX = px + panelW - searchW - 9f;
-        float searchY = py + 5.5f;
+        float searchY = py + 5.2f;
 
         if (button == 0 && isInside(mouseX, mouseY, searchX, searchY, searchW, searchH)) {
             searchFocused = true;
@@ -1052,11 +1096,11 @@ public class ClickGuiScreen extends Screen {
         }
 
         Category[] cats = Category.values();
-        float catStartY = py + 30f;
-        float footY = py + panelH - 16.5f - 6.5f;
-        float availCatH = Math.max(120f, footY - catStartY - 5f);
-        float catStep = Math.min(21.5f, availCatH / cats.length);
-        float catH = Math.min(18.5f, catStep - 2.0f);
+        float catStartY = py + 29f;
+        float footY = py + panelH - 16.0f - 6.0f;
+        float availCatH = Math.max(135f, footY - catStartY - 4f);
+        float catStep = Math.min(20.5f, availCatH / cats.length);
+        float catH = Math.min(18.0f, catStep - 1.8f);
 
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {

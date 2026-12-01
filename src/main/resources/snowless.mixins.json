@@ -17,7 +17,8 @@
     "CameraMixin",
     "EntityMixin",
     "EntityRenderDispatcherMixin",
-    "ClientPlayNetworkHandlerMixin"
+    "ClientPlayNetworkHandlerMixin",
+    "ClientPlayerEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -1,6 +1,7 @@
 package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.util.BestAura;
 import com.snowless.visual.util.TargetTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -46,7 +47,10 @@ public final class HudRenderer {
     private static void renderTopBar(DrawContext context, TextRenderer tr, MinecraftClient client, int sw, int accent) {
         String timeStr = LocalTime.now().format(TIME_FMT);
         String fpsStr = client.getCurrentFps() + " fps";
-        String text = timeStr + "  •  Snowless  •  " + fpsStr;
+        String auraTag = SnowlessClient.CONFIG.bestAura
+                ? (BestAura.hasLockedTarget() ? "  •  Aura [LOCK]" : "  •  Aura")
+                : "";
+        String text = timeStr + "  •  Snowless  •  " + fpsStr + auraTag;
 
         float textW = GlassUi.getTextWidth(tr, text, 0.80f);
         float pillW = textW + 20f;
@@ -88,25 +92,21 @@ public final class HudRenderer {
         }
 
         float ease = 1f - (float) Math.pow(1f - targetAlpha, 3);
+        boolean locked = BestAura.isLocked(lastTarget);
 
-        // Позиция и компактные пропорции точно как на 2-м видео (над хотбаром справа от центра)
-        float cardW = 122f;
+        float cardW = 128f;
         float cardH = 34f;
         float x = sw * 0.5f + 22f;
         float y = sh - 80f + (1f - ease) * 5f;
 
-        // Внешнее мягкое свечение рамки в цвет интерфейса
         GlassUi.drawRoundedOutline(context, x - 1.4f, y - 1.4f, cardW + 2.8f, cardH + 2.8f, 8.2f, 2.2f,
                 GlassUi.applyAlpha(0x36000000 | accent, ease));
-
-        // Чёрный полупрозрачный фон + чёткая светящаяся обводка
         GlassUi.drawRoundedGradient(context, x, y, cardW, cardH, 7f,
                 GlassUi.applyAlpha(0xDE0C0E14, ease),
                 GlassUi.applyAlpha(0xE8080A0F, ease));
         GlassUi.drawRoundedOutline(context, x, y, cardW, cardH, 7f, 1.15f,
                 GlassUi.applyAlpha(0xD8000000 | accent, ease));
 
-        // Аватарка / голова игрока слева
         int headSize = 22;
         float headX = x + 6f;
         float headY = y + 6f;
@@ -114,11 +114,10 @@ public final class HudRenderer {
                 GlassUi.applyAlpha(0xFF1A1D26, ease));
 
         String rawName = lastTarget.getName().getString();
-        if (rawName.length() > 13) rawName = rawName.substring(0, 13);
+        if (rawName.length() > (locked ? 10 : 13)) rawName = rawName.substring(0, locked ? 10 : 13);
 
         if (lastTarget instanceof AbstractClientPlayerEntity targetPlayer) {
             PlayerSkinDrawer.draw(context, targetPlayer.getSkinTextures(), Math.round(headX), Math.round(headY), headSize);
-            // Красная вспышка на голове в момент урона
             if (lastTarget.hurtTime > 0) {
                 float hurtAlpha = (lastTarget.hurtTime / 10.0f) * 0.45f * ease;
                 GlassUi.drawRoundedRect(context, headX, headY, headSize, headSize, 2f, GlassUi.applyAlpha(0xFFFF2030, hurtAlpha));
@@ -130,11 +129,20 @@ public final class HudRenderer {
                     GlassUi.applyAlpha(0xFFFFFFFF, ease), 1.0f);
         }
 
-        // Текст: Ник + HP
         float infoX = headX + headSize + 7f;
         float barW = cardW - (infoX - x) - 7f;
 
-        GlassUi.drawText(context, tr, rawName, infoX, y + 6f, GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.86f);
+        GlassUi.drawText(context, tr, rawName, infoX, y + 6f, GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.84f);
+
+        // Яркая пилюля LOCK справа сверху, если этот игрок зафиксирован для BestAura
+        if (locked) {
+            String lockTag = "LOCK";
+            float lw = GlassUi.getTextWidth(tr, lockTag, 0.56f);
+            float bx = x + cardW - lw - 11f;
+            float by = y + 5.2f;
+            GlassUi.drawRoundedRect(context, bx, by, lw + 6f, 9.5f, 3f, GlassUi.applyAlpha(0xCC000000 | accent, ease));
+            GlassUi.drawText(context, tr, lockTag, bx + 3f, by + 2.2f, GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.56f);
+        }
 
         float hp = Math.max(0f, lastTarget.getHealth());
         float abs = Math.max(0f, lastTarget.getAbsorptionAmount());
@@ -143,7 +151,6 @@ public final class HudRenderer {
                 : String.format(Locale.US, "HP: %.1f", hp);
         GlassUi.drawText(context, tr, hpLine, infoX, y + 15.5f, GlassUi.applyAlpha(0xFFB8C4D4, ease), 0.72f);
 
-        // Полоска здоровья снизу с градиентом цвета акцента
         float barY = y + 25f;
         float barH = 4.2f;
         GlassUi.drawRoundedRect(context, infoX, barY, barW, barH, 2.1f, GlassUi.applyAlpha(0xFF1C202B, ease));

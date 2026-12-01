@@ -130,6 +130,22 @@ public class SnowlessConfig {
             0x45D6FF, 0xF2F7FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
     };
 
+    // BestAura
+    public boolean bestAura = false;
+    public boolean auraSilentRotate = true; // Скрытый поворот тела/головы к цели без вращения камеры
+    public float auraRotateSpeed = 85.0f;   // 25 .. 180 град/тик
+    public float auraRange = 3.05f;         // 2.5 .. 6.0 блоков
+    public boolean auraOnlyCrits = true;    // Бить только критами (в падении)
+    public boolean auraAutoJump = true;     // Автопрыжок перед ударом для критов
+    public float auraJumpInterval = 0.65f;  // 0.45 .. 2.00 сек между прыжками
+    public float auraCooldownPct = 0.98f;   // 0.80 .. 1.00 заполнения полоски меча
+    public boolean auraSprintReset = true;  // Сброс спринта на тик удара для 100% крита
+    public boolean auraTargetPlayers = true;
+    public boolean auraTargetMobs = false;
+    public boolean auraIgnoreInvis = false;
+    public boolean auraThroughWalls = false;
+    public boolean auraPauseOnUse = true;
+
     // Меню и экран
     public int uiAccentIndex = 0;
     public boolean aspect43 = false;
@@ -140,7 +156,7 @@ public class SnowlessConfig {
     public boolean smartCrits = true;
     public boolean bowTrajectory = true;
     public boolean arrowSmokeTrail = true;
-    public int arrowSmokeColorIndex = 1; // Белый дым по умолчанию
+    public int arrowSmokeColorIndex = 1;
     public boolean potionTrajectory = true;
     public boolean funtimeHelpers = true;
 
@@ -247,6 +263,11 @@ public class SnowlessConfig {
     public boolean vanillaClouds = false;
     public int biomeBlend = 1;
 
+    public float getAuraRange() { return Math.max(2.5f, Math.min(6.0f, auraRange)); }
+    public float getAuraRotateSpeed() { return Math.max(25.0f, Math.min(180.0f, auraRotateSpeed)); }
+    public float getAuraJumpInterval() { return Math.max(0.45f, Math.min(2.00f, auraJumpInterval)); }
+    public float getAuraCooldownPct() { return Math.max(0.80f, Math.min(1.00f, auraCooldownPct)); }
+
     public void applyOptimizationPreset(int preset) {
         this.optPreset = Math.floorMod(preset, OPT_PRESET_NAMES.length);
         switch (this.optPreset) {
@@ -348,17 +369,9 @@ public class SnowlessConfig {
         };
     }
 
-    public float getAutoTotemHealth() {
-        return Math.max(2.0f, Math.min(16.0f, autoTotemHealth));
-    }
-
-    public int getArrowSmokeColor() {
-        return PARTICLE_COLORS[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLORS.length)];
-    }
-
-    public String getArrowSmokeColorName() {
-        return PARTICLE_COLOR_NAMES[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLOR_NAMES.length)];
-    }
+    public float getAutoTotemHealth() { return Math.max(2.0f, Math.min(16.0f, autoTotemHealth)); }
+    public int getArrowSmokeColor() { return PARTICLE_COLORS[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLORS.length)]; }
+    public String getArrowSmokeColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLOR_NAMES.length)]; }
 
     public int getUiAccent() { return UI_ACCENT_COLORS[Math.floorMod(uiAccentIndex, UI_ACCENT_COLORS.length)]; }
     public String getUiAccentName() { return UI_ACCENT_NAMES[Math.floorMod(uiAccentIndex, UI_ACCENT_NAMES.length)]; }
@@ -449,6 +462,10 @@ public class SnowlessConfig {
                     if (cfg.fogEndPct < 0.30f) cfg.fogEndPct = 0.92f;
                     if (cfg.entityDistancePct < 0.25f) cfg.entityDistancePct = 0.85f;
                     if (cfg.autoTotemHealth < 2.0f) cfg.autoTotemHealth = 7.0f;
+                    if (cfg.auraRange < 2.5f) cfg.auraRange = 3.05f;
+                    if (cfg.auraRotateSpeed < 25.0f) cfg.auraRotateSpeed = 85.0f;
+                    if (cfg.auraJumpInterval < 0.45f) cfg.auraJumpInterval = 0.65f;
+                    if (cfg.auraCooldownPct < 0.80f) cfg.auraCooldownPct = 0.98f;
                     if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
