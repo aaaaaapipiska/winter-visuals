@@ -3,7 +3,6 @@ package com.snowless.visual.ui;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.KillEffectRenderer;
-import com.snowless.visual.util.BestAura;
 import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -29,7 +28,6 @@ public class ClickGuiScreen extends Screen {
 
     private enum Category {
         VISUALS("Визуалы"),
-        AURA("BestAura"),
         HELPER("Помощь"),
         COSMETICS("Косметика"),
         OPTIMIZATION("FPS"),
@@ -181,8 +179,7 @@ public class ClickGuiScreen extends Screen {
         float panelW = sideMode
                 ? Math.max(246f, Math.min(338f, this.width * 0.485f))
                 : Math.min(384f, this.width - 24f);
-        float panelH = Math.min(268f, this.height - 16f);
-        // Меню строго СПРАВА, персонаж остаётся полностью открытым СЛЕВА
+        float panelH = Math.min(264f, this.height - 16f);
         float margin = Math.max(10f, this.width * 0.022f);
         float px = sideMode ? (this.width - panelW - margin) : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
@@ -248,48 +245,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
                 () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
 
-        // 2. BestAura
-        modules.add(ModuleItem.toggle("Включить BestAura (K)", Category.AURA,
-                () -> c.bestAura, v -> { c.bestAura = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Скрытый поворот", Category.AURA,
-                () -> c.auraSilentRotate, v -> { c.auraSilentRotate = v; c.save(); }));
-        modules.add(ModuleItem.slider("Скорость поворота", Category.AURA,
-                () -> (c.getAuraRotateSpeed() - 25.0f) / 155.0f,
-                t -> c.auraRotateSpeed = 25.0f + (float) t * 155.0f,
-                () -> Math.round(c.getAuraRotateSpeed()) + "°"));
-        modules.add(ModuleItem.slider("Дистанция удара", Category.AURA,
-                () -> (c.getAuraRange() - 2.5f) / 3.5f,
-                t -> c.auraRange = 2.5f + (float) t * 3.5f,
-                () -> String.format(Locale.US, "%.2f бл", c.getAuraRange())));
-        modules.add(ModuleItem.toggle("Только криты", Category.AURA,
-                () -> c.auraOnlyCrits, v -> { c.auraOnlyCrits = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Автопрыжок", Category.AURA,
-                () -> c.auraAutoJump, v -> { c.auraAutoJump = v; c.save(); }));
-        modules.add(ModuleItem.slider("Пауза прыжков", Category.AURA,
-                () -> (c.getAuraJumpInterval() - 0.45f) / 1.55f,
-                t -> c.auraJumpInterval = 0.45f + (float) t * 1.55f,
-                () -> String.format(Locale.US, "%.2fс", c.getAuraJumpInterval())));
-        modules.add(ModuleItem.slider("Откат удара", Category.AURA,
-                () -> (c.getAuraCooldownPct() - 0.80f) / 0.20f,
-                t -> c.auraCooldownPct = 0.80f + (float) t * 0.20f,
-                () -> Math.round(c.getAuraCooldownPct() * 100f) + "%"));
-        modules.add(ModuleItem.toggle("Сброс спринта (крит)", Category.AURA,
-                () -> c.auraSprintReset, v -> { c.auraSprintReset = v; c.save(); }));
-        modules.add(ModuleItem.mode("Фокус цели (G)", Category.AURA,
-                () -> BestAura.clearLock(MinecraftClient.getInstance().player, true),
-                () -> BestAura.hasLockedTarget() ? BestAura.getLockedName() : "Ближайший"));
-        modules.add(ModuleItem.toggle("Бить игроков", Category.AURA,
-                () -> c.auraTargetPlayers, v -> { c.auraTargetPlayers = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Бить мобов", Category.AURA,
-                () -> c.auraTargetMobs, v -> { c.auraTargetMobs = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Игнор невидимых", Category.AURA,
-                () -> c.auraIgnoreInvis, v -> { c.auraIgnoreInvis = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Бить через стены", Category.AURA,
-                () -> c.auraThroughWalls, v -> { c.auraThroughWalls = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Пауза при еде", Category.AURA,
-                () -> c.auraPauseOnUse, v -> { c.auraPauseOnUse = v; c.save(); }));
-
-        // 3. Помощь новичкам и FunTime
+        // 2. Помощь новичкам и FunTime
         modules.add(ModuleItem.toggle("Авто-крит (зажми ЛКМ)", Category.HELPER,
                 () -> c.autoCritHold, v -> { c.autoCritHold = v; c.save(); }));
         modules.add(ModuleItem.toggle("Ждать падения (криты)", Category.HELPER,
@@ -321,7 +277,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Автобег", Category.HELPER,
                 () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
-        // 4. Оптимизация и FPS
+        // 3. Оптимизация и FPS
         modules.add(ModuleItem.preset("Шаблон графики", Category.OPTIMIZATION,
                 () -> c.applyOptimizationPreset((c.optPreset + 1) % SnowlessConfig.OPT_PRESET_NAMES.length),
                 c::getOptPresetName));
@@ -358,7 +314,7 @@ public class ClickGuiScreen extends Screen {
                 t -> { c.biomeBlend = (int) Math.round(t * 4.0); c.syncMinecraftVideoOptions(); },
                 () -> c.biomeBlend == 0 ? "Выкл" : c.biomeBlend + "x"));
 
-        // 5. Рендер
+        // 4. Рендер
         modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль меча", Category.RENDER,
@@ -398,7 +354,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.hitColorIndex = idx; c.save(); },
                 c::getHitColorName));
 
-        // 6. Мир
+        // 5. Мир
         modules.add(ModuleItem.toggle("Частицы на карте", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); }));
         modules.add(ModuleItem.slider("Кол-во частиц", Category.WORLD,
@@ -428,7 +384,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Хруст снега", Category.WORLD,
                 () -> c.snowSteps, v -> { c.snowSteps = v; c.save(); }));
 
-        // 7. Интерфейс
+        // 6. Интерфейс
         modules.add(ModuleItem.toggle("HUD и Target HUD", Category.HUD,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
         modules.add(ModuleItem.toggle("Кастом прицел", Category.HUD,
@@ -444,7 +400,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
 
-        // 8. Меню
+        // 7. Меню
         modules.add(ModuleItem.color("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,
                 () -> Math.floorMod(c.uiAccentIndex, SnowlessConfig.UI_ACCENT_COLORS.length),
                 idx -> { c.uiAccentIndex = idx; c.save(); },
@@ -520,7 +476,6 @@ public class ClickGuiScreen extends Screen {
         }
 
         float ease = GlassUi.easeOutCubic(openAnim);
-        // Плавный выезд справа
         float slideX = 14.0f * (1.0f - ease);
 
         if (tabAnim < 1f) {
@@ -568,7 +523,7 @@ public class ClickGuiScreen extends Screen {
         float targetBarAlpha = (maxScroll > 1f) ? (scrolling ? 0.9f : 0.30f) : 0f;
         scrollBarAlpha = GlassUi.smooth(scrollBarAlpha, targetBarAlpha, 10f, dt);
 
-        // ================= КОРПУС МЕНЮ (СПРАВА) =================
+        // Корпус меню (справа)
         GlassUi.drawSoftShadow(context, px, py, panelW, panelH, 11f, 10f, GlassUi.applyAlpha(0x7A000000, ease));
         GlassUi.drawRoundedGradient(context, px, py, panelW, panelH, 11f,
                 GlassUi.applyAlpha(0xDE0C0F15, ease),
@@ -595,12 +550,12 @@ public class ClickGuiScreen extends Screen {
 
         // Вкладки категорий
         Category[] cats = Category.values();
-        float catStartY = py + 29f;
-        float footH = 16.0f;
-        float footY = py + panelH - footH - 6.0f;
-        float availCatH = Math.max(135f, footY - catStartY - 4f);
-        float catStep = Math.min(20.5f, availCatH / cats.length);
-        float catH = Math.min(18.0f, catStep - 1.8f);
+        float catStartY = py + 30f;
+        float footH = 16.5f;
+        float footY = py + panelH - footH - 6.5f;
+        float availCatH = Math.max(120f, footY - catStartY - 5f);
+        float catStep = Math.min(21.5f, availCatH / cats.length);
+        float catH = Math.min(18.5f, catStep - 2.0f);
 
         if (searchQuery.isEmpty()) {
             float pillY = catStartY + sidebarPillIndex * catStep;
@@ -609,7 +564,7 @@ public class ClickGuiScreen extends Screen {
                     GlassUi.applyAlpha(0x10000000 | accent, ease));
             GlassUi.drawRoundedOutline(context, px + 7.5f, pillY, sideW - 10.5f, catH, 5f, 0.7f,
                     GlassUi.applyAlpha(0x44000000 | accent, ease));
-            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.0f, 2.0f, catH - 6.0f, 1.0f,
+            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.2f, 2.0f, catH - 6.4f, 1.0f,
                     GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         }
 
@@ -626,7 +581,7 @@ public class ClickGuiScreen extends Screen {
             }
             int textCol = GlassUi.lerpColor(0xFF8C96A8, 0xFFF7FAFF, active ? 1f : catHover[i] * 0.55f);
             GlassUi.drawText(context, this.textRenderer, cat.title, px + 14.5f, cy + (catH - 6.2f) * 0.5f,
-                    GlassUi.applyAlpha(textCol, ease), 0.68f);
+                    GlassUi.applyAlpha(textCol, ease), 0.69f);
         }
 
         // Нижняя карточка профиля
@@ -635,7 +590,7 @@ public class ClickGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         String nick = (mc != null && mc.getSession() != null) ? mc.getSession().getUsername() : "User";
         if (nick.length() > 8) nick = nick.substring(0, 8);
-        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 4.8f,
+        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 5.0f,
                 GlassUi.applyAlpha(0xFFD6DEEC, ease), 0.64f);
 
         // Заголовок раздела + Поиск
@@ -652,7 +607,7 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(context, this.textRenderer, searchText, searchX + 6f, searchY + 4.8f,
                 GlassUi.applyAlpha(searchQuery.isEmpty() && !searchFocused ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.65f);
 
-        // ================= РАБОЧАЯ ОБЛАСТЬ =================
+        // Рабочая область
         boolean inViewport = !closing && isInside(mouseX, mouseY, contentX - 2f, cardsStartY - 2f, contentW + 4f, viewportH + 4f);
         context.enableScissor(
                 (int) (contentX - 2f),
@@ -690,7 +645,6 @@ public class ClickGuiScreen extends Screen {
             GlassUi.drawRoundedRect(context, sbX, thumbY, sbW, thumbH, 1f, GlassUi.applyAlpha(0xCC000000 | accentBright, ease * scrollBarAlpha));
         }
 
-        // Подсказка вращения под персонажем СЛЕВА
         if (SnowlessClient.CONFIG.menuCameraTurn) {
             String hint = "ЛКМ слева — вращать персонажа";
             float hw = GlassUi.getTextWidth(this.textRenderer, hint, 0.64f);
@@ -1111,11 +1065,11 @@ public class ClickGuiScreen extends Screen {
         }
 
         Category[] cats = Category.values();
-        float catStartY = py + 29f;
-        float footY = py + panelH - 16.0f - 6.0f;
-        float availCatH = Math.max(135f, footY - catStartY - 4f);
-        float catStep = Math.min(20.5f, availCatH / cats.length);
-        float catH = Math.min(18.0f, catStep - 1.8f);
+        float catStartY = py + 30f;
+        float footY = py + panelH - 16.5f - 6.5f;
+        float availCatH = Math.max(120f, footY - catStartY - 5f);
+        float catStep = Math.min(21.5f, availCatH / cats.length);
+        float catH = Math.min(18.5f, catStep - 2.0f);
 
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {

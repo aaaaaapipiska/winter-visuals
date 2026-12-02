@@ -1,7 +1,6 @@
 package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
-import com.snowless.visual.util.BestAura;
 import com.snowless.visual.util.TargetTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -47,10 +46,7 @@ public final class HudRenderer {
     private static void renderTopBar(DrawContext context, TextRenderer tr, MinecraftClient client, int sw, int accent) {
         String timeStr = LocalTime.now().format(TIME_FMT);
         String fpsStr = client.getCurrentFps() + " fps";
-        String auraTag = SnowlessClient.CONFIG.bestAura
-                ? (BestAura.hasLockedTarget() ? "  •  Aura [LOCK]" : "  •  Aura")
-                : "";
-        String text = timeStr + "  •  Snowless  •  " + fpsStr + auraTag;
+        String text = timeStr + "  •  Snowless  •  " + fpsStr;
 
         float textW = GlassUi.getTextWidth(tr, text, 0.80f);
         float pillW = textW + 20f;
@@ -92,7 +88,6 @@ public final class HudRenderer {
         }
 
         float ease = 1f - (float) Math.pow(1f - targetAlpha, 3);
-        boolean locked = BestAura.isLocked(lastTarget);
 
         float cardW = 128f;
         float cardH = 34f;
@@ -114,7 +109,7 @@ public final class HudRenderer {
                 GlassUi.applyAlpha(0xFF1A1D26, ease));
 
         String rawName = lastTarget.getName().getString();
-        if (rawName.length() > (locked ? 10 : 13)) rawName = rawName.substring(0, locked ? 10 : 13);
+        if (rawName.length() > 13) rawName = rawName.substring(0, 13);
 
         if (lastTarget instanceof AbstractClientPlayerEntity targetPlayer) {
             PlayerSkinDrawer.draw(context, targetPlayer.getSkinTextures(), Math.round(headX), Math.round(headY), headSize);
@@ -133,16 +128,6 @@ public final class HudRenderer {
         float barW = cardW - (infoX - x) - 7f;
 
         GlassUi.drawText(context, tr, rawName, infoX, y + 6f, GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.84f);
-
-        // Яркая пилюля LOCK справа сверху, если этот игрок зафиксирован для BestAura
-        if (locked) {
-            String lockTag = "LOCK";
-            float lw = GlassUi.getTextWidth(tr, lockTag, 0.56f);
-            float bx = x + cardW - lw - 11f;
-            float by = y + 5.2f;
-            GlassUi.drawRoundedRect(context, bx, by, lw + 6f, 9.5f, 3f, GlassUi.applyAlpha(0xCC000000 | accent, ease));
-            GlassUi.drawText(context, tr, lockTag, bx + 3f, by + 2.2f, GlassUi.applyAlpha(0xFFFFFFFF, ease), 0.56f);
-        }
 
         float hp = Math.max(0f, lastTarget.getHealth());
         float abs = Math.max(0f, lastTarget.getAbsorptionAmount());

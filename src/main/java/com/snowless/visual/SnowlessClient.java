@@ -15,7 +15,6 @@ import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.SwapWheelScreen;
 import com.snowless.visual.util.AutoCritHelper;
-import com.snowless.visual.util.BestAura;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
@@ -29,7 +28,6 @@ import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
@@ -39,8 +37,6 @@ public class SnowlessClient implements ClientModInitializer {
     private static KeyBinding guiKey;
     private static KeyBinding inspectKey;
     private static KeyBinding swapKey;
-    private static KeyBinding auraLockKey;
-    private static KeyBinding auraToggleKey;
     private static boolean optionsSynced = false;
 
     public static boolean matchesSwapKey(int keyCode, int scanCode) {
@@ -72,22 +68,6 @@ public class SnowlessClient implements ClientModInitializer {
                 "category.snowless"
         ));
 
-        // Фиксация одного игрока для BestAura (по умолчанию G)
-        auraLockKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.snowless.aura_lock",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_G,
-                "category.snowless"
-        ));
-
-        // Быстрое переключение BestAura (по умолчанию K)
-        auraToggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.snowless.aura_toggle",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_K,
-                "category.snowless"
-        ));
-
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!optionsSynced && client.options != null) {
                 optionsSynced = true;
@@ -108,25 +88,8 @@ public class SnowlessClient implements ClientModInitializer {
                     client.setScreen(new SwapWheelScreen());
                 }
             }
-            while (auraLockKey.wasPressed()) {
-                if (client.currentScreen == null && client.player != null) {
-                    BestAura.toggleLockTarget(client);
-                }
-            }
-            while (auraToggleKey.wasPressed()) {
-                if (client.currentScreen == null && client.player != null) {
-                    CONFIG.bestAura = !CONFIG.bestAura;
-                    CONFIG.save();
-                    client.player.sendMessage(Text.literal(
-                            CONFIG.bestAura ? "§bBestAura §7• §aВключена" : "§bBestAura §7• §cВыключена"
-                    ), true);
-                }
-            }
 
-            if (CONFIG.autoSprint
-                    && !BestAura.shouldSuppressSprint()
-                    && client.player != null
-                    && client.currentScreen == null) {
+            if (CONFIG.autoSprint && client.player != null && client.currentScreen == null) {
                 if (client.options.forwardKey.isPressed()
                         && !client.player.isSneaking()
                         && !client.player.horizontalCollision
@@ -136,7 +99,6 @@ public class SnowlessClient implements ClientModInitializer {
             }
 
             TargetTracker.tick(client);
-            BestAura.tick(client);
             AutoCritHelper.tick(client);
             OffhandSwapManager.tick(client);
             InspectCamera.tick(client);
