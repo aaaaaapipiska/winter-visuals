@@ -23,13 +23,11 @@ jobs:
         with:
           gradle-version: '8.12'
 
-      - name: Build Mod JAR
+      - name: Build mod
         run: gradle build
 
-      - name: Upload Mod JAR
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: snowless-visual-jar
-          path: |
-            build/libs/snowless-visual-*.jar
-            !build/libs/*-sources.jar
+          name: snowless-visual
+          path: build/libs/*.jar
