@@ -182,7 +182,9 @@ public class ClickGuiScreen extends Screen {
                 ? Math.max(246f, Math.min(338f, this.width * 0.485f))
                 : Math.min(384f, this.width - 24f);
         float panelH = Math.min(268f, this.height - 16f);
-        float px = sideMode ? Math.max(10f, this.width * 0.022f) : (this.width - panelW) * 0.5f;
+        // Меню строго СПРАВА, персонаж остаётся полностью открытым СЛЕВА
+        float margin = Math.max(10f, this.width * 0.022f);
+        float px = sideMode ? (this.width - panelW - margin) : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
         float sideW = Math.min(82f, panelW * 0.27f);
         float headerH = 27f;
@@ -193,6 +195,22 @@ public class ClickGuiScreen extends Screen {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
         // 1. Визуалы
+        modules.add(ModuleItem.toggle("Тропа за игроком", Category.VISUALS,
+                () -> c.playerTrail, v -> { c.playerTrail = v; c.save(); }));
+        modules.add(ModuleItem.mode("Режим тропы", Category.VISUALS,
+                () -> { c.trailMode = (c.trailMode + 1) % SnowlessConfig.TRAIL_MODE_NAMES.length; c.save(); },
+                c::getTrailModeName));
+        modules.add(ModuleItem.color("Цвет тропы", Category.VISUALS, SnowlessConfig.TRAIL_COLORS,
+                () -> Math.floorMod(c.trailColorIndex, SnowlessConfig.TRAIL_COLORS.length),
+                idx -> { c.trailColorIndex = idx; c.save(); },
+                c::getTrailColorName));
+        modules.add(ModuleItem.slider("Частота голограмм", Category.VISUALS,
+                () -> (c.getTrailHologramInterval() - 0.15f) / 1.35f,
+                t -> c.trailHologramInterval = 0.15f + (float) t * 1.35f,
+                () -> String.format(Locale.US, "%.2fс", c.getTrailHologramInterval())));
+        modules.add(ModuleItem.mode("Частицы тропы", Category.VISUALS,
+                () -> { c.trailParticleShape = (c.trailParticleShape + 1) % SnowlessConfig.TRAIL_PARTICLE_NAMES.length; c.save(); },
+                c::getTrailParticleShapeName));
         modules.add(ModuleItem.toggle("Target ESP", Category.VISUALS,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль Target ESP", Category.VISUALS,
@@ -223,12 +241,6 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.floorMod(c.landingWaveColorIndex, SnowlessConfig.PARTICLE_COLORS.length),
                 idx -> { c.landingWaveColorIndex = idx; c.save(); },
                 c::getLandingWaveColorName));
-        modules.add(ModuleItem.toggle("Тропа из спины", Category.VISUALS,
-                () -> c.playerTrail, v -> { c.playerTrail = v; c.save(); }));
-        modules.add(ModuleItem.color("Цвет тропы", Category.VISUALS, SnowlessConfig.TRAIL_COLORS,
-                () -> Math.floorMod(c.trailColorIndex, SnowlessConfig.TRAIL_COLORS.length),
-                idx -> { c.trailColorIndex = idx; c.save(); },
-                c::getTrailColorName));
         modules.add(ModuleItem.slider("Гемы при ударе", Category.VISUALS,
                 () -> c.getHitCrystalCount() / 20.0,
                 t -> c.hitCrystalCount = (int) Math.round(t * 20.0),
@@ -236,7 +248,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
                 () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
 
-        // 2. BestAura (полная настройка)
+        // 2. BestAura
         modules.add(ModuleItem.toggle("Включить BestAura (K)", Category.AURA,
                 () -> c.bestAura, v -> { c.bestAura = v; c.save(); }));
         modules.add(ModuleItem.toggle("Скрытый поворот", Category.AURA,
@@ -508,7 +520,8 @@ public class ClickGuiScreen extends Screen {
         }
 
         float ease = GlassUi.easeOutCubic(openAnim);
-        float slideX = -14.0f * (1.0f - ease);
+        // Плавный выезд справа
+        float slideX = 14.0f * (1.0f - ease);
 
         if (tabAnim < 1f) {
             tabAnim = Math.min(1f, tabAnim + dt * 6.5f);
@@ -555,7 +568,7 @@ public class ClickGuiScreen extends Screen {
         float targetBarAlpha = (maxScroll > 1f) ? (scrolling ? 0.9f : 0.30f) : 0f;
         scrollBarAlpha = GlassUi.smooth(scrollBarAlpha, targetBarAlpha, 10f, dt);
 
-        // ================= КОРПУС МЕНЮ =================
+        // ================= КОРПУС МЕНЮ (СПРАВА) =================
         GlassUi.drawSoftShadow(context, px, py, panelW, panelH, 11f, 10f, GlassUi.applyAlpha(0x7A000000, ease));
         GlassUi.drawRoundedGradient(context, px, py, panelW, panelH, 11f,
                 GlassUi.applyAlpha(0xDE0C0F15, ease),
@@ -580,7 +593,7 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(context, this.textRenderer, "Snowless", px + 21.5f, py + 11.5f,
                 GlassUi.applyAlpha(0xFFF4F7FC, ease), 0.78f);
 
-        // Динамический шаг категорий (9 вкладок без наезда на профиль снизу)
+        // Вкладки категорий
         Category[] cats = Category.values();
         float catStartY = py + 29f;
         float footH = 16.0f;
@@ -677,14 +690,15 @@ public class ClickGuiScreen extends Screen {
             GlassUi.drawRoundedRect(context, sbX, thumbY, sbW, thumbH, 1f, GlassUi.applyAlpha(0xCC000000 | accentBright, ease * scrollBarAlpha));
         }
 
+        // Подсказка вращения под персонажем СЛЕВА
         if (SnowlessClient.CONFIG.menuCameraTurn) {
-            String hint = "ЛКМ справа — вращать персонажа";
+            String hint = "ЛКМ слева — вращать персонажа";
             float hw = GlassUi.getTextWidth(this.textRenderer, hint, 0.64f);
-            float rightCenterX = (px + panelW) + (this.width - (px + panelW)) * 0.5f;
+            float leftCenterX = Math.max(hw * 0.5f + 12f, lay[0] * 0.5f);
             float pillW = hw + 14f;
             float hy = this.height - 22f;
-            GlassUi.drawRoundedRect(context, rightCenterX - pillW * 0.5f, hy, pillW, 14f, 4.5f, GlassUi.applyAlpha(0x780A0C12, ease));
-            GlassUi.drawText(context, this.textRenderer, hint, rightCenterX - hw * 0.5f, hy + 4.0f,
+            GlassUi.drawRoundedRect(context, leftCenterX - pillW * 0.5f, hy, pillW, 14f, 4.5f, GlassUi.applyAlpha(0x780A0C12, ease));
+            GlassUi.drawText(context, this.textRenderer, hint, leftCenterX - hw * 0.5f, hy + 4.0f,
                     GlassUi.applyAlpha(0xCC9BA6BA, ease), 0.64f);
         }
     }
@@ -1069,6 +1083,7 @@ public class ClickGuiScreen extends Screen {
         float[] lay = computeLayout();
         float px = lay[0], py = lay[1], panelW = lay[2], panelH = lay[3], sideW = lay[4], headerH = lay[5];
 
+        // Клик слева от меню (где стоит персонаж) — вращаем камеру вокруг него
         if (!isInside(mouseX, mouseY, px, py, panelW, panelH)) {
             searchFocused = false;
             if (button == 0 && SnowlessClient.CONFIG.menuCameraTurn) {

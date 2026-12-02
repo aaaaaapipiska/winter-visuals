@@ -72,6 +72,14 @@ public class SnowlessConfig {
             "Default", "Mode 1", "Mode 2", "HMI"
     };
 
+    public static final String[] TRAIL_MODE_NAMES = {
+            "Полоса", "Голограммы", "Частицы"
+    };
+
+    public static final String[] TRAIL_PARTICLE_NAMES = {
+            "Снежинки", "Звёзды", "Цветочки"
+    };
+
     public static final String[] OPT_PRESET_NAMES = {
             "Картошка", "Низкие", "Средние", "Супер"
     };
@@ -132,14 +140,14 @@ public class SnowlessConfig {
 
     // BestAura
     public boolean bestAura = false;
-    public boolean auraSilentRotate = true; // Скрытый поворот тела/головы к цели без вращения камеры
-    public float auraRotateSpeed = 85.0f;   // 25 .. 180 град/тик
-    public float auraRange = 3.05f;         // 2.5 .. 6.0 блоков
-    public boolean auraOnlyCrits = true;    // Бить только критами (в падении)
-    public boolean auraAutoJump = true;     // Автопрыжок перед ударом для критов
-    public float auraJumpInterval = 0.65f;  // 0.45 .. 2.00 сек между прыжками
-    public float auraCooldownPct = 0.98f;   // 0.80 .. 1.00 заполнения полоски меча
-    public boolean auraSprintReset = true;  // Сброс спринта на тик удара для 100% крита
+    public boolean auraSilentRotate = true;
+    public float auraRotateSpeed = 85.0f;
+    public float auraRange = 3.05f;
+    public boolean auraOnlyCrits = true;
+    public boolean auraAutoJump = true;
+    public float auraJumpInterval = 0.65f;
+    public float auraCooldownPct = 0.98f;
+    public boolean auraSprintReset = true;
     public boolean auraTargetPlayers = true;
     public boolean auraTargetMobs = false;
     public boolean auraIgnoreInvis = false;
@@ -201,8 +209,12 @@ public class SnowlessConfig {
     public int appleStyle = 0;
     public int appleColorIndex = 2;
 
+    // Тропа за игроком (Полоса / Голограммы / Частицы)
     public boolean playerTrail = true;
+    public int trailMode = 0;              // 0=Полоса, 1=Голограммы, 2=Частицы
     public int trailColorIndex = 0;
+    public float trailHologramInterval = 0.35f; // 0.15 .. 1.50 сек
+    public int trailParticleShape = 0;     // 0=Снежинки, 1=Звёзды, 2=Цветочки
 
     // Таргет и убийства
     public boolean targetEsp = true;
@@ -267,6 +279,12 @@ public class SnowlessConfig {
     public float getAuraRotateSpeed() { return Math.max(25.0f, Math.min(180.0f, auraRotateSpeed)); }
     public float getAuraJumpInterval() { return Math.max(0.45f, Math.min(2.00f, auraJumpInterval)); }
     public float getAuraCooldownPct() { return Math.max(0.80f, Math.min(1.00f, auraCooldownPct)); }
+
+    public int getTrailMode() { return Math.floorMod(trailMode, TRAIL_MODE_NAMES.length); }
+    public String getTrailModeName() { return TRAIL_MODE_NAMES[getTrailMode()]; }
+    public float getTrailHologramInterval() { return Math.max(0.15f, Math.min(1.50f, trailHologramInterval)); }
+    public int getTrailParticleShape() { return Math.floorMod(trailParticleShape, TRAIL_PARTICLE_NAMES.length); }
+    public String getTrailParticleShapeName() { return TRAIL_PARTICLE_NAMES[getTrailParticleShape()]; }
 
     public void applyOptimizationPreset(int preset) {
         this.optPreset = Math.floorMod(preset, OPT_PRESET_NAMES.length);
@@ -466,6 +484,7 @@ public class SnowlessConfig {
                     if (cfg.auraRotateSpeed < 25.0f) cfg.auraRotateSpeed = 85.0f;
                     if (cfg.auraJumpInterval < 0.45f) cfg.auraJumpInterval = 0.65f;
                     if (cfg.auraCooldownPct < 0.80f) cfg.auraCooldownPct = 0.98f;
+                    if (cfg.trailHologramInterval < 0.15f) cfg.trailHologramInterval = 0.35f;
                     if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
