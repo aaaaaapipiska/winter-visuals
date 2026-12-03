@@ -13,11 +13,12 @@ public class ClientWorldPropertiesMixin {
     @Inject(method = "getTimeOfDay", at = @At("HEAD"), cancellable = true)
     private void snowless$overrideClientTime(CallbackInfoReturnable<Long> cir) {
         if (SnowlessClient.CONFIG == null) return;
-        int mode = SnowlessClient.CONFIG.timeMode;
-        if (mode == 1) {
-            cir.setReturnValue(6000L);
-        } else if (mode == 2) {
-            cir.setReturnValue(18000L);
+        switch (SnowlessClient.CONFIG.timeMode) {
+            case 1 -> cir.setReturnValue(6000L);  // День
+            case 2 -> cir.setReturnValue(18000L); // Ночь
+            case 3 -> cir.setReturnValue(12550L); // Закат
+            case 4 -> cir.setReturnValue(23050L); // Рассвет
+            default -> {}
         }
     }
 }

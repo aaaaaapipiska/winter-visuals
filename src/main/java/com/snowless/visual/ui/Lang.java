@@ -1,0 +1,38 @@
+package com.snowless.visual.ui;
+
+import com.snowless.visual.SnowlessClient;
+
+public final class Lang {
+    private Lang() {}
+
+    public static boolean isEn() {
+        return SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.english;
+    }
+
+    public static String tr(String ru, String en) {
+        return isEn() ? en : ru;
+    }
+
+    public static String pick(String[] ruArr, String[] enArr, int idx) {
+        String[] arr = isEn() ? enArr : ruArr;
+        return arr[Math.floorMod(idx, arr.length)];
+    }
+
+    public static final String[] WINGS_EN = {"None", "Angel", "Demon", "Crystal", "Phoenix"};
+    public static final String[] HAT_EN = {"None", "China Hat", "Halo", "Crown", "Horns"};
+    public static final String[] CAPE_EN = {"None", "Winter", "Starry", "Neon", "Gradient"};
+    public static final String[] SWORD_EN = {"Vanilla", "Katana", "Claymore", "Dagger", "Scythe"};
+    public static final String[] APPLE_EN = {"Vanilla", "Crystal", "Ruby", "Emerald", "Cosmos"};
+    public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners"};
+    public static final String[] KILL_EFFECT_EN = {"Lightning", "Sun Beam", "Shatter"};
+    public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles"};
+    public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
+    public static final String[] PARTICLE_STYLE_EN = {"Crystals", "Spheres", "Cubes", "Snowflakes", "Atom", "Stars", "Rings"};
+    public static final String[] OPT_PRESET_EN = {"Potato", "Low", "Medium", "Ultra"};
+    public static final String[] IMPACT_PRESET_EN = {"Balanced", "Legit", "Aggressive"};
+    public static final String[] VANILLA_PARTICLES_EN = {"Off", "Minimal", "All"};
+    public static final String[] VISUAL_QUALITY_EN = {"Low", "Medium", "High"};
+    public static final String[] TIME_MODE_EN = {"Server", "Day", "Night", "Sunset", "Dawn"};
+    public static final String[] SHADER_PRESET_EN = {"Off", "Vibrant PvP", "Warm Sunset", "Frost Ice", "Cinema"};
+    public static final String[] HIT_SOUND_EN = {"Off", "Crystal", "Bell", "Click", "Bass"};
+}

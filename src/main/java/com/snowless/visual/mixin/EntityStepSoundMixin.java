@@ -27,7 +27,7 @@ public abstract class EntityStepSoundMixin {
             Entity self = (Entity) (Object) this;
             if (self == MinecraftClient.getInstance().player) {
                 float pitch = 0.88F + (float) (Math.random() * 0.24F);
-                this.playSound(SoundEvents.BLOCK_SNOW_STEP, 0.24F, pitch);
+                this.playSound(SoundEvents.BLOCK_SNOW_STEP, SnowlessClient.CONFIG.getSnowStepVolume(), pitch);
                 ci.cancel();
             }
         }

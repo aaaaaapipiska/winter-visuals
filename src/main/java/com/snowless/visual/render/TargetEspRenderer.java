@@ -84,36 +84,35 @@ public final class TargetEspRenderer {
         Fog prevFog = RenderSystem.getShaderFog();
         try {
             RenderSystem.setShaderFog(Fog.DUMMY);
-            RenderSystem.enableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
             RenderSystem.enableBlend();
-            RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
             Matrix4f m = matrices.peek().getPositionMatrix();
-            BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
 
-            if (style == 0) {
-                // 0: Две светящиеся сферы со шлейфами
-                renderDualSpheres(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, cr, cg, cb, alphaAnim);
-            } else if (style == 1) {
-                // 1: Разряды молний, окутывающие цель
-                renderLightningAura(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
-            } else if (style == 2) {
-                // 2: 3D-кристаллы острым концом к игроку (горизонталь + диагональ)
-                renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, alphaAnim);
-            } else if (style == 3) {
-                // 3: Круг со звездой под игроком + спираль пепла снизу вверх
-                renderStarAndAsh(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
+            if (style == 4) {
+                // 4: Скруглённые неоновые уголки поверх модели цели (как на видео)
+                renderVideoStyleCorners(m, camRight, camUp, cx, cy, cz, radius, timeSec, fadeTarget.hurtTime, cr, cg, cb, alphaAnim);
             } else {
-                // 4: Вращающиеся неоновые уголки по центру цели
-                renderRotatingCorners(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, fadeTarget.hurtTime, cr, cg, cb, alphaAnim);
-            }
+                RenderSystem.enableDepthTest();
+                RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
 
-            BuiltBuffer built = buf.endNullable();
-            if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+                BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                if (style == 0) {
+                    renderDualSpheres(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, cr, cg, cb, alphaAnim);
+                } else if (style == 1) {
+                    renderLightningAura(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
+                } else if (style == 2) {
+                    renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, alphaAnim);
+                } else {
+                    renderStarAndAsh(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
+                }
+                BuiltBuffer built = buf.endNullable();
+                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+            }
         } finally {
+            RenderSystem.enableDepthTest();
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);
@@ -358,76 +357,259 @@ public final class TargetEspRenderer {
         }
     }
 
-    // ==================== 4. ВРАЩАЮЩИЕСЯ НЕОНОВЫЕ УГОЛКИ ====================
-    private static void renderRotatingCorners(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
-                                              float cx, float cy, float cz, float radius, float timeSec,
-                                              int hurtTime, int cr, int cg, int cb, float alpha) {
+    // ==================== 4. СКРУГЛЁННЫЕ НЕОНОВЫЕ УГОЛКИ (КАК НА ВИДЕО) ====================
+    private static void renderVideoStyleCorners(Matrix4f m, Vector3f right, Vector3f up,
+                                                float cx, float cy, float cz, float radius, float timeSec,
+                                                int hurtTime, int cr, int cg, int cb, float alpha) {
+        float ease = 1.0f - (float) Math.pow(1.0f - MathHelper.clamp(alpha, 0.0f, 1.0f), 3.0);
         float hurtT = MathHelper.clamp(hurtTime / 10.0f, 0.0f, 1.0f);
-        int r = Math.round(cr + (255 - cr) * hurtT * 0.75f);
-        int g = Math.round(cg + (55 - cg) * hurtT * 0.55f);
-        int b = Math.round(cb + (70 - cb) * hurtT * 0.55f);
 
-        float spin = timeSec * 1.65f + (float) Math.sin(timeSec * 2.2f) * 0.28f;
-        float pulse = 1.0f + 0.06f * (float) Math.sin(timeSec * 4.8f) + hurtT * 0.16f;
-        float half = Math.max(0.46f, radius * 0.76f) * pulse * (0.78f + 0.22f * alpha);
-        float armLen = half * 0.52f;
+        // Два гармоничных оттенка по углам + красная вспышка при получении урона
+        int rA = Math.round(cr + (255 - cr) * hurtT * 0.85f);
+        int gA = Math.round(cg + (48 - cg) * hurtT * 0.78f);
+        int bA = Math.round(cb + (66 - cb) * hurtT * 0.78f);
 
-        float cs = (float) Math.cos(spin);
-        float sn = (float) Math.sin(spin);
-        Vector3f u = new Vector3f(right.x * cs + up.x * sn, right.y * cs + up.y * sn, right.z * cs + up.z * sn);
-        Vector3f v = new Vector3f(-right.x * sn + up.x * cs, -right.y * sn + up.y * cs, -right.z * sn + up.z * cs);
+        int rB = Math.min(255, Math.round(rA + (255 - rA) * 0.28f));
+        int gB = Math.min(255, Math.round(gA + (220 - gA) * 0.18f));
+        int bB = Math.min(255, Math.round(bA + (255 - bA) * 0.32f));
 
-        int[][] corners = {{1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
-        for (int[] c : corners) {
-            float sx = c[0];
-            float sy = c[1];
+        // Плавное вращение с лёгкой пульсацией размера и ударом
+        float spin = timeSec * 1.95f + (float) Math.sin(timeSec * 2.0f) * 0.38f;
+        float breathe = 1.0f + 0.055f * (float) Math.sin(timeSec * 4.4f) + hurtT * 0.13f;
+        float half = Math.max(0.50f, radius * 0.84f) * breathe * (0.62f + 0.38f * ease);
+        float cornerR = half * 0.27f;
+        float armLen = half * 0.43f;
 
-            // Мягкое неоновое свечение в точке уголка
-            float gx = cx + u.x * (sx * half) + v.x * (sy * half);
-            float gy = cy + u.y * (sx * half) + v.y * (sy * half);
-            float gz = cz + u.z * (sx * half) + v.z * (sy * half);
-            drawGlowDisc(buf, m, right, up, gx, gy, gz, 0.12f * pulse, r, g, b, Math.round(85f * alpha));
+        // Строим опорную кривую одного скруглённого уголка (квадрант +X, +Y)
+        int arcSegs = 7;
+        int ptCount = arcSegs + 3;
+        float[] px = new float[ptCount];
+        float[] py = new float[ptCount];
+        float[] nx = new float[ptCount];
+        float[] ny = new float[ptCount];
 
-            // 3 слоя без нахлёста на сгибе: ореол -> неон -> яркое белое ядро
-            drawCornerBracket(buf, m, u, v, cx, cy, cz, sx, sy, half, armLen, 0.044f, r, g, b, Math.round(68f * alpha));
-            drawCornerBracket(buf, m, u, v, cx, cy, cz, sx, sy, half, armLen, 0.021f, r, g, b, Math.round(200f * alpha));
-            drawCornerBracket(buf, m, u, v, cx, cy, cz, sx, sy, half, armLen, 0.008f, 255, 255, 255, Math.round(240f * alpha));
+        // 0: конец горизонтального плеча
+        px[0] = half - cornerR - armLen;
+        py[0] = half;
+        nx[0] = 0.0f;
+        ny[0] = 1.0f;
+
+        // 1..arcSegs+1: гладкая четверть окружности на сгибе
+        float arcCx = half - cornerR;
+        float arcCy = half - cornerR;
+        for (int j = 0; j <= arcSegs; j++) {
+            float ang = (float) (Math.PI * 0.5 * (1.0 - (double) j / arcSegs));
+            float c = (float) Math.cos(ang);
+            float s = (float) Math.sin(ang);
+            px[1 + j] = arcCx + c * cornerR;
+            py[1 + j] = arcCy + s * cornerR;
+            nx[1 + j] = c;
+            ny[1 + j] = s;
+        }
+
+        // Последняя точка: конец вертикального плеча
+        px[ptCount - 1] = half;
+        py[ptCount - 1] = half - cornerR - armLen;
+        nx[ptCount - 1] = 1.0f;
+        ny[ptCount - 1] = 0.0f;
+
+        float coreW = half * 0.082f;
+        float rimW = half * 0.185f;
+        float haloW = half * 0.34f;
+        float bloomW = half * 0.48f;
+
+        // Поверх модели врага без обрезки руками и бронёй
+        RenderSystem.disableDepthTest();
+
+        // ПРОХОД 1 (обычный alpha-blend): насыщенный цветной ореол (виден даже на снегу) + сочное белое ядро
+        RenderSystem.defaultBlendFunc();
+        BufferBuilder solidBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        for (int k = 0; k < 4; k++) {
+            float rot = spin + (float) (k * Math.PI * 0.5);
+            Vector3f u = rotatedAxisU(right, up, rot);
+            Vector3f v = rotatedAxisV(right, up, rot);
+
+            int r = (k % 2 == 0) ? rA : rB;
+            int g = (k % 2 == 0) ? gA : gB;
+            int b = (k % 2 == 0) ? bA : bB;
+
+            // Широкая цветная подложка + яркая неоновая окантовка
+            drawFeatheredBracket(solidBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
+                    haloW, Math.min(haloW, cornerR * 0.95f), r, g, b, Math.round(115f * ease));
+            drawFeatheredBracket(solidBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
+                    rimW, Math.min(rimW, cornerR * 0.95f), r, g, b, Math.round(215f * ease));
+
+            // Чёткое плотное белое скруглённое ядро с мягким сглаживанием по краю
+            drawSolidCoreBracket(solidBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
+                    coreW, coreW * 1.28f, 255, 255, 255, Math.round(248f * ease));
+        }
+        BuiltBuffer solidBuilt = solidBuf.endNullable();
+        if (solidBuilt != null) BufferRenderer.drawWithGlobalProgram(solidBuilt);
+
+        // ПРОХОД 2 (аддитивный): мягкое неоновое свечение и засветка вокруг уголков
+        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+        BufferBuilder glowBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        for (int k = 0; k < 4; k++) {
+            float rot = spin + (float) (k * Math.PI * 0.5);
+            Vector3f u = rotatedAxisU(right, up, rot);
+            Vector3f v = rotatedAxisV(right, up, rot);
+
+            int r = (k % 2 == 0) ? rA : rB;
+            int g = (k % 2 == 0) ? gA : gB;
+            int b = (k % 2 == 0) ? bA : bB;
+
+            drawFeatheredBracket(glowBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
+                    bloomW, Math.min(bloomW, cornerR * 0.95f), r, g, b, Math.round(92f * ease));
+            drawFeatheredBracket(glowBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
+                    coreW * 1.9f, coreW * 1.9f, 255, 245, 255, Math.round(85f * ease));
+        }
+        BuiltBuffer glowBuilt = glowBuf.endNullable();
+        if (glowBuilt != null) BufferRenderer.drawWithGlobalProgram(glowBuilt);
+    }
+
+    private static Vector3f rotatedAxisU(Vector3f right, Vector3f up, float ang) {
+        float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+        return new Vector3f(right.x * cs + up.x * sn, right.y * cs + up.y * sn, right.z * cs + up.z * sn);
+    }
+
+    private static Vector3f rotatedAxisV(Vector3f right, Vector3f up, float ang) {
+        float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+        return new Vector3f(-right.x * sn + up.x * cs, -right.y * sn + up.y * cs, -right.z * sn + up.z * cs);
+    }
+
+    // Мягкий градиентный шлейф (alpha = centerA в центре -> 0 на краю) по всей длине скруглённого уголка + торцы
+    private static void drawFeatheredBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                             float cx, float cy, float cz,
+                                             float[] px, float[] py, float[] nx, float[] ny, int n,
+                                             float outerW, float innerW, int r, int g, int b, int centerA) {
+        if (centerA <= 1) return;
+
+        for (int i = 0; i < n - 1; i++) {
+            float x0 = px[i], y0 = py[i], x1 = px[i + 1], y1 = py[i + 1];
+            float ox0 = x0 + nx[i] * outerW, oy0 = y0 + ny[i] * outerW;
+            float ox1 = x1 + nx[i + 1] * outerW, oy1 = y1 + ny[i + 1] * outerW;
+            float ix0 = x0 - nx[i] * innerW, iy0 = y0 - ny[i] * innerW;
+            float ix1 = x1 - nx[i + 1] * innerW, iy1 = y1 - ny[i + 1] * innerW;
+
+            // Внешняя градиентная полоса (центр -> внешний край)
+            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, x0, y0, x1, y1, ox1, oy1, ox0, oy0, r, g, b, centerA, 0);
+            // Внутренняя градиентная полоса (центр -> внутренний край)
+            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, x0, y0, ix0, iy0, ix1, iy1, x1, y1, r, g, b, centerA, 0);
+        }
+
+        // Полукруглые скруглённые торцы (слева на горизонтальном плече и снизу на вертикальном)
+        drawFeatheredCap(buf, m, u, v, cx, cy, cz, px[0], py[0], outerW, innerW, true, r, g, b, centerA);
+        drawFeatheredCap(buf, m, u, v, cx, cy, cz, px[n - 1], py[n - 1], outerW, innerW, false, r, g, b, centerA);
+    }
+
+    private static void drawFeatheredCap(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                         float cx, float cy, float cz, float capX, float capY,
+                                         float outerW, float innerW, boolean leftEnd,
+                                         int r, int g, int b, int centerA) {
+        int segs = 8;
+        float startA = leftEnd ? (float) (Math.PI * 0.5) : 0.0f;
+        float endA = leftEnd ? (float) (Math.PI * 1.5) : (float) (-Math.PI);
+
+        for (int i = 0; i < segs; i++) {
+            float a0 = MathHelper.lerp((float) i / segs, startA, endA);
+            float a1 = MathHelper.lerp((float) (i + 1) / segs, startA, endA);
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+
+            float rad0 = leftEnd
+                    ? (s0 >= 0f ? outerW : MathHelper.lerp(-s0, outerW, innerW))
+                    : (c0 >= 0f ? outerW : MathHelper.lerp(-c0, outerW, innerW));
+            float rad1 = leftEnd
+                    ? (s1 >= 0f ? outerW : MathHelper.lerp(-s1, outerW, innerW))
+                    : (c1 >= 0f ? outerW : MathHelper.lerp(-c1, outerW, innerW));
+
+            putBillboardVert(buf, m, u, v, cx, cy, cz, capX, capY, r, g, b, centerA);
+            putBillboardVert(buf, m, u, v, cx, cy, cz, capX + c0 * rad0, capY + s0 * rad0, r, g, b, 0);
+            putBillboardVert(buf, m, u, v, cx, cy, cz, capX + c1 * rad1, capY + s1 * rad1, r, g, b, 0);
         }
     }
 
-    private static void drawCornerBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                          float cx, float cy, float cz, float sx, float sy,
-                                          float half, float armLen, float thick,
-                                          int r, int g, int b, int a) {
+    // Плотное ярко-белое ядро с округлыми концами и тонким антиалиасингом по контуру
+    private static void drawSolidCoreBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                             float cx, float cy, float cz,
+                                             float[] px, float[] py, float[] nx, float[] ny, int n,
+                                             float coreW, float aaW, int r, int g, int b, int a) {
         if (a <= 1) return;
-        // Горизонтальное плечо включает сам угол
-        drawBillboardRect(buf, m, u, v, cx, cy, cz,
-                sx * (half - armLen), sy * half - thick,
-                sx * (half + thick), sy * half + thick,
-                r, g, b, a);
-        // Вертикальное плечо стыкуется точно к внутреннему краю угла без перекрытия
-        drawBillboardRect(buf, m, u, v, cx, cy, cz,
-                sx * half - thick, sy * (half - armLen),
-                sx * half + thick, sy * (half - thick),
-                r, g, b, a);
+
+        for (int i = 0; i < n - 1; i++) {
+            float x0 = px[i], y0 = py[i], x1 = px[i + 1], y1 = py[i + 1];
+
+            float ocx0 = x0 + nx[i] * coreW, ocy0 = y0 + ny[i] * coreW;
+            float ocx1 = x1 + nx[i + 1] * coreW, ocy1 = y1 + ny[i + 1] * coreW;
+            float icx0 = x0 - nx[i] * coreW, icy0 = y0 - ny[i] * coreW;
+            float icx1 = x1 - nx[i + 1] * coreW, icy1 = y1 - ny[i + 1] * coreW;
+
+            // Плотная белая середина
+            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, icx0, icy0, icx1, icy1, ocx1, ocy1, ocx0, ocy0, r, g, b, a, a);
+
+            // Мягкая 1-пиксельная каёмка антиалиасинга снаружи и изнутри
+            float oax0 = x0 + nx[i] * aaW, oay0 = y0 + ny[i] * aaW;
+            float oax1 = x1 + nx[i + 1] * aaW, oay1 = y1 + ny[i + 1] * aaW;
+            float iax0 = x0 - nx[i] * aaW, iay0 = y0 - ny[i] * aaW;
+            float iax1 = x1 - nx[i + 1] * aaW, iay1 = y1 - ny[i + 1] * aaW;
+
+            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, ocx0, ocy0, ocx1, ocy1, oax1, oay1, oax0, oay0, r, g, b, a, 0);
+            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, icx0, icy0, iax0, iay0, iax1, iay1, icx1, icy1, r, g, b, a, 0);
+        }
+
+        drawSolidCoreCap(buf, m, u, v, cx, cy, cz, px[0], py[0], coreW, aaW, true, r, g, b, a);
+        drawSolidCoreCap(buf, m, u, v, cx, cy, cz, px[n - 1], py[n - 1], coreW, aaW, false, r, g, b, a);
     }
 
-    private static void drawBillboardRect(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                          float cx, float cy, float cz,
-                                          float x0, float y0, float x1, float y1,
-                                          int r, int g, int b, int a) {
-        float ax = cx + u.x * x0 + v.x * y0, ay = cy + u.y * x0 + v.y * y0, az = cz + u.z * x0 + v.z * y0;
-        float bx = cx + u.x * x1 + v.x * y0, by = cy + u.y * x1 + v.y * y0, bz = cz + u.z * x1 + v.z * y0;
-        float dx = cx + u.x * x1 + v.x * y1, dy = cy + u.y * x1 + v.y * y1, dz = cz + u.z * x1 + v.z * y1;
-        float ex = cx + u.x * x0 + v.x * y1, ey = cy + u.y * x0 + v.y * y1, ez = cz + u.z * x0 + v.z * y1;
+    private static void drawSolidCoreCap(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                         float cx, float cy, float cz, float capX, float capY,
+                                         float coreW, float aaW, boolean leftEnd,
+                                         int r, int g, int b, int a) {
+        int segs = 8;
+        float startA = leftEnd ? (float) (Math.PI * 0.5) : 0.0f;
+        float endA = leftEnd ? (float) (Math.PI * 1.5) : (float) (-Math.PI);
 
-        buf.vertex(m, ax, ay, az).color(r, g, b, a);
-        buf.vertex(m, bx, by, bz).color(r, g, b, a);
-        buf.vertex(m, dx, dy, dz).color(r, g, b, a);
+        for (int i = 0; i < segs; i++) {
+            float a0 = MathHelper.lerp((float) i / segs, startA, endA);
+            float a1 = MathHelper.lerp((float) (i + 1) / segs, startA, endA);
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
 
-        buf.vertex(m, ax, ay, az).color(r, g, b, a);
-        buf.vertex(m, dx, dy, dz).color(r, g, b, a);
-        buf.vertex(m, ex, ey, ez).color(r, g, b, a);
+            float ix0 = capX + c0 * coreW, iy0 = capY + s0 * coreW;
+            float ix1 = capX + c1 * coreW, iy1 = capY + s1 * coreW;
+            float ox0 = capX + c0 * aaW, oy0 = capY + s0 * aaW;
+            float ox1 = capX + c1 * aaW, oy1 = capY + s1 * aaW;
+
+            putBillboardVert(buf, m, u, v, cx, cy, cz, capX, capY, r, g, b, a);
+            putBillboardVert(buf, m, u, v, cx, cy, cz, ix0, iy0, r, g, b, a);
+            putBillboardVert(buf, m, u, v, cx, cy, cz, ix1, iy1, r, g, b, a);
+
+            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, ix0, iy0, ix1, iy1, ox1, oy1, ox0, oy0, r, g, b, a, 0);
+        }
+    }
+
+    private static void putBillboardGradQuad(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                             float cx, float cy, float cz,
+                                             float ax, float ay, float bx, float by,
+                                             float dx, float dy, float ex, float ey,
+                                             int r, int g, int b, int a1, int a2) {
+        putBillboardVert(buf, m, u, v, cx, cy, cz, ax, ay, r, g, b, a1);
+        putBillboardVert(buf, m, u, v, cx, cy, cz, bx, by, r, g, b, a1);
+        putBillboardVert(buf, m, u, v, cx, cy, cz, dx, dy, r, g, b, a2);
+
+        putBillboardVert(buf, m, u, v, cx, cy, cz, ax, ay, r, g, b, a1);
+        putBillboardVert(buf, m, u, v, cx, cy, cz, dx, dy, r, g, b, a2);
+        putBillboardVert(buf, m, u, v, cx, cy, cz, ex, ey, r, g, b, a2);
+    }
+
+    private static void putBillboardVert(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                         float cx, float cy, float cz, float lx, float ly,
+                                         int r, int g, int b, int a) {
+        buf.vertex(m,
+                cx + u.x * lx + v.x * ly,
+                cy + u.y * lx + v.y * ly,
+                cz + u.z * lx + v.z * ly
+        ).color(r, g, b, a);
     }
 
     // ==================== ОБЩИЕ ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ====================
