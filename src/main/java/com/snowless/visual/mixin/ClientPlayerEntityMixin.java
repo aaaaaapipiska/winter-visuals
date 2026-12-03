@@ -26,10 +26,14 @@ public class ClientPlayerEntityMixin {
     private void snowless$applySilentRotation(CallbackInfo ci) {
         ClientPlayerEntity self = (ClientPlayerEntity) (Object) this;
         this.snowless$silentApplied = false;
-        this.snowless$sentYaw = self.getYaw();
-        this.snowless$sentPitch = self.getPitch();
 
-        if (!CrushAuraController.shouldApplySilentRotation()) return;
+        if (!CrushAuraController.shouldApplySilentRotation()) {
+            // Точное выравнивание < 0.08° на тике выхода из сайлента -> нулевой остаток GCD
+            CrushAuraController.alignCameraOnExitIfNeeded(self);
+            this.snowless$sentYaw = self.getYaw();
+            this.snowless$sentPitch = self.getPitch();
+            return;
+        }
 
         this.snowless$savedYaw = self.getYaw();
         this.snowless$savedPitch = self.getPitch();

@@ -25,6 +25,7 @@ import net.minecraft.world.RaycastContext;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Optional;
 import java.util.Random;
 import java.util.regex.Pattern;
 
@@ -46,18 +47,15 @@ public final class ImpactModeController {
         }
     }
 
-    // Валидный ник реального игрока в Minecraft (отсекает [NPC], цвета §, пробелы, кириллицу)
     private static final Pattern VALID_MC_NAME = Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
 
-    // 6 зон фокуса: {боковое смещение (-1..+1), высота по хитбоксу (0..1)}
-    // Голова -> левое плечо -> правое плечо -> левый торс -> правый торс -> грудь со смещением
     private static final double[][] FOCUS_ZONES = {
-            {  0.08, 0.83 }, // голова
-            { -0.64, 0.68 }, // чуть левее верх
-            {  0.64, 0.68 }, // чуть правее верх
-            { -0.54, 0.48 }, // левее центра
-            {  0.54, 0.48 }, // правее центра
-            { -0.24, 0.60 }  // грудь чуть со смещением
+            {  0.08, 0.83 },
+            { -0.64, 0.68 },
+            {  0.64, 0.68 },
+            { -0.54, 0.48 },
+            {  0.54, 0.48 },
+            { -0.24, 0.60 }
     };
 
     private static final Random RANDOM = new Random();
@@ -79,11 +77,9 @@ public final class ImpactModeController {
     private static long lastSnapshotMs = 0L;
     private static long lastVisibleMs = 0L;
 
-    // Живой разброс времени реакции
     private static long reactionJitterMs = 0L;
     private static long nextReactionShiftMs = 0L;
 
-    // Динамический фокус по разным точкам тела (голова -> левее -> правее -> торс)
     private static int currentZoneIdx = 0;
     private static double curFocusSide = 0.0;
     private static double curFocusHeight = 0.72;
@@ -91,23 +87,20 @@ public final class ImpactModeController {
     private static double targetFocusHeight = 0.78;
     private static long nextZoneShiftMs = 0L;
 
-    // Редкий короткий микро-срыв раз в 5-7 ударов (чтобы не было 100% робо-точности)
     private static int hitsSinceSlip = 0;
     private static int nextSlipHitCount = 5;
     private static long microSlipUntilMs = 0L;
     private static double microSlipSign = 1.0;
 
-    // Нокбэк и трекинг перекрита
     private static int lastHurtTime = 0;
     private static long knockbackUntilMs = 0L;
     private static long knockbackRecoverEndMs = 0L;
     private static boolean knockedAirborne = false;
     private static long knockedTimeMs = 0L;
 
-    // Автоудар / Автокрит / Перекрит
     private static long nextAttackEarliestMs = 0L;
     private static float nextCritCooldown = 0.94f;
-    private static float nextComboCooldown = 0.84f;
+    private static float nextComboCooldown = 0.86f;
 
     private ImpactModeController() {}
 
@@ -205,16 +198,16 @@ public final class ImpactModeController {
         hitsSinceSlip++;
         if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.impactOrganicNoise && hitsSinceSlip >= nextSlipHitCount) {
             hitsSinceSlip = 0;
-            nextSlipHitCount = 5 + RANDOM.nextInt(3); // раз в 5-7 ударов
+            nextSlipHitCount = 5 + RANDOM.nextInt(3);
             microSlipSign = RANDOM.nextBoolean() ? 1.0 : -1.0;
-            microSlipUntilMs = nowMs + 140L + RANDOM.nextInt(55); // короткий срыв на 140-195 мс
+            microSlipUntilMs = nowMs + 140L + RANDOM.nextInt(55);
         }
     }
 
     private static void pickNextFocusZone(long nowMs, boolean startOnHead) {
         int nextIdx;
         if (startOnHead) {
-            nextIdx = 0; // начинаем с головы, потом уводим в стороны
+            nextIdx = 0;
         } else {
             nextIdx = RANDOM.nextInt(FOCUS_ZONES.length);
             if (nextIdx == currentZoneIdx) {
@@ -225,7 +218,6 @@ public final class ImpactModeController {
         double baseSide = FOCUS_ZONES[nextIdx][0];
         double baseHeight = FOCUS_ZONES[nextIdx][1];
 
-        // Небольшой разброс внутри выбранной зоны
         if (nextIdx == 0 || nextIdx == 5) {
             baseSide = (RANDOM.nextBoolean() ? 1.0 : -1.0) * Math.abs(baseSide);
         }
@@ -276,7 +268,7 @@ public final class ImpactModeController {
         return true;
     }
 
-    // Вызывается в START_CLIENT_TICK (до отправки пакетов движения — без флага Post/PacketOrder)
+    // Вызывается в START_CLIENT_TICK (до sendMovementPackets — без флага Post)
     public static void onStartTick(MinecraftClient client) {
         if (!enabled || lockedTarget == null) return;
         if (client == null || client.player == null || client.world == null || client.currentScreen != null) return;
@@ -299,7 +291,6 @@ public final class ImpactModeController {
         SnowlessConfig cfg = SnowlessClient.CONFIG;
         long now = System.currentTimeMillis();
 
-        // Детект получения нокбэка и перекрита
         if (player.hurtTime > lastHurtTime && player.hurtTime > 0) {
             knockedTimeMs = now;
             if (!player.isOnGround() || player.getVelocity().y > 0.08) {
@@ -356,7 +347,7 @@ public final class ImpactModeController {
             if (now >= nextReactionShiftMs) {
                 int baseMs = cfg != null ? cfg.getImpactReactionMs() : 25;
                 int spread = Math.max(0, Math.round(baseMs * 0.22f));
-                reactionJitterMs = spread > 0 ? (RANDOM.nextInt(spread * 2 + 1) - spread) : 0L;
+                reactionJitterMs = spread > 0 ? Math.round(MathHelper.clamp(RANDOM.nextGaussian() * (spread * 0.5), -spread, spread)) : 0L;
                 nextReactionShiftMs = now + 700L + RANDOM.nextInt(600);
             }
 
@@ -374,14 +365,15 @@ public final class ImpactModeController {
     private static void tickCombatActions(MinecraftClient client, ClientPlayerEntity player, SnowlessConfig cfg, long now) {
         if (cfg == null || lockedTarget == null || client.interactionManager == null) return;
         if (!cfg.impactAutoAttack && !cfg.impactRecrit) return;
-        if (player.isUsingItem() || player.isSpectator()) return;
-
-        // Во время микро-срыва не бьём в пустоту
+        if (player.isUsingItem() || player.isSpectator() || player.isGliding()) return;
         if (now < microSlipUntilMs) return;
 
-        // Бьём только если ванильный луч реально попал в хитбокс цели
+        // Бьём только если ванильный луч попал именно в lockedTarget и не перекрыт чужой сущностью
         if (!(client.crosshairTarget instanceof EntityHitResult ehr)
                 || ehr.getEntity().getId() != lockedTarget.getId()) {
+            return;
+        }
+        if (isOccludedByOtherEntity(client, player, lockedTarget)) {
             return;
         }
 
@@ -392,15 +384,11 @@ public final class ImpactModeController {
 
         boolean airborne = !player.isOnGround() && canCritEnvironment;
         boolean fallingNow = airborne && player.fallDistance > 0.07f && player.getVelocity().y < -0.04;
-        boolean aboutToFall = airborne && player.getVelocity().y < 0.04;
         float cd = player.getAttackCooldownProgress(0.5f);
 
-        // 1. ПЕРЕКРИТ (после нокбэка)
+        // Без ручного setSprinting(false) перед attackEntity — не ломаем Grim Simulation/Sprint
         if (cfg.impactRecrit && knockedAirborne && canCritEnvironment) {
-            if (aboutToFall && cd >= 0.78f && player.isSprinting()) {
-                player.setSprinting(false);
-            }
-            if (fallingNow && cd >= 0.90f && now >= nextAttackEarliestMs) {
+            if (fallingNow && cd >= Math.max(0.90f, nextCritCooldown) && now >= nextAttackEarliestMs) {
                 executeHit(client, player, lockedTarget, true, now);
                 knockedAirborne = false;
                 return;
@@ -412,40 +400,55 @@ public final class ImpactModeController {
 
         if (!cfg.impactAutoAttack) return;
 
-        // 2. АВТОКРИТ в прыжке
         if (airborne && cfg.impactAutoCrit) {
-            if (aboutToFall && cd >= 0.80f && player.isSprinting()) {
-                player.setSprinting(false);
-            }
             if (fallingNow && cd >= nextCritCooldown && now >= nextAttackEarliestMs) {
                 executeHit(client, player, lockedTarget, true, now);
             }
             return;
         }
 
-        // 3. КОМБО-УДАРЫ на земле (переменная живая периодичность)
         if (cd >= nextComboCooldown && now >= nextAttackEarliestMs) {
             executeHit(client, player, lockedTarget, false, now);
         }
     }
 
     private static void executeHit(MinecraftClient client, ClientPlayerEntity player, LivingEntity target, boolean isCrit, long now) {
-        if (isCrit && player.isSprinting()) {
-            player.setSprinting(false);
-        }
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
         onHitConfirmed(now);
 
-        nextCritCooldown = 0.91f + RANDOM.nextFloat() * 0.08f;
-        nextComboCooldown = 0.79f + RANDOM.nextFloat() * 0.13f;
-        long jitterMs = isCrit ? (30L + RANDOM.nextInt(55)) : (22L + RANDOM.nextInt(60));
-        nextAttackEarliestMs = now + 265L + jitterMs;
+        // Гауссов разброс КД и паузы вместо равномерного Random (под ML-анализ таймингов)
+        nextCritCooldown = (float) MathHelper.clamp(0.945 + RANDOM.nextGaussian() * 0.022, 0.90, 0.995);
+        nextComboCooldown = (float) MathHelper.clamp(0.865 + RANDOM.nextGaussian() * 0.038, 0.78, 0.96);
+        long delay = Math.round(MathHelper.clamp((isCrit ? 325.0 : 305.0) + RANDOM.nextGaussian() * 34.0, 260.0, 420.0));
+        nextAttackEarliestMs = now + delay;
+    }
+
+    private static boolean isOccludedByOtherEntity(MinecraftClient client, ClientPlayerEntity player, LivingEntity target) {
+        Vec3d eye = player.getEyePos();
+        Vec3d end = eye.add(player.getRotationVec(1.0f).multiply(3.1));
+        Optional<Vec3d> hitTarget = target.getBoundingBox().expand(0.05).raycast(eye, end);
+        if (hitTarget.isEmpty()) return true;
+
+        double targetDistSq = eye.squaredDistanceTo(hitTarget.get());
+        Box search = new Box(eye, hitTarget.get()).expand(0.35);
+        for (Entity other : client.world.getOtherEntities(player, search, e -> !e.isSpectator() && e.canHit())) {
+            if (other == target || other instanceof ArmorStandEntity) continue;
+            Optional<Vec3d> otherHit = other.getBoundingBox().expand(other.getTargetingMargin()).raycast(eye, hitTarget.get());
+            if (otherHit.isPresent() && eye.squaredDistanceTo(otherHit.get()) < targetDistSq - 0.01) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void onRenderFrame(float tickDelta) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null || client.world == null || client.currentScreen != null) {
+            lastFrameNanos = System.nanoTime();
+            return;
+        }
+        if (CrushAuraController.hasActiveSilentYaw()) {
             lastFrameNanos = System.nanoTime();
             return;
         }
@@ -503,7 +506,6 @@ public final class ImpactModeController {
         double dzCenter = sample.z - eye.z;
         double horizDist = Math.max(0.001, Math.hypot(dxCenter, dzCenter));
 
-        // Ближняя защита при проходе сквозь модель
         float distFactor;
         if (horizDist < 0.34) {
             distFactor = 0.12f;
@@ -516,12 +518,10 @@ public final class ImpactModeController {
         float smooth = cfg != null ? cfg.getImpactSmooth() : 0.84f;
         float sens = cfg != null ? cfg.getImpactSens() : 1.45f;
 
-        // Плавный переход между зонами фокуса (голова -> левее -> правее -> торс)
         double glide = 1.0 - Math.exp(-6.5 * dt);
         curFocusSide += (targetFocusSide - curFocusSide) * glide;
         curFocusHeight += (targetFocusHeight - curFocusHeight) * glide;
 
-        // Вектор «вправо по экрану» перпендикулярно линии взгляда на цель
         double rightX = -dzCenter / horizDist;
         double rightZ = dxCenter / horizDist;
 
@@ -529,21 +529,19 @@ public final class ImpactModeController {
         double h = sample.height;
         Box box = new Box(sample.x - halfW, sample.y, sample.z - halfW, sample.x + halfW, sample.y + h, sample.z + halfW);
 
-        // Вычисляем грубую ошибку до центра, чтобы при резком стрейфе не уводить фокус на самый край
         float centerYaw = MathHelper.wrapDegrees((float) Math.toDegrees(Math.atan2(dzCenter, dxCenter)) - 90.0f);
         float roughYawErr = Math.abs(MathHelper.wrapDegrees(centerYaw - player.getYaw()));
         double strafeTighten = MathHelper.clamp(1.0 - (roughYawErr - 14.0) / 32.0, 0.32, 1.0);
 
         boolean inMicroSlip = nowMs < microSlipUntilMs;
         double sideFactor = inMicroSlip
-                ? microSlipSign * 1.08 // короткий выбег чуть за край раз в 5-7 ударов
-                : curFocusSide * 0.72 * strafeTighten; // разные части тела, но стабильно внутри хитбокса
+                ? microSlipSign * 1.08
+                : curFocusSide * 0.72 * strafeTighten;
 
         double aimX = sample.x + rightX * (halfW * sideFactor);
         double aimZ = sample.z + rightZ * (halfW * sideFactor);
         double aimY = box.minY + h * curFocusHeight;
 
-        // Апериодический органический шум (ломает математическую линейность траектории)
         double tSec = (nowMs % 600000L) / 1000.0;
         if (cfg == null || cfg.impactOrganicNoise) {
             double sideNoise = fbm1D(tSec * 1.75 + 11.7) * halfW * 0.16;
@@ -554,7 +552,7 @@ public final class ImpactModeController {
         }
 
         if (!inMicroSlip) {
-            double safeMargin = halfW * 0.22; // не вылетаем за хитбокс, но покрываем ~78% ширины модели
+            double safeMargin = halfW * 0.22;
             aimX = MathHelper.clamp(aimX, box.minX + safeMargin, box.maxX - safeMargin);
             aimZ = MathHelper.clamp(aimZ, box.minZ + safeMargin, box.maxZ - safeMargin);
             aimY = MathHelper.clamp(aimY, box.minY + h * 0.28, box.maxY - h * 0.09);
@@ -580,18 +578,15 @@ public final class ImpactModeController {
             return;
         }
 
-        // Проверяем, находится ли взгляд уже внутри хитбокса цели
         Vec3d rayEnd = eye.add(player.getRotationVec(tickDelta).multiply(horizDist + 1.2));
         Box innerHitbox = box.expand(-0.06, -0.07, -0.06);
         boolean onHitboxNow = innerHitbox.raycast(eye, rayEnd).isPresent();
 
-        // Мягкое ослабление тяги внутри хитбокса (убирает прилипание к одной точке)
         float insideRelax = (onHitboxNow && !inMicroSlip && roughYawErr < 10.0f) ? 0.52f : 1.0f;
         if (inMicroSlip) {
             insideRelax = 0.42f;
         }
 
-        // Окно нокбэка (полная сила при падении на перекрит)
         float kbFactor = 1.0f;
         boolean fallingForRecrit = knockedAirborne && player.getVelocity().y <= 0.02;
         if (!fallingForRecrit) {
@@ -605,7 +600,6 @@ public final class ImpactModeController {
 
         float strength = distFactor * kbFactor * insideRelax;
 
-        // Сглаженная относительная скорость (не копирует скорость врага 1:1, но держит стрейфы)
         double tvx = (lockedTarget.getX() - lockedTarget.prevX) * 20.0;
         double tvy = (lockedTarget.getY() - lockedTarget.prevY) * 20.0;
         double tvz = (lockedTarget.getZ() - lockedTarget.prevZ) * 20.0;
@@ -621,14 +615,12 @@ public final class ImpactModeController {
         float rawRelYaw = MathHelper.clamp((float) Math.toDegrees((dxCenter * rvz - dzCenter * rvx) / rSq), -480.0f, 480.0f);
         float rawRelPitch = MathHelper.clamp((float) Math.toDegrees(-rvy / Math.max(0.80, Math.sqrt(rSq))), -220.0f, 220.0f);
 
-        // Лаг-фильтр скорости стрейфа — убирает ML-детект мгновенной синхронизации с движением врага
         float velFollow = 1.0f - (float) Math.exp(-(9.0 + smooth * 9.0) * dt);
         smoothRelYawVel += (rawRelYaw - smoothRelYawVel) * velFollow;
         smoothRelPitchVel += (rawRelPitch - smoothRelPitchVel) * velFollow;
 
         float ffWeight = MathHelper.clamp(smooth * 0.42f * Math.max(0.10f, 1.0f - reactionMs / 170.0f), 0.0f, 0.52f) * strength;
 
-        // Живая модуляция скорости (убирает идеально постоянную жёсткость пружины)
         float humanMod = (cfg == null || cfg.impactOrganicNoise)
                 ? (float) (1.0 + fbm1D(tSec * 2.4 + 3.1) * 0.16)
                 : 1.0f;
@@ -646,7 +638,6 @@ public final class ImpactModeController {
         float maxYawSpeed = (280.0f + smooth * 760.0f) * Math.max(0.75f, sens) * turnBoost;
         float maxPitchSpeed = maxYawSpeed * 0.65f;
 
-        // Подшаги по 4 мс — стабильно на 60-80 FPS
         int subSteps = Math.max(1, (int) Math.ceil(dt / 0.004f));
         float hDt = dt / subSteps;
         float remYawErr = yawErr;
@@ -658,7 +649,6 @@ public final class ImpactModeController {
             float yawAcc = remYawErr * yawStiffness - (yawVel - smoothRelYawVel * ffWeight) * yawDamping;
             float pitchAcc = remPitchErr * pitchStiffness - (pitchVel - smoothRelPitchVel * ffWeight * 0.50f) * pitchDamping;
 
-            // Естественная лёгкая дуга кисти (связь Yaw -> Pitch)
             if (cfg == null || cfg.impactOrganicNoise) {
                 pitchAcc += Math.abs(yawVel) * 0.045f * (float) Math.sin(tSec * 3.1 + currentZoneIdx);
             }
@@ -686,7 +676,6 @@ public final class ImpactModeController {
         }
     }
 
-    // Битово-точное ванильное квантование GCD
     private static void applyQuantizedDelta(MinecraftClient client, ClientPlayerEntity player, float rawYaw, float rawPitch) {
         if (client == null || client.options == null) return;
         double sens = client.options.getMouseSensitivity().getValue();
@@ -781,8 +770,8 @@ public final class ImpactModeController {
     private static void randomizeTimers(long nowMs) {
         reactionJitterMs = 0L;
         nextReactionShiftMs = nowMs + 700L + RANDOM.nextInt(500);
-        nextCritCooldown = 0.92f + RANDOM.nextFloat() * 0.07f;
-        nextComboCooldown = 0.80f + RANDOM.nextFloat() * 0.12f;
+        nextCritCooldown = (float) MathHelper.clamp(0.94 + RANDOM.nextGaussian() * 0.02, 0.90, 0.99);
+        nextComboCooldown = (float) MathHelper.clamp(0.86 + RANDOM.nextGaussian() * 0.035, 0.78, 0.95);
     }
 
     private static LivingEntity findInitialTarget(MinecraftClient client) {
@@ -824,41 +813,29 @@ public final class ImpactModeController {
         return best;
     }
 
-    // Усиленный Анти-бот + Анти-NPC (реальные игроки под инвизкой ПРОХОДЯТ, боты и NPC отсекаются)
     private static boolean isValidTarget(ClientPlayerEntity player, LivingEntity entity) {
         if (player == null || entity == null || entity == player) return false;
         if (!entity.isAlive() || entity.isRemoved() || entity instanceof ArmorStandEntity) return false;
         if (!(entity instanceof PlayerEntity p)) return false;
-
         if (p.isCreative() || p.isSpectator() || p.isInvulnerable()) return false;
 
         boolean antiBot = SnowlessClient.CONFIG == null || SnowlessClient.CONFIG.impactAntiBot;
         if (!antiBot) return true;
 
-        // 1. Citizens / ZNPCs / серверные NPC почти всегда используют UUID версии 2
         if (p.getUuid().version() == 2) return false;
-
-        // 2. Проверка валидного ника Minecraft (отсекает [NPC], §-цвета, пробелы, CIT-, кириллицу)
         String rawName = p.getGameProfile() != null ? p.getGameProfile().getName() : "";
         if (rawName == null || rawName.isEmpty() || !VALID_MC_NAME.matcher(rawName).matches()) return false;
         if (rawName.startsWith("CIT-")) return false;
-
-        // Бот с твоим собственным ником
-        if (player.getGameProfile() != null && rawName.equalsIgnoreCase(player.getGameProfile().getName())) {
-            return false;
-        }
+        if (player.getGameProfile() != null && rawName.equalsIgnoreCase(player.getGameProfile().getName())) return false;
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && !mc.isInSingleplayer()) {
             if (mc.getNetworkHandler() == null) return false;
-
-            // 3. Обязательная запись в Tab-листе с валидным GameMode (не null, не креатив/спектатор)
             PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(p.getUuid());
             if (entry == null) return false;
             GameMode gm = entry.getGameMode();
             if (gm == null || gm == GameMode.CREATIVE || gm == GameMode.SPECTATOR) return false;
 
-            // 4. Дубликат ника в мире (античит-бот клонировал живого игрока) -> отсекаем более «молодого»
             if (mc.world != null) {
                 for (AbstractClientPlayerEntity other : mc.world.getPlayers()) {
                     if (other != p && other.getGameProfile() != null
@@ -869,7 +846,6 @@ public final class ImpactModeController {
                 }
             }
 
-            // 5. Невидимые игроки РАЗРЕШЕНЫ, но отсекаем свежезаспавненных летающих голых АЧ-ботов
             if (p.isInvisible()) {
                 boolean hasEquipment = !p.getMainHandStack().isEmpty() || !p.getOffHandStack().isEmpty();
                 if (!hasEquipment) {
@@ -880,13 +856,11 @@ public final class ImpactModeController {
                         }
                     }
                 }
-                // Если невидимка только заспавнилась (< 2 сек), висит в воздухе и полностью голая без оружия — это бот
-                if (!hasEquipment && !p.isOnGround() && p.age < 40) {
+                if (!hasEquipment && (!p.isOnGround() || p.age < 60)) {
                     return false;
                 }
             }
         }
-
         return true;
     }
 }
