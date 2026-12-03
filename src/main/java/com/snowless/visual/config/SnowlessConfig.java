@@ -38,7 +38,7 @@ public class SnowlessConfig {
             0xFFFFFF, 0xFF2E46, 0x33D4FF, 0x3B7BFF, 0xB466FF, 0x38FFBE, 0xFFE44D, 0x101218
     };
 
-public static final String[] HEART_COLOR_NAMES = {
+    public static final String[] HEART_COLOR_NAMES = {
             "Рубин", "Розовый", "Лёд", "Фиолет", "Золото", "Мята", "Белый", "Оранж"
     };
     public static final int[] HEART_COLORS = {
@@ -76,7 +76,7 @@ public static final String[] HEART_COLOR_NAMES = {
     };
 
     public static final String[] TARGET_ESP_STYLE_NAMES = {
-            "Сферы", "Молнии", "Кристаллы", "Звезда"
+            "Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки"
     };
 
     public static final String[] KILL_EFFECT_STYLE_NAMES = {
@@ -164,6 +164,7 @@ public static final String[] HEART_COLOR_NAMES = {
     public int keyInspect = GLFW.GLFW_KEY_V;
     public int keySwap = GLFW.GLFW_KEY_R;
     public int keyZoom = GLFW.GLFW_KEY_C;
+    public int keyCrushAura = GLFW.GLFW_KEY_X;
 
     // Impact Mode
     public int impactPreset = 0;
@@ -182,6 +183,15 @@ public static final String[] HEART_COLOR_NAMES = {
     public boolean impactWallCheck = true;
     public boolean impactPauseOnUse = true;
     public boolean impactKnockbackPause = true;
+
+    // Crush Aura
+    public boolean crushAura = false;
+    public float crushAuraFov = 35.0f;            // 15 .. 75 градусов
+    public float crushAuraRange = 2.95f;          // 2.50 .. 3.00 блока
+    public float crushAuraMinCd = 0.85f;          // 0.00 .. 1.00 мин. КД удара
+    public boolean crushAuraMoveFix = true;
+    public boolean crushAuraWallCheck = true;
+    public boolean crushAuraSmartCrit = true;
 
     // Меню и экран
     public int uiAccentIndex = 0;
@@ -203,8 +213,12 @@ public static final String[] HEART_COLOR_NAMES = {
     public boolean autoTotemOnFall = true;
     public String preferredTotemName = "";
 
-    // Интерфейс
+    // Интерфейс, сердца/голод и зум
     public boolean hud = true;
+    public boolean hudWatermark = true;
+    public boolean hudHotkeys = true;
+    public boolean hudCooldowns = true;
+    public boolean hudPotions = true;
     public boolean customCrosshair = true;
     public int crosshairColorIndex = 0;
     public boolean customInventory = true;
@@ -317,7 +331,7 @@ public static final String[] HEART_COLOR_NAMES = {
     public void applyImpactPreset(int preset) {
         this.impactPreset = Math.floorMod(preset, IMPACT_PRESET_NAMES.length);
         switch (this.impactPreset) {
-            case 0 -> { // Рекоменд. (баланс: стрейфы + 90°+ развороты + перекрит + защита)
+            case 0 -> {
                 this.impactSmooth = 0.84f;
                 this.impactSens = 1.45f;
                 this.impactReactionMs = 25;
@@ -333,7 +347,7 @@ public static final String[] HEART_COLOR_NAMES = {
                 this.impactPauseOnUse = true;
                 this.impactKnockbackPause = true;
             }
-            case 1 -> { // Легит (максимально мягко под проверки и реплеи)
+            case 1 -> {
                 this.impactSmooth = 0.66f;
                 this.impactSens = 1.05f;
                 this.impactReactionMs = 70;
@@ -349,7 +363,7 @@ public static final String[] HEART_COLOR_NAMES = {
                 this.impactPauseOnUse = true;
                 this.impactKnockbackPause = true;
             }
-            case 2 -> { // Агрессив (максимальная резкость + 180° разворот)
+            case 2 -> {
                 this.impactSmooth = 0.96f;
                 this.impactSens = 2.05f;
                 this.impactReactionMs = 0;
@@ -375,6 +389,10 @@ public static final String[] HEART_COLOR_NAMES = {
     public float getImpactRange() { return Math.max(3.0f, Math.min(6.0f, impactRange)); }
     public float getImpactFov() { return Math.max(30.0f, Math.min(180.0f, impactFov)); }
     public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
+
+    public float getCrushAuraFov() { return Math.max(15.0f, Math.min(75.0f, crushAuraFov)); }
+    public float getCrushAuraRange() { return Math.max(2.50f, Math.min(3.00f, crushAuraRange)); }
+    public float getCrushAuraMinCd() { return Math.max(0.0f, Math.min(1.0f, crushAuraMinCd)); }
 
     public int getTrailMode() { return Math.floorMod(trailMode, TRAIL_MODE_NAMES.length); }
     public String getTrailModeName() { return TRAIL_MODE_NAMES[getTrailMode()]; }
@@ -493,7 +511,6 @@ public static final String[] HEART_COLOR_NAMES = {
     public String getInventoryColorName() { return INV_COLOR_NAMES[Math.floorMod(inventoryColorIndex, INV_COLOR_NAMES.length)]; }
     public int getCrosshairColor() { return CROSSHAIR_COLORS[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLORS.length)]; }
     public String getCrosshairColorName() { return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)]; }
-
     public int getHeartColor() { return HEART_COLORS[Math.floorMod(heartColorIndex, HEART_COLORS.length)]; }
     public String getHeartColorName() { return HEART_COLOR_NAMES[Math.floorMod(heartColorIndex, HEART_COLOR_NAMES.length)]; }
     public int getHungerColor() { return HUNGER_COLORS[Math.floorMod(hungerColorIndex, HUNGER_COLORS.length)]; }
@@ -509,29 +526,29 @@ public static final String[] HEART_COLOR_NAMES = {
     public int getWingsStyle() { return Math.floorMod(wingsStyle, WINGS_STYLE_NAMES.length); }
     public String getWingsStyleName() { return WINGS_STYLE_NAMES[getWingsStyle()]; }
     public int getWingsColor() { return COSMETIC_COLORS[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)]; }
-    public String getWingsColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)]; }
+    public String getWingsColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLOR_NAMES.length)]; }
     public float getWingsScale() { return Math.max(0.60f, Math.min(1.45f, wingsScale)); }
 
     public int getHatStyle() { return Math.floorMod(hatStyle, HAT_STYLE_NAMES.length); }
     public String getHatStyleName() { return HAT_STYLE_NAMES[getHatStyle()]; }
     public int getHatColor() { return COSMETIC_COLORS[Math.floorMod(hatColorIndex, COSMETIC_COLORS.length)]; }
-    public String getHatColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(hatColorIndex, COSMETIC_COLORS.length)]; }
+    public String getHatColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(hatColorIndex, COSMETIC_COLOR_NAMES.length)]; }
     public float getHatOpacity() { return Math.max(0.15f, Math.min(1.0f, hatOpacity)); }
 
     public int getCapeStyle() { return Math.floorMod(capeStyle, CAPE_STYLE_NAMES.length); }
     public String getCapeStyleName() { return CAPE_STYLE_NAMES[getCapeStyle()]; }
     public int getCapeColor() { return COSMETIC_COLORS[Math.floorMod(capeColorIndex, COSMETIC_COLORS.length)]; }
-    public String getCapeColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(capeColorIndex, COSMETIC_COLORS.length)]; }
+    public String getCapeColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(capeColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
     public int getSwordStyle() { return Math.floorMod(swordStyle, SWORD_STYLE_NAMES.length); }
     public String getSwordStyleName() { return SWORD_STYLE_NAMES[getSwordStyle()]; }
     public int getSwordColor() { return COSMETIC_COLORS[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
-    public String getSwordColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
+    public String getSwordColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(swordColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
     public int getAppleStyle() { return Math.floorMod(appleStyle, APPLE_STYLE_NAMES.length); }
     public String getAppleStyleName() { return APPLE_STYLE_NAMES[getAppleStyle()]; }
     public int getAppleColor() { return COSMETIC_COLORS[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
-    public String getAppleColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
+    public String getAppleColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(appleColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
     public int getSwingStyle() { return Math.floorMod(swingStyle, SWING_STYLE_NAMES.length); }
     public String getSwingStyleName() { return SWING_STYLE_NAMES[getSwingStyle()]; }
@@ -579,13 +596,17 @@ public static final String[] HEART_COLOR_NAMES = {
                     if (cfg.keyInspect <= 0) cfg.keyInspect = GLFW.GLFW_KEY_V;
                     if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
                     if (cfg.keyZoom <= 0) cfg.keyZoom = GLFW.GLFW_KEY_C;
-                    if (cfg.zoomFovFactor < 0.12f || cfg.zoomFovFactor > 0.60f) cfg.zoomFovFactor = 0.25f;
+                    if (cfg.keyCrushAura <= 0) cfg.keyCrushAura = GLFW.GLFW_KEY_X;
                     if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.84f;
                     if (cfg.impactSens < 0.50f) cfg.impactSens = 1.45f;
                     cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
                     if (cfg.impactRange < 3.0f) cfg.impactRange = 4.5f;
                     if (cfg.impactFov < 30.0f) cfg.impactFov = 145.0f;
                     if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 60.0f;
+                    if (cfg.crushAuraFov < 15.0f || cfg.crushAuraFov > 75.0f) cfg.crushAuraFov = 35.0f;
+                    if (cfg.crushAuraRange < 2.50f || cfg.crushAuraRange > 3.00f) cfg.crushAuraRange = 2.95f;
+                    cfg.crushAuraMinCd = Math.max(0.0f, Math.min(1.0f, cfg.crushAuraMinCd));
+                    if (cfg.zoomFovFactor < 0.12f || cfg.zoomFovFactor > 0.60f) cfg.zoomFovFactor = 0.25f;
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;

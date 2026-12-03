@@ -1,0 +1,54 @@
+package com.snowless.visual.mixin;
+
+import com.snowless.visual.util.CrushAuraController;
+import net.minecraft.client.network.ClientPlayerEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ClientPlayerEntity.class)
+public class ClientPlayerEntityMixin {
+
+    @Unique
+    private boolean snowless$silentApplied = false;
+    @Unique
+    private float snowless$savedYaw;
+    @Unique
+    private float snowless$savedPitch;
+    @Unique
+    private float snowless$sentYaw;
+    @Unique
+    private float snowless$sentPitch;
+
+    @Inject(method = "sendMovementPackets", at = @At("HEAD"))
+    private void snowless$applySilentRotation(CallbackInfo ci) {
+        ClientPlayerEntity self = (ClientPlayerEntity) (Object) this;
+        this.snowless$silentApplied = false;
+        this.snowless$sentYaw = self.getYaw();
+        this.snowless$sentPitch = self.getPitch();
+
+        if (!CrushAuraController.shouldApplySilentRotation()) return;
+
+        this.snowless$savedYaw = self.getYaw();
+        this.snowless$savedPitch = self.getPitch();
+        this.snowless$sentYaw = CrushAuraController.getSilentYaw();
+        this.snowless$sentPitch = CrushAuraController.getSilentPitch();
+
+        self.setYaw(this.snowless$sentYaw);
+        self.setPitch(this.snowless$sentPitch);
+        this.snowless$silentApplied = true;
+    }
+
+    @Inject(method = "sendMovementPackets", at = @At("TAIL"))
+    private void snowless$restoreCameraRotation(CallbackInfo ci) {
+        ClientPlayerEntity self = (ClientPlayerEntity) (Object) this;
+        if (this.snowless$silentApplied) {
+            self.setYaw(this.snowless$savedYaw);
+            self.setPitch(this.snowless$savedPitch);
+            this.snowless$silentApplied = false;
+        }
+        CrushAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
+    }
+}

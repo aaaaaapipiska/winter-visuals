@@ -103,9 +103,12 @@ public final class TargetEspRenderer {
             } else if (style == 2) {
                 // 2: 3D-кристаллы острым концом к игроку (горизонталь + диагональ)
                 renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, alphaAnim);
-            } else {
+            } else if (style == 3) {
                 // 3: Круг со звездой под игроком + спираль пепла снизу вверх
                 renderStarAndAsh(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
+            } else {
+                // 4: Вращающиеся неоновые уголки по центру цели
+                renderRotatingCorners(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, fadeTarget.hurtTime, cr, cg, cb, alphaAnim);
             }
 
             BuiltBuffer built = buf.endNullable();
@@ -168,7 +171,6 @@ public final class TargetEspRenderer {
     private static void renderLightningAura(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
                                             float fx, float fy, float fz, float h, float radius, float timeSec,
                                             int cr, int cg, int cb, float alpha) {
-        // Разряды резко перещёлкиваются каждые ~55мс для живого эффекта электричества
         long seed = System.currentTimeMillis() / 55L;
         Random rnd = new Random(seed * 31337L);
 
@@ -198,11 +200,9 @@ public final class TargetEspRenderer {
                 );
 
                 if (prev != null) {
-                    // Внешний неоновый ореол молнии + яркое белое ядро
                     drawBeamSegment(buf, m, prev, cur, 0.048f, cr, cg, cb, Math.round(135f * alpha));
                     drawBeamSegment(buf, m, prev, cur, 0.017f, 255, 255, 255, Math.round(240f * alpha));
 
-                    // Случайные короткие ответвления искр
                     if (s > 1 && s < steps - 1 && rnd.nextFloat() < 0.28f) {
                         Vector3f fork = new Vector3f(
                                 cur.x + (rnd.nextFloat() - 0.5f) * 0.42f,
@@ -217,7 +217,6 @@ public final class TargetEspRenderer {
             }
         }
 
-        // Электрические вспышки в местах пробоя вокруг тела
         for (int i = 0; i < 6; i++) {
             float a = rnd.nextFloat() * 6.283f;
             float sy = fy + 0.2f + rnd.nextFloat() * (h - 0.35f);
@@ -236,7 +235,6 @@ public final class TargetEspRenderer {
         float orbitR = radius + 0.34f;
         Vector3f center = new Vector3f(cx, cy, cz);
 
-        // 1. Горизонтальная орбита — 4 кристалла остриями внутрь к цели
         int horizCount = 4;
         float horizAngle = timeSec * 2.2f;
         for (int i = 0; i < horizCount; i++) {
@@ -250,7 +248,6 @@ public final class TargetEspRenderer {
             drawPointedCrystal(buf, m, pos, center, 0.24f, 0.11f, 0.075f, cr, cg, cb, alpha);
         }
 
-        // 2. Диагональная орбита — 4 кристалла под наклоном 42°, также остриями строго к цели
         int diagCount = 4;
         float diagAngle = -timeSec * 2.65f;
         float tilt = (float) Math.toRadians(42.0);
@@ -262,7 +259,6 @@ public final class TargetEspRenderer {
         }
     }
 
-    // Острый 3D-кристалл, направленный вершиной строго от pos к targetCenter
     private static void drawPointedCrystal(BufferBuilder buf, Matrix4f m, Vector3f pos, Vector3f targetCenter,
                                            float tipLen, float tailLen, float halfWidth,
                                            int cr, int cg, int cb, float alpha) {
@@ -274,7 +270,6 @@ public final class TargetEspRenderer {
         Vector3f u = new Vector3f(dir).cross(refUp).normalize();
         Vector3f v = new Vector3f(dir).cross(u).normalize();
 
-        // Внешний светящийся контур + яркое ядро
         drawCrystalMesh(buf, m, pos, dir, u, v, tipLen * 1.28f, tailLen * 1.25f, halfWidth * 1.45f,
                 cr, cg, cb, Math.round(78f * alpha));
         drawCrystalMesh(buf, m, pos, dir, u, v, tipLen, tailLen, halfWidth,
@@ -306,12 +301,10 @@ public final class TargetEspRenderer {
             int sg = Math.round(g * shade);
             int sb = Math.round(b * shade);
 
-            // Длинная острая часть к игроку
             buf.vertex(m, tip.x, tip.y, tip.z).color(255, 255, 255, a);
             buf.vertex(m, p1.x, p1.y, p1.z).color(sr, sg, sb, a);
             buf.vertex(m, p2.x, p2.y, p2.z).color(sr, sg, sb, a);
 
-            // Короткая тыльная часть
             buf.vertex(m, tail.x, tail.y, tail.z).color(sr / 2, sg / 2, sb / 2, a / 2);
             buf.vertex(m, p2.x, p2.y, p2.z).color(sr, sg, sb, a);
             buf.vertex(m, p1.x, p1.y, p1.z).color(sr, sg, sb, a);
@@ -326,12 +319,10 @@ public final class TargetEspRenderer {
         float ringR = radius + 0.28f;
         float rot = timeSec * 1.15f;
 
-        // 1. Двойной светящийся круг под ногами
         drawFlatRing(buf, m, fx, y, fz, ringR - 0.055f, ringR + 0.055f, cr, cg, cb, Math.round(145f * alpha), 40);
         drawFlatRing(buf, m, fx, y + 0.004f, fz, ringR - 0.016f, ringR + 0.016f, 255, 255, 255, Math.round(225f * alpha), 40);
         drawFlatRing(buf, m, fx, y, fz, ringR * 0.84f, ringR * 0.88f, cr, cg, cb, Math.round(95f * alpha), 32);
 
-        // 2. Вписанная 5-конечная звезда внутри круга
         Vector3f[] starPts = new Vector3f[5];
         float starR = ringR * 0.94f;
         for (int i = 0; i < 5; i++) {
@@ -345,12 +336,11 @@ public final class TargetEspRenderer {
             drawFlatRibbonLine(buf, m, a, b, 0.015f, 255, 255, 255, Math.round(230f * alpha));
         }
 
-        // 3. Поднимающиеся снизу вверх спиралью частицы пепла/углей из круга
         int ashCount = 34;
         for (int i = 0; i < ashCount; i++) {
             float seed = i * 1.6180339f;
             float speed = 0.38f + (i % 5) * 0.07f;
-            float progress = (timeSec * speed + seed) % 1.0f; // 0 = круг внизу, 1 = верх над головой
+            float progress = (timeSec * speed + seed) % 1.0f;
 
             float spiralAngle = rot * 1.4f + progress * 6.8f + (float) (i * Math.PI * 2.0 / 6.0);
             float curR = ringR * (0.94f - 0.28f * progress) + (float) Math.sin(progress * 9.0f + seed) * 0.06f;
@@ -363,10 +353,81 @@ public final class TargetEspRenderer {
                     : (progress > 0.70f ? (1.0f - (progress - 0.70f) / 0.30f) : 1.0f);
             float ashSize = (0.045f + (i % 3) * 0.018f) * (1.0f - 0.35f * progress);
 
-            // Пепел с мягким тлеющим цветным ореолом и белой искрой в центре
             drawGlowDisc(buf, m, right, up, px, py, pz, ashSize * 2.2f, cr, cg, cb, Math.round(115f * fade * alpha));
             drawGlowDisc(buf, m, right, up, px, py, pz, ashSize * 0.85f, 255, 245, 240, Math.round(195f * fade * alpha));
         }
+    }
+
+    // ==================== 4. ВРАЩАЮЩИЕСЯ НЕОНОВЫЕ УГОЛКИ ====================
+    private static void renderRotatingCorners(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
+                                              float cx, float cy, float cz, float radius, float timeSec,
+                                              int hurtTime, int cr, int cg, int cb, float alpha) {
+        float hurtT = MathHelper.clamp(hurtTime / 10.0f, 0.0f, 1.0f);
+        int r = Math.round(cr + (255 - cr) * hurtT * 0.75f);
+        int g = Math.round(cg + (55 - cg) * hurtT * 0.55f);
+        int b = Math.round(cb + (70 - cb) * hurtT * 0.55f);
+
+        float spin = timeSec * 1.65f + (float) Math.sin(timeSec * 2.2f) * 0.28f;
+        float pulse = 1.0f + 0.06f * (float) Math.sin(timeSec * 4.8f) + hurtT * 0.16f;
+        float half = Math.max(0.46f, radius * 0.76f) * pulse * (0.78f + 0.22f * alpha);
+        float armLen = half * 0.52f;
+
+        float cs = (float) Math.cos(spin);
+        float sn = (float) Math.sin(spin);
+        Vector3f u = new Vector3f(right.x * cs + up.x * sn, right.y * cs + up.y * sn, right.z * cs + up.z * sn);
+        Vector3f v = new Vector3f(-right.x * sn + up.x * cs, -right.y * sn + up.y * cs, -right.z * sn + up.z * cs);
+
+        int[][] corners = {{1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+        for (int[] c : corners) {
+            float sx = c[0];
+            float sy = c[1];
+
+            // Мягкое неоновое свечение в точке уголка
+            float gx = cx + u.x * (sx * half) + v.x * (sy * half);
+            float gy = cy + u.y * (sx * half) + v.y * (sy * half);
+            float gz = cz + u.z * (sx * half) + v.z * (sy * half);
+            drawGlowDisc(buf, m, right, up, gx, gy, gz, 0.12f * pulse, r, g, b, Math.round(85f * alpha));
+
+            // 3 слоя без нахлёста на сгибе: ореол -> неон -> яркое белое ядро
+            drawCornerBracket(buf, m, u, v, cx, cy, cz, sx, sy, half, armLen, 0.044f, r, g, b, Math.round(68f * alpha));
+            drawCornerBracket(buf, m, u, v, cx, cy, cz, sx, sy, half, armLen, 0.021f, r, g, b, Math.round(200f * alpha));
+            drawCornerBracket(buf, m, u, v, cx, cy, cz, sx, sy, half, armLen, 0.008f, 255, 255, 255, Math.round(240f * alpha));
+        }
+    }
+
+    private static void drawCornerBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                          float cx, float cy, float cz, float sx, float sy,
+                                          float half, float armLen, float thick,
+                                          int r, int g, int b, int a) {
+        if (a <= 1) return;
+        // Горизонтальное плечо включает сам угол
+        drawBillboardRect(buf, m, u, v, cx, cy, cz,
+                sx * (half - armLen), sy * half - thick,
+                sx * (half + thick), sy * half + thick,
+                r, g, b, a);
+        // Вертикальное плечо стыкуется точно к внутреннему краю угла без перекрытия
+        drawBillboardRect(buf, m, u, v, cx, cy, cz,
+                sx * half - thick, sy * (half - armLen),
+                sx * half + thick, sy * (half - thick),
+                r, g, b, a);
+    }
+
+    private static void drawBillboardRect(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                          float cx, float cy, float cz,
+                                          float x0, float y0, float x1, float y1,
+                                          int r, int g, int b, int a) {
+        float ax = cx + u.x * x0 + v.x * y0, ay = cy + u.y * x0 + v.y * y0, az = cz + u.z * x0 + v.z * y0;
+        float bx = cx + u.x * x1 + v.x * y0, by = cy + u.y * x1 + v.y * y0, bz = cz + u.z * x1 + v.z * y0;
+        float dx = cx + u.x * x1 + v.x * y1, dy = cy + u.y * x1 + v.y * y1, dz = cz + u.z * x1 + v.z * y1;
+        float ex = cx + u.x * x0 + v.x * y1, ey = cy + u.y * x0 + v.y * y1, ez = cz + u.z * x0 + v.z * y1;
+
+        buf.vertex(m, ax, ay, az).color(r, g, b, a);
+        buf.vertex(m, bx, by, bz).color(r, g, b, a);
+        buf.vertex(m, dx, dy, dz).color(r, g, b, a);
+
+        buf.vertex(m, ax, ay, az).color(r, g, b, a);
+        buf.vertex(m, dx, dy, dz).color(r, g, b, a);
+        buf.vertex(m, ex, ey, ez).color(r, g, b, a);
     }
 
     // ==================== ОБЩИЕ ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ====================

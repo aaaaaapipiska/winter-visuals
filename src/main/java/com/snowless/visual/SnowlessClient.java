@@ -16,6 +16,7 @@ import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.ImpactOverlayScreen;
 import com.snowless.visual.ui.SwapWheelScreen;
 import com.snowless.visual.util.AutoCritHelper;
+import com.snowless.visual.util.CrushAuraController;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
@@ -45,6 +46,7 @@ public class SnowlessClient implements ClientModInitializer {
     private static KeyBinding inspectKey;
     private static KeyBinding swapKey;
     private static KeyBinding zoomKey;
+    private static KeyBinding crushAuraKey;
     private static boolean optionsSynced = false;
 
     @Override
@@ -64,6 +66,7 @@ public class SnowlessClient implements ClientModInitializer {
         inspectKey = registerKey("key.snowless.inspect", CONFIG.keyInspect);
         swapKey = registerKey("key.snowless.swap", CONFIG.keySwap);
         zoomKey = registerKey("key.snowless.zoom", CONFIG.keyZoom);
+        crushAuraKey = registerKey("key.snowless.crush_aura", CONFIG.keyCrushAura);
     }
 
     private static KeyBinding registerKey(String translationKey, int keyCode) {
@@ -76,7 +79,10 @@ public class SnowlessClient implements ClientModInitializer {
     }
 
     private static void registerTickEvents() {
-        ClientTickEvents.START_CLIENT_TICK.register(ImpactModeController::onStartTick);
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            ImpactModeController.onStartTick(client);
+            CrushAuraController.onStartTick(client);
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!optionsSynced && client.options != null) {
@@ -121,6 +127,11 @@ public class SnowlessClient implements ClientModInitializer {
         while (impactKey.wasPressed()) {
             if (client.currentScreen == null && client.player != null) {
                 ImpactModeController.toggle(client);
+            }
+        }
+        while (crushAuraKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) {
+                CrushAuraController.toggle(client);
             }
         }
         while (inspectKey.wasPressed()) {
@@ -199,6 +210,10 @@ public class SnowlessClient implements ClientModInitializer {
         return (CONFIG != null && CONFIG.keyZoom == keyCode) || (zoomKey != null && zoomKey.matchesKey(keyCode, scanCode));
     }
 
+    public static boolean matchesCrushAuraKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyCrushAura == keyCode) || (crushAuraKey != null && crushAuraKey.matchesKey(keyCode, scanCode));
+    }
+
     public static void applyKeybindsFromConfig() {
         if (CONFIG == null) return;
         setKey(guiKey, CONFIG.keyGui);
@@ -207,6 +222,7 @@ public class SnowlessClient implements ClientModInitializer {
         setKey(inspectKey, CONFIG.keyInspect);
         setKey(swapKey, CONFIG.keySwap);
         setKey(zoomKey, CONFIG.keyZoom);
+        setKey(crushAuraKey, CONFIG.keyCrushAura);
         KeyBinding.updateKeysByCode();
     }
 

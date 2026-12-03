@@ -17,7 +17,9 @@
     "CameraMixin",
     "EntityMixin",
     "EntityRenderDispatcherMixin",
-    "ClientPlayNetworkHandlerMixin"
+    "ClientPlayNetworkHandlerMixin",
+    "MinecraftClientMixin",
+    "ClientPlayerEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1

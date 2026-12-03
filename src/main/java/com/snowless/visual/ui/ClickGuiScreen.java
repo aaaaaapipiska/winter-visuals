@@ -3,6 +3,7 @@ package com.snowless.visual.ui;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.KillEffectRenderer;
+import com.snowless.visual.util.CrushAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
@@ -315,8 +316,32 @@ public class ClickGuiScreen extends Screen {
                 () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
         modules.add(ModuleItem.toggle("Окно нокбэка", Category.IMPACT,
                 () -> c.impactKnockbackPause, v -> { c.impactKnockbackPause = v; c.save(); }));
-                
-        // 3. Помощь новичкам и FunTime
+
+        // 3. Помощь новичкам, Crush Aura и FunTime
+        modules.add(ModuleItem.toggle("Crush Aura", Category.HELPER,
+                CrushAuraController::isEnabled, v -> {
+                    if (v != CrushAuraController.isEnabled()) {
+                        CrushAuraController.toggle(MinecraftClient.getInstance());
+                    }
+                }));
+        modules.add(ModuleItem.slider("Crush FOV", Category.HELPER,
+                () -> (c.getCrushAuraFov() - 15.0f) / 60.0f,
+                t -> c.crushAuraFov = 15.0f + (float) t * 60.0f,
+                () -> Math.round(c.getCrushAuraFov()) + "°"));
+        modules.add(ModuleItem.slider("Crush дистанция", Category.HELPER,
+                () -> (c.getCrushAuraRange() - 2.50f) / 0.50f,
+                t -> c.crushAuraRange = 2.50f + (float) t * 0.50f,
+                () -> String.format(Locale.US, "%.2f бл", c.getCrushAuraRange())));
+        modules.add(ModuleItem.slider("Crush мин. КД", Category.HELPER,
+                () -> c.getCrushAuraMinCd(),
+                t -> c.crushAuraMinCd = (float) t,
+                () -> Math.round(c.getCrushAuraMinCd() * 100f) + "%"));
+        modules.add(ModuleItem.toggle("Crush MoveFix", Category.HELPER,
+                () -> c.crushAuraMoveFix, v -> { c.crushAuraMoveFix = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Crush проверка стен", Category.HELPER,
+                () -> c.crushAuraWallCheck, v -> { c.crushAuraWallCheck = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Crush не сбивать крит", Category.HELPER,
+                () -> c.crushAuraSmartCrit, v -> { c.crushAuraSmartCrit = v; c.save(); }));
         modules.add(ModuleItem.toggle("Авто-крит (зажми ЛКМ)", Category.HELPER,
                 () -> c.autoCritHold, v -> { c.autoCritHold = v; c.save(); }));
         modules.add(ModuleItem.toggle("Ждать падения (криты)", Category.HELPER,
@@ -458,6 +483,14 @@ public class ClickGuiScreen extends Screen {
         // 7. Интерфейс
         modules.add(ModuleItem.toggle("HUD и Target HUD", Category.HUD,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Watermark (инфо)", Category.HUD,
+                () -> c.hudWatermark, v -> { c.hudWatermark = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Список Hotkeys", Category.HUD,
+                () -> c.hudHotkeys, v -> { c.hudHotkeys = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Список Cooldowns", Category.HUD,
+                () -> c.hudCooldowns, v -> { c.hudCooldowns = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Эффекты зелий", Category.HUD,
+                () -> c.hudPotions, v -> { c.hudPotions = v; c.save(); }));
         modules.add(ModuleItem.toggle("Панель Impact слева", Category.HUD,
                 () -> c.impactOverlayHud, v -> { c.impactOverlayHud = v; c.save(); }));
         modules.add(ModuleItem.toggle("Кастом прицел", Category.HUD,
@@ -472,7 +505,7 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.floorMod(c.inventoryColorIndex, SnowlessConfig.INV_COLORS.length),
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
-                modules.add(ModuleItem.toggle("Кастом сердца", Category.HUD,
+        modules.add(ModuleItem.toggle("Кастом сердца", Category.HUD,
                 () -> c.customHearts, v -> { c.customHearts = v; c.save(); }));
         modules.add(ModuleItem.color("Цвет сердец", Category.HUD, SnowlessConfig.HEART_COLORS,
                 () -> Math.floorMod(c.heartColorIndex, SnowlessConfig.HEART_COLORS.length),
@@ -490,6 +523,8 @@ public class ClickGuiScreen extends Screen {
         // 8. Бинды (переназначение клавиш прямо в меню)
         modules.add(ModuleItem.bind("Impact Mode", Category.BINDS,
                 () -> c.keyImpact, k -> { c.keyImpact = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        modules.add(ModuleItem.bind("Crush Aura", Category.BINDS,
+                () -> c.keyCrushAura, k -> { c.keyCrushAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         modules.add(ModuleItem.bind("Курсор (Панель Impact)", Category.BINDS,
                 () -> c.keyCursor, k -> { c.keyCursor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         modules.add(ModuleItem.bind("Открыть меню", Category.BINDS,
