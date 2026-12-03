@@ -47,19 +47,41 @@ public final class ImpactModeController {
         }
     }
 
+    private static class DelayedSample {
+        final double x, y, z;
+        final double vx, vy, vz;
+        final float width, height;
+
+        DelayedSample(double x, double y, double z, double vx, double vy, double vz, float width, float height) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.vx = vx;
+            this.vy = vy;
+            this.vz = vz;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
     private static final Pattern VALID_MC_NAME = Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
 
+    // Лимиты под FunTime (GrimAC + ML)
+    private static final double FUNTIME_MAX_ATTACK_REACH = 2.90;
+    private static final float MAX_HUMAN_YAW_DEG_PER_SEC = 460.0f;
+    private static final float MAX_HUMAN_PITCH_DEG_PER_SEC = 295.0f;
+
     private static final double[][] FOCUS_ZONES = {
-            {  0.08, 0.83 },
-            { -0.64, 0.68 },
-            {  0.64, 0.68 },
-            { -0.54, 0.48 },
-            {  0.54, 0.48 },
-            { -0.24, 0.60 }
+            {  0.08, 0.81 },
+            { -0.58, 0.67 },
+            {  0.58, 0.67 },
+            { -0.48, 0.49 },
+            {  0.48, 0.49 },
+            { -0.22, 0.59 }
     };
 
     private static final Random RANDOM = new Random();
-    private static final Deque<TargetSnapshot> HISTORY = new ArrayDeque<>(32);
+    private static final Deque<TargetSnapshot> HISTORY = new ArrayDeque<>(40);
 
     private static boolean enabled = false;
     private static State state = State.IDLE;
@@ -73,6 +95,11 @@ public final class ImpactModeController {
     private static double yawRemainder = 0.0;
     private static double pitchRemainder = 0.0;
 
+    // Учёт применённых GCD-шагов за текущий тик (защита от AimPitchZero и резкого скачка за 1 тик)
+    private static long tickAppliedStepsX = 0L;
+    private static long tickAppliedStepsY = 0L;
+    private static long pitchArcSign = 1L;
+
     private static long lastFrameNanos = System.nanoTime();
     private static long lastSnapshotMs = 0L;
     private static long lastVisibleMs = 0L;
@@ -82,9 +109,9 @@ public final class ImpactModeController {
 
     private static int currentZoneIdx = 0;
     private static double curFocusSide = 0.0;
-    private static double curFocusHeight = 0.72;
+    private static double curFocusHeight = 0.68;
     private static double targetFocusSide = 0.0;
-    private static double targetFocusHeight = 0.78;
+    private static double targetFocusHeight = 0.72;
     private static long nextZoneShiftMs = 0L;
 
     private static int hitsSinceSlip = 0;
@@ -99,8 +126,8 @@ public final class ImpactModeController {
     private static long knockedTimeMs = 0L;
 
     private static long nextAttackEarliestMs = 0L;
-    private static float nextCritCooldown = 0.94f;
-    private static float nextComboCooldown = 0.86f;
+    private static float nextCritCooldown = 0.945f;
+    private static float nextComboCooldown = 0.875f;
 
     private ImpactModeController() {}
 
@@ -118,6 +145,9 @@ public final class ImpactModeController {
         pitchRemainder = 0.0;
         smoothRelYawVel = 0.0f;
         smoothRelPitchVel = 0.0f;
+        tickAppliedStepsX = 0L;
+        tickAppliedStepsY = 0L;
+        pitchArcSign = RANDOM.nextBoolean() ? 1L : -1L;
         lastFrameNanos = System.nanoTime();
         long now = System.currentTimeMillis();
         randomizeTimers(now);
@@ -133,6 +163,23 @@ public final class ImpactModeController {
         }
     }
 
+    public static void onServerTeleport(ClientPlayerEntity player) {
+        HISTORY.clear();
+        yawVel = 0.0f;
+        pitchVel = 0.0f;
+        smoothRelYawVel = 0.0f;
+        smoothRelPitchVel = 0.0f;
+        yawRemainder = 0.0;
+        pitchRemainder = 0.0;
+        tickAppliedStepsX = 0L;
+        tickAppliedStepsY = 0L;
+        knockedAirborne = false;
+        if (enabled) {
+            lockedTarget = null;
+            state = State.IDLE;
+        }
+    }
+
     private static void lockOn(ClientPlayerEntity player, LivingEntity target, long nowMs) {
         lockedTarget = target;
         state = State.TRACKING;
@@ -144,6 +191,7 @@ public final class ImpactModeController {
         hitsSinceSlip = 0;
         nextSlipHitCount = 5 + RANDOM.nextInt(3);
         microSlipUntilMs = 0L;
+        pitchArcSign = RANDOM.nextBoolean() ? 1L : -1L;
         pickNextFocusZone(nowMs, true);
 
         HISTORY.clear();
@@ -195,12 +243,13 @@ public final class ImpactModeController {
 
     private static void onHitConfirmed(long nowMs) {
         pickNextFocusZone(nowMs, false);
+        pitchArcSign = RANDOM.nextBoolean() ? 1L : -1L;
         hitsSinceSlip++;
         if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.impactOrganicNoise && hitsSinceSlip >= nextSlipHitCount) {
             hitsSinceSlip = 0;
             nextSlipHitCount = 5 + RANDOM.nextInt(3);
             microSlipSign = RANDOM.nextBoolean() ? 1.0 : -1.0;
-            microSlipUntilMs = nowMs + 140L + RANDOM.nextInt(55);
+            microSlipUntilMs = nowMs + 135L + RANDOM.nextInt(65);
         }
     }
 
@@ -221,14 +270,14 @@ public final class ImpactModeController {
         if (nextIdx == 0 || nextIdx == 5) {
             baseSide = (RANDOM.nextBoolean() ? 1.0 : -1.0) * Math.abs(baseSide);
         }
-        targetFocusSide = MathHelper.clamp(baseSide + (RANDOM.nextDouble() - 0.5) * 0.22, -0.76, 0.76);
-        targetFocusHeight = MathHelper.clamp(baseHeight + (RANDOM.nextDouble() - 0.5) * 0.09, 0.36, 0.87);
+        targetFocusSide = MathHelper.clamp(baseSide + RANDOM.nextGaussian() * 0.11, -0.72, 0.72);
+        targetFocusHeight = MathHelper.clamp(baseHeight + RANDOM.nextGaussian() * 0.045, 0.36, 0.85);
 
         if (startOnHead) {
             curFocusSide = targetFocusSide;
             curFocusHeight = targetFocusHeight;
         }
-        nextZoneShiftMs = nowMs + 420L + RANDOM.nextInt(430);
+        nextZoneShiftMs = nowMs + 440L + RANDOM.nextInt(460);
     }
 
     public static boolean isEnabled() { return enabled; }
@@ -249,6 +298,7 @@ public final class ImpactModeController {
         return (lockedTarget != null && lockedTarget.isAlive()) ? lockedTarget.getName().getString() : "";
     }
 
+    // FIX #1: ослабленный ввод мыши проходит через точную GCD-квантизацию (без слома сетки * 0.28)
     public static boolean onUserMouseMove(ClientPlayerEntity player, double cursorDeltaX, double cursorDeltaY) {
         if (!isTracking() || player == null) return false;
         float threshold = SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getImpactOverrideThreshold() : 60.0f;
@@ -259,16 +309,14 @@ public final class ImpactModeController {
             return false;
         }
 
-        applyingRotation = true;
-        try {
-            player.changeLookDirection(cursorDeltaX * 0.28, cursorDeltaY * 0.28);
-        } finally {
-            applyingRotation = false;
-        }
+        MinecraftClient client = MinecraftClient.getInstance();
+        float degX = (float) (cursorDeltaX * 0.28 * 0.15);
+        float degY = (float) (cursorDeltaY * 0.28 * 0.15);
+        applyQuantizedDelta(client, player, degX, degY, false);
         return true;
     }
 
-    // Вызывается в START_CLIENT_TICK (до sendMovementPackets — без флага Post)
+    // Вызывается в START_CLIENT_TICK (строго ДО sendMovementPackets — без флага Post)
     public static void onStartTick(MinecraftClient client) {
         if (!enabled || lockedTarget == null) return;
         if (client == null || client.player == null || client.world == null || client.currentScreen != null) return;
@@ -278,6 +326,9 @@ public final class ImpactModeController {
     }
 
     public static void tick(MinecraftClient client) {
+        tickAppliedStepsX = 0L;
+        tickAppliedStepsY = 0L;
+
         if (client == null || client.player == null || client.world == null) {
             enabled = false;
             lockedTarget = null;
@@ -297,9 +348,9 @@ public final class ImpactModeController {
                 knockedAirborne = true;
             }
             if (cfg != null && cfg.impactKnockbackPause) {
-                long pause = 95L + RANDOM.nextInt(55);
+                long pause = Math.round(MathHelper.clamp(125.0 + RANDOM.nextGaussian() * 25.0, 85.0, 185.0));
                 knockbackUntilMs = now + pause;
-                knockbackRecoverEndMs = knockbackUntilMs + 75L;
+                knockbackRecoverEndMs = knockbackUntilMs + 85L;
             }
         }
         lastHurtTime = player.hurtTime;
@@ -320,7 +371,7 @@ public final class ImpactModeController {
             return;
         }
 
-        if (client.currentScreen != null) {
+        if (client.currentScreen != null || isUnsafeState(player)) {
             yawVel = 0.0f;
             pitchVel = 0.0f;
             return;
@@ -341,14 +392,15 @@ public final class ImpactModeController {
                         now, lockedTarget.getX(), lockedTarget.getY(), lockedTarget.getZ(),
                         lockedTarget.getWidth(), lockedTarget.getHeight()
                 ));
-                while (HISTORY.size() > 28) HISTORY.removeFirst();
+                while (HISTORY.size() > 36) HISTORY.removeFirst();
             }
 
             if (now >= nextReactionShiftMs) {
-                int baseMs = cfg != null ? cfg.getImpactReactionMs() : 25;
-                int spread = Math.max(0, Math.round(baseMs * 0.22f));
-                reactionJitterMs = spread > 0 ? Math.round(MathHelper.clamp(RANDOM.nextGaussian() * (spread * 0.5), -spread, spread)) : 0L;
-                nextReactionShiftMs = now + 700L + RANDOM.nextInt(600);
+                // Минимальная человеческая задержка реакции даже если в слайдере стоит 0
+                int baseMs = Math.max(45, cfg != null ? cfg.getImpactReactionMs() : 45);
+                int spread = Math.max(8, Math.round(baseMs * 0.25f));
+                reactionJitterMs = Math.round(MathHelper.clamp(RANDOM.nextGaussian() * (spread * 0.55), -spread, spread));
+                nextReactionShiftMs = now + 680L + RANDOM.nextInt(620);
             }
 
             if (now >= nextZoneShiftMs) {
@@ -362,18 +414,25 @@ public final class ImpactModeController {
         }
     }
 
+    private static boolean isUnsafeState(ClientPlayerEntity player) {
+        return player.isSpectator()
+                || player.isGliding()
+                || player.isSwimming()
+                || player.isClimbing()
+                || player.hasVehicle();
+    }
+
     private static void tickCombatActions(MinecraftClient client, ClientPlayerEntity player, SnowlessConfig cfg, long now) {
         if (cfg == null || lockedTarget == null || client.interactionManager == null) return;
         if (!cfg.impactAutoAttack && !cfg.impactRecrit) return;
-        if (player.isUsingItem() || player.isSpectator() || player.isGliding()) return;
+        if (player.isUsingItem() || isUnsafeState(player)) return;
         if (now < microSlipUntilMs) return;
 
-        // Бьём только если ванильный луч попал именно в lockedTarget и не перекрыт чужой сущностью
-        if (!(client.crosshairTarget instanceof EntityHitResult ehr)
-                || ehr.getEntity().getId() != lockedTarget.getId()) {
-            return;
-        }
-        if (isOccludedByOtherEntity(client, player, lockedTarget)) {
+        // Не бьём в активные кадры неуязвимости врага (меньше пустых кликов для ML)
+        if (lockedTarget.hurtTime > 1) return;
+
+        // FIX #3: живой точный рейкаст (до 2.90 бл, с обрезкой об стены и проверкой чужих хитбоксов/ботов)
+        if (!exactRayHitsOnlyTarget(client, player, lockedTarget, FUNTIME_MAX_ATTACK_REACH, cfg.impactWallCheck)) {
             return;
         }
 
@@ -386,9 +445,8 @@ public final class ImpactModeController {
         boolean fallingNow = airborne && player.fallDistance > 0.07f && player.getVelocity().y < -0.04;
         float cd = player.getAttackCooldownProgress(0.5f);
 
-        // Без ручного setSprinting(false) перед attackEntity — не ломаем Grim Simulation/Sprint
         if (cfg.impactRecrit && knockedAirborne && canCritEnvironment) {
-            if (fallingNow && cd >= Math.max(0.90f, nextCritCooldown) && now >= nextAttackEarliestMs) {
+            if (fallingNow && cd >= Math.max(0.91f, nextCritCooldown) && now >= nextAttackEarliestMs) {
                 executeHit(client, player, lockedTarget, true, now);
                 knockedAirborne = false;
                 return;
@@ -417,29 +475,53 @@ public final class ImpactModeController {
         player.swingHand(Hand.MAIN_HAND);
         onHitConfirmed(now);
 
-        // Гауссов разброс КД и паузы вместо равномерного Random (под ML-анализ таймингов)
-        nextCritCooldown = (float) MathHelper.clamp(0.945 + RANDOM.nextGaussian() * 0.022, 0.90, 0.995);
-        nextComboCooldown = (float) MathHelper.clamp(0.865 + RANDOM.nextGaussian() * 0.038, 0.78, 0.96);
-        long delay = Math.round(MathHelper.clamp((isCrit ? 325.0 : 305.0) + RANDOM.nextGaussian() * 34.0, 260.0, 420.0));
+        // Гауссово распределение интервалов и КД
+        nextCritCooldown = (float) MathHelper.clamp(0.95 + RANDOM.nextGaussian() * 0.022, 0.905, 0.995);
+        nextComboCooldown = (float) MathHelper.clamp(0.88 + RANDOM.nextGaussian() * 0.036, 0.80, 0.965);
+        long delay = Math.round(MathHelper.clamp((isCrit ? 340.0 : 320.0) + RANDOM.nextGaussian() * 38.0, 270.0, 445.0));
         nextAttackEarliestMs = now + delay;
     }
 
-    private static boolean isOccludedByOtherEntity(MinecraftClient client, ClientPlayerEntity player, LivingEntity target) {
-        Vec3d eye = player.getEyePos();
-        Vec3d end = eye.add(player.getRotationVec(1.0f).multiply(3.1));
-        Optional<Vec3d> hitTarget = target.getBoundingBox().expand(0.05).raycast(eye, end);
-        if (hitTarget.isEmpty()) return true;
+    private static boolean exactRayHitsOnlyTarget(
+            MinecraftClient client, ClientPlayerEntity player, LivingEntity target,
+            double maxRange, boolean checkBlocks
+    ) {
+        if (client == null || client.world == null || player == null || target == null) return false;
 
-        double targetDistSq = eye.squaredDistanceTo(hitTarget.get());
-        Box search = new Box(eye, hitTarget.get()).expand(0.35);
-        for (Entity other : client.world.getOtherEntities(player, search, e -> !e.isSpectator() && e.canHit())) {
-            if (other == target || other instanceof ArmorStandEntity) continue;
-            Optional<Vec3d> otherHit = other.getBoundingBox().expand(other.getTargetingMargin()).raycast(eye, hitTarget.get());
-            if (otherHit.isPresent() && eye.squaredDistanceTo(otherHit.get()) < targetDistSq - 0.01) {
-                return true;
+        Vec3d eye = player.getEyePos();
+        Vec3d dir = player.getRotationVec(1.0f);
+        Vec3d end = eye.add(dir.multiply(maxRange + 0.01));
+        double maxDistSq = (maxRange + 0.01) * (maxRange + 0.01);
+
+        if (checkBlocks) {
+            BlockHitResult blockHit = client.world.raycast(new RaycastContext(
+                    eye, end, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, player
+            ));
+            if (blockHit.getType() == HitResult.Type.BLOCK) {
+                double bDistSq = eye.squaredDistanceTo(blockHit.getPos());
+                if (bDistSq < maxDistSq) {
+                    maxDistSq = bDistSq;
+                    end = blockHit.getPos();
+                }
             }
         }
-        return false;
+
+        Box targetBox = target.getBoundingBox().expand(-0.02, -0.02, -0.02);
+        Optional<Vec3d> targetHit = targetBox.raycast(eye, end);
+        if (targetHit.isEmpty()) return false;
+
+        double targetDistSq = eye.squaredDistanceTo(targetHit.get());
+        if (targetDistSq > maxDistSq) return false;
+
+        Box search = new Box(eye, targetHit.get()).expand(0.35);
+        for (Entity other : client.world.getOtherEntities(player, search, e -> !e.isSpectator() && e.canHit())) {
+            if (other == target || other instanceof ArmorStandEntity) continue;
+            Optional<Vec3d> otherHit = other.getBoundingBox().expand(other.getTargetingMargin()).raycast(eye, targetHit.get());
+            if (otherHit.isPresent() && eye.squaredDistanceTo(otherHit.get()) < targetDistSq - 0.01) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static void onRenderFrame(float tickDelta) {
@@ -470,17 +552,17 @@ public final class ImpactModeController {
             float decay = (float) Math.exp(-15.5 * dt);
             yawVel *= decay;
             pitchVel *= decay;
-            if (Math.hypot(yawVel, pitchVel) < 2.5) {
+            if (Math.hypot(yawVel, pitchVel) < 2.2) {
                 yawVel = 0.0f;
                 pitchVel = 0.0f;
                 state = State.IDLE;
                 return;
             }
-            applyQuantizedDelta(client, player, yawVel * dt, pitchVel * dt);
+            applyQuantizedDelta(client, player, yawVel * dt, pitchVel * dt, true);
             return;
         }
 
-        if (cfg != null && cfg.impactPauseOnUse && player.isUsingItem()) {
+        if (isUnsafeState(player) || (cfg != null && cfg.impactPauseOnUse && player.isUsingItem())) {
             dampVelocities(client, player, dt);
             return;
         }
@@ -499,26 +581,27 @@ public final class ImpactModeController {
             }
         }
 
-        int reactionMs = cfg != null ? cfg.getImpactReactionMs() : 25;
-        TargetSnapshot sample = sampleTargetPosition(lockedTarget, tickDelta, nowMs, reactionMs);
+        // Минимальная человеческая задержка 45 мс для позиции И скорости цели (убирает 0ms-реакцию на стрейфы)
+        int reactionMs = Math.max(45, cfg != null ? cfg.getImpactReactionMs() : 45);
+        DelayedSample sample = sampleDelayedTarget(lockedTarget, tickDelta, nowMs, reactionMs);
 
         double dxCenter = sample.x - eye.x;
         double dzCenter = sample.z - eye.z;
         double horizDist = Math.max(0.001, Math.hypot(dxCenter, dzCenter));
 
         float distFactor;
-        if (horizDist < 0.34) {
-            distFactor = 0.12f;
-        } else if (horizDist < 0.75) {
-            distFactor = 0.12f + 0.88f * (float) ((horizDist - 0.34) / 0.41);
+        if (horizDist < 0.36) {
+            distFactor = 0.10f;
+        } else if (horizDist < 0.78) {
+            distFactor = 0.10f + 0.90f * (float) ((horizDist - 0.36) / 0.42);
         } else {
             distFactor = 1.0f;
         }
 
-        float smooth = cfg != null ? cfg.getImpactSmooth() : 0.84f;
-        float sens = cfg != null ? cfg.getImpactSens() : 1.45f;
+        float smooth = cfg != null ? cfg.getImpactSmooth() : 0.76f;
+        float sens = Math.min(1.85f, cfg != null ? cfg.getImpactSens() : 1.25f);
 
-        double glide = 1.0 - Math.exp(-6.5 * dt);
+        double glide = 1.0 - Math.exp(-5.8 * dt);
         curFocusSide += (targetFocusSide - curFocusSide) * glide;
         curFocusHeight += (targetFocusHeight - curFocusHeight) * glide;
 
@@ -535,8 +618,8 @@ public final class ImpactModeController {
 
         boolean inMicroSlip = nowMs < microSlipUntilMs;
         double sideFactor = inMicroSlip
-                ? microSlipSign * 1.08
-                : curFocusSide * 0.72 * strafeTighten;
+                ? microSlipSign * 1.06
+                : curFocusSide * 0.68 * strafeTighten;
 
         double aimX = sample.x + rightX * (halfW * sideFactor);
         double aimZ = sample.z + rightZ * (halfW * sideFactor);
@@ -544,8 +627,8 @@ public final class ImpactModeController {
 
         double tSec = (nowMs % 600000L) / 1000.0;
         if (cfg == null || cfg.impactOrganicNoise) {
-            double sideNoise = fbm1D(tSec * 1.75 + 11.7) * halfW * 0.16;
-            double vertNoise = fbm1D(tSec * 1.35 + 47.3) * h * 0.055;
+            double sideNoise = fbm1D(tSec * 1.55 + 11.7) * halfW * 0.18;
+            double vertNoise = fbm1D(tSec * 1.20 + 47.3) * h * 0.06;
             aimX += rightX * sideNoise;
             aimZ += rightZ * sideNoise;
             aimY += vertNoise;
@@ -555,7 +638,7 @@ public final class ImpactModeController {
             double safeMargin = halfW * 0.22;
             aimX = MathHelper.clamp(aimX, box.minX + safeMargin, box.maxX - safeMargin);
             aimZ = MathHelper.clamp(aimZ, box.minZ + safeMargin, box.maxZ - safeMargin);
-            aimY = MathHelper.clamp(aimY, box.minY + h * 0.28, box.maxY - h * 0.09);
+            aimY = MathHelper.clamp(aimY, box.minY + h * 0.28, box.maxY - h * 0.10);
         }
 
         double dx = aimX - eye.x;
@@ -571,18 +654,27 @@ public final class ImpactModeController {
 
         float yawErr = MathHelper.wrapDegrees(targetYaw - curYaw);
         float pitchErr = targetPitch - curPitch;
+        float totalErr = (float) Math.hypot(yawErr, pitchErr);
 
-        float maxFov = cfg != null ? cfg.getImpactFov() : 145.0f;
-        if (maxFov < 179.0f && Math.hypot(yawErr, pitchErr) > maxFov) {
+        float maxFov = cfg != null ? cfg.getImpactFov() : 120.0f;
+        if (maxFov < 179.0f && totalErr > maxFov) {
             dampVelocities(client, player, dt);
             return;
         }
 
+        // FIX #2: реальная человеческая мёртвая зона внутри хитбокса (убирает постоянное микро-прилипание)
         Vec3d rayEnd = eye.add(player.getRotationVec(tickDelta).multiply(horizDist + 1.2));
-        Box innerHitbox = box.expand(-0.06, -0.07, -0.06);
+        Box innerHitbox = box.expand(-0.07, -0.08, -0.07);
         boolean onHitboxNow = innerHitbox.raycast(eye, rayEnd).isPresent();
 
-        float insideRelax = (onHitboxNow && !inMicroSlip && roughYawErr < 10.0f) ? 0.52f : 1.0f;
+        if (onHitboxNow && !inMicroSlip && totalErr < 2.1f) {
+            dampVelocities(client, player, dt);
+            return;
+        }
+
+        float insideRelax = (onHitboxNow && !inMicroSlip)
+                ? MathHelper.clamp((totalErr - 2.1f) / 7.5f, 0.18f, 0.65f)
+                : 1.0f;
         if (inMicroSlip) {
             insideRelax = 0.42f;
         }
@@ -591,52 +683,52 @@ public final class ImpactModeController {
         boolean fallingForRecrit = knockedAirborne && player.getVelocity().y <= 0.02;
         if (!fallingForRecrit) {
             if (nowMs < knockbackUntilMs) {
-                kbFactor = 0.38f;
+                kbFactor = 0.34f;
             } else if (nowMs < knockbackRecoverEndMs) {
                 float t = (float) (nowMs - knockbackUntilMs) / Math.max(1f, (float) (knockbackRecoverEndMs - knockbackUntilMs));
-                kbFactor = 0.38f + 0.62f * t;
+                kbFactor = 0.34f + 0.66f * t;
             }
         }
 
         float strength = distFactor * kbFactor * insideRelax;
 
-        double tvx = (lockedTarget.getX() - lockedTarget.prevX) * 20.0;
-        double tvy = (lockedTarget.getY() - lockedTarget.prevY) * 20.0;
-        double tvz = (lockedTarget.getZ() - lockedTarget.prevZ) * 20.0;
+        // Относительная скорость считается из ЗАДЕРЖАННОЙ скорости врага (sample.vx/vy/vz)
         double pvx = (player.getX() - player.prevX) * 20.0;
         double pvy = (player.getY() - player.prevY) * 20.0;
         double pvz = (player.getZ() - player.prevZ) * 20.0;
 
-        double rvx = tvx - pvx;
-        double rvy = tvy - pvy;
-        double rvz = tvz - pvz;
+        double rvx = sample.vx - pvx;
+        double rvy = sample.vy - pvy;
+        double rvz = sample.vz - pvz;
 
-        double rSq = Math.max(0.40, dxCenter * dxCenter + dzCenter * dzCenter);
-        float rawRelYaw = MathHelper.clamp((float) Math.toDegrees((dxCenter * rvz - dzCenter * rvx) / rSq), -480.0f, 480.0f);
-        float rawRelPitch = MathHelper.clamp((float) Math.toDegrees(-rvy / Math.max(0.80, Math.sqrt(rSq))), -220.0f, 220.0f);
+        double rSq = Math.max(0.45, dxCenter * dxCenter + dzCenter * dzCenter);
+        float rawRelYaw = MathHelper.clamp((float) Math.toDegrees((dxCenter * rvz - dzCenter * rvx) / rSq), -340.0f, 340.0f);
+        float rawRelPitch = MathHelper.clamp((float) Math.toDegrees(-rvy / Math.max(0.85, Math.sqrt(rSq))), -160.0f, 160.0f);
 
-        float velFollow = 1.0f - (float) Math.exp(-(9.0 + smooth * 9.0) * dt);
+        float velFollow = 1.0f - (float) Math.exp(-(6.5 + smooth * 6.5) * dt);
         smoothRelYawVel += (rawRelYaw - smoothRelYawVel) * velFollow;
         smoothRelPitchVel += (rawRelPitch - smoothRelPitchVel) * velFollow;
 
-        float ffWeight = MathHelper.clamp(smooth * 0.42f * Math.max(0.10f, 1.0f - reactionMs / 170.0f), 0.0f, 0.52f) * strength;
+        // Ослабленный вес feedforward, чтобы не было 1:1 корреляции с движением цели
+        float ffWeight = MathHelper.clamp(smooth * 0.28f * Math.max(0.10f, 1.0f - reactionMs / 180.0f), 0.0f, 0.34f) * strength;
 
         float humanMod = (cfg == null || cfg.impactOrganicNoise)
-                ? (float) (1.0 + fbm1D(tSec * 2.4 + 3.1) * 0.16)
+                ? (float) (1.0 + fbm1D(tSec * 2.1 + 3.1) * 0.20)
                 : 1.0f;
 
         float absYawErr = Math.abs(yawErr);
-        float turnBoost = 1.0f + MathHelper.clamp((absYawErr - 24.0f) / 85.0f, 0.0f, 1.0f) * 0.65f;
-        float strafeBoost = 1.0f + MathHelper.clamp(Math.abs(smoothRelYawVel) / 230.0f, 0.0f, 1.0f) * 0.35f;
+        float turnBoost = 1.0f + MathHelper.clamp((absYawErr - 22.0f) / 90.0f, 0.0f, 1.0f) * 0.42f;
+        float strafeBoost = 1.0f + MathHelper.clamp(Math.abs(smoothRelYawVel) / 240.0f, 0.0f, 1.0f) * 0.22f;
 
-        float yawStiffness = (75.0f + smooth * 480.0f) * sens * turnBoost * strafeBoost * humanMod * strength;
-        float yawDamping = 2.0f * (float) Math.sqrt(Math.max(1.0f, yawStiffness)) * 0.89f;
+        float yawStiffness = (56.0f + smooth * 290.0f) * sens * turnBoost * strafeBoost * humanMod * strength;
+        float yawDamping = 2.0f * (float) Math.sqrt(Math.max(1.0f, yawStiffness)) * 0.93f;
 
-        float pitchStiffness = (58.0f + smooth * 340.0f) * sens * humanMod * strength;
-        float pitchDamping = 2.0f * (float) Math.sqrt(Math.max(1.0f, pitchStiffness)) * 0.93f;
+        float pitchStiffness = (42.0f + smooth * 210.0f) * sens * humanMod * strength;
+        float pitchDamping = 2.0f * (float) Math.sqrt(Math.max(1.0f, pitchStiffness)) * 0.96f;
 
-        float maxYawSpeed = (280.0f + smooth * 760.0f) * Math.max(0.75f, sens) * turnBoost;
-        float maxPitchSpeed = maxYawSpeed * 0.65f;
+        // Человеческий потолок скорости (без снапов по 80-110°/тик)
+        float maxYawSpeed = Math.min(MAX_HUMAN_YAW_DEG_PER_SEC, (185.0f + smooth * 235.0f) * Math.max(0.75f, sens) * turnBoost);
+        float maxPitchSpeed = Math.min(MAX_HUMAN_PITCH_DEG_PER_SEC, maxYawSpeed * 0.64f);
 
         int subSteps = Math.max(1, (int) Math.ceil(dt / 0.004f));
         float hDt = dt / subSteps;
@@ -647,10 +739,10 @@ public final class ImpactModeController {
 
         for (int s = 0; s < subSteps; s++) {
             float yawAcc = remYawErr * yawStiffness - (yawVel - smoothRelYawVel * ffWeight) * yawDamping;
-            float pitchAcc = remPitchErr * pitchStiffness - (pitchVel - smoothRelPitchVel * ffWeight * 0.50f) * pitchDamping;
+            float pitchAcc = remPitchErr * pitchStiffness - (pitchVel - smoothRelPitchVel * ffWeight * 0.45f) * pitchDamping;
 
             if (cfg == null || cfg.impactOrganicNoise) {
-                pitchAcc += Math.abs(yawVel) * 0.045f * (float) Math.sin(tSec * 3.1 + currentZoneIdx);
+                pitchAcc += Math.abs(yawVel) * 0.055f * (float) Math.sin(tSec * 2.9 + currentZoneIdx);
             }
 
             yawVel = MathHelper.clamp(yawVel + yawAcc * hDt, -maxYawSpeed, maxYawSpeed);
@@ -664,20 +756,24 @@ public final class ImpactModeController {
             totalStepPitch += dP;
         }
 
-        applyQuantizedDelta(client, player, totalStepYaw, totalStepPitch);
+        applyQuantizedDelta(client, player, totalStepYaw, totalStepPitch, true);
     }
 
     private static void dampVelocities(MinecraftClient client, ClientPlayerEntity player, float dt) {
-        float decay = (float) Math.exp(-15.0 * dt);
+        float decay = (float) Math.exp(-14.0 * dt);
         yawVel *= decay;
         pitchVel *= decay;
         if (Math.hypot(yawVel, pitchVel) > 2.0) {
-            applyQuantizedDelta(client, player, yawVel * dt, pitchVel * dt);
+            applyQuantizedDelta(client, player, yawVel * dt, pitchVel * dt, true);
         }
     }
 
-    private static void applyQuantizedDelta(MinecraftClient client, ClientPlayerEntity player, float rawYaw, float rawPitch) {
-        if (client == null || client.options == null) return;
+    // Битово-точное ванильное квантование GCD + защита от AimPitchZero за тик
+    private static void applyQuantizedDelta(MinecraftClient client, ClientPlayerEntity player,
+                                            float rawYaw, float rawPitch, boolean guardPitchZero) {
+        if (client == null || client.options == null || player == null) return;
+        if (!Float.isFinite(rawYaw) || !Float.isFinite(rawPitch)) return;
+
         double sens = client.options.getMouseSensitivity().getValue();
         double f = sens * 0.6 + 0.2;
         double mouseMult = f * f * f * 8.0;
@@ -692,8 +788,21 @@ public final class ImpactModeController {
 
         if (stepsX == 0L && stepsY == 0L) return;
 
+        // Если за тик уже накопилось заметное движение по Yaw, а Pitch всё ещё ровно 0 — добавляем 1 GCD-шаг дуги
+        if (guardPitchZero && stepsY == 0L && tickAppliedStepsY == 0L
+                && Math.abs(tickAppliedStepsX + stepsX) >= 5L) {
+            long drift = pitchArcSign;
+            if (player.getPitch() > 84.0f) drift = -1L;
+            else if (player.getPitch() < -84.0f) drift = 1L;
+            stepsY = drift;
+            pitchRemainder = 0.0;
+        } else {
+            pitchRemainder -= stepsY * gcdDeg;
+        }
+
         yawRemainder -= stepsX * gcdDeg;
-        pitchRemainder -= stepsY * gcdDeg;
+        tickAppliedStepsX += stepsX;
+        tickAppliedStepsY += stepsY;
 
         applyingRotation = true;
         try {
@@ -703,35 +812,44 @@ public final class ImpactModeController {
         }
     }
 
-    private static TargetSnapshot sampleTargetPosition(LivingEntity target, float tickDelta, long nowMs, int reactionMs) {
+    // Возвращает задержанную позицию и задержанную скорость цели из буфера HISTORY
+    private static DelayedSample sampleDelayedTarget(LivingEntity target, float tickDelta, long nowMs, int reactionMs) {
         double curX = MathHelper.lerp(tickDelta, target.prevX, target.getX());
         double curY = MathHelper.lerp(tickDelta, target.prevY, target.getY());
         double curZ = MathHelper.lerp(tickDelta, target.prevZ, target.getZ());
+        double curVx = (target.getX() - target.prevX) * 20.0;
+        double curVy = (target.getY() - target.prevY) * 20.0;
+        double curVz = (target.getZ() - target.prevZ) * 20.0;
 
-        long effectiveLag = Math.max(0L, reactionMs + reactionJitterMs);
-        if (effectiveLag <= 2L || HISTORY.size() < 2) {
-            return new TargetSnapshot(nowMs, curX, curY, curZ, target.getWidth(), target.getHeight());
+        long effectiveLag = Math.max(25L, reactionMs + reactionJitterMs);
+        if (HISTORY.size() < 2) {
+            return new DelayedSample(curX, curY, curZ, curVx * 0.5, curVy * 0.5, curVz * 0.5, target.getWidth(), target.getHeight());
         }
 
         long queryTime = nowMs - effectiveLag;
         TargetSnapshot prev = null;
         for (TargetSnapshot snap : HISTORY) {
             if (snap.timeMs >= queryTime) {
-                if (prev == null) return snap;
-                long span = Math.max(1L, snap.timeMs - prev.timeMs);
-                double t = MathHelper.clamp((double) (queryTime - prev.timeMs) / (double) span, 0.0, 1.0);
-                return new TargetSnapshot(
-                        queryTime,
+                if (prev == null) {
+                    return new DelayedSample(snap.x, snap.y, snap.z, 0.0, 0.0, 0.0, snap.width, snap.height);
+                }
+                long spanMs = Math.max(1L, snap.timeMs - prev.timeMs);
+                double t = MathHelper.clamp((double) (queryTime - prev.timeMs) / (double) spanMs, 0.0, 1.0);
+                double spanSec = Math.max(0.016, spanMs / 1000.0);
+                double vx = MathHelper.clamp((snap.x - prev.x) / spanSec, -14.0, 14.0);
+                double vy = MathHelper.clamp((snap.y - prev.y) / spanSec, -14.0, 14.0);
+                double vz = MathHelper.clamp((snap.z - prev.z) / spanSec, -14.0, 14.0);
+                return new DelayedSample(
                         MathHelper.lerp(t, prev.x, snap.x),
                         MathHelper.lerp(t, prev.y, snap.y),
                         MathHelper.lerp(t, prev.z, snap.z),
-                        snap.width,
-                        snap.height
+                        vx, vy, vz,
+                        snap.width, snap.height
                 );
             }
             prev = snap;
         }
-        return new TargetSnapshot(nowMs, curX, curY, curZ, target.getWidth(), target.getHeight());
+        return new DelayedSample(curX, curY, curZ, curVx * 0.5, curVy * 0.5, curVz * 0.5, target.getWidth(), target.getHeight());
     }
 
     private static boolean hasThreePointVisibility(MinecraftClient client, ClientPlayerEntity player, LivingEntity target, Vec3d eye, float tickDelta) {
@@ -770,8 +888,8 @@ public final class ImpactModeController {
     private static void randomizeTimers(long nowMs) {
         reactionJitterMs = 0L;
         nextReactionShiftMs = nowMs + 700L + RANDOM.nextInt(500);
-        nextCritCooldown = (float) MathHelper.clamp(0.94 + RANDOM.nextGaussian() * 0.02, 0.90, 0.99);
-        nextComboCooldown = (float) MathHelper.clamp(0.86 + RANDOM.nextGaussian() * 0.035, 0.78, 0.95);
+        nextCritCooldown = (float) MathHelper.clamp(0.95 + RANDOM.nextGaussian() * 0.02, 0.905, 0.995);
+        nextComboCooldown = (float) MathHelper.clamp(0.88 + RANDOM.nextGaussian() * 0.035, 0.80, 0.96);
     }
 
     private static LivingEntity findInitialTarget(MinecraftClient client) {
