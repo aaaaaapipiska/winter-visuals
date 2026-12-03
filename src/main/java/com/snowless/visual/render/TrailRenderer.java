@@ -1,4 +1,4 @@
-\package com.snowless.visual.render;
+package com.snowless.visual.render;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
