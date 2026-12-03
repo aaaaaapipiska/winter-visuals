@@ -3,6 +3,7 @@ package com.snowless.visual.ui;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.KillEffectRenderer;
+import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -28,19 +29,21 @@ public class ClickGuiScreen extends Screen {
 
     private enum Category {
         VISUALS("Визуалы"),
+        IMPACT("Impact Mode"),
         HELPER("Помощь"),
         COSMETICS("Косметика"),
         OPTIMIZATION("FPS"),
         RENDER("Рендер"),
         WORLD("Мир"),
         HUD("Интерфейс"),
+        BINDS("Бинды"),
         MENU("Меню");
 
         final String title;
         Category(String title) { this.title = title; }
     }
 
-    private enum ItemType { TOGGLE, COLOR, PALETTE, MODE, SLIDER, PRESET }
+    private enum ItemType { TOGGLE, COLOR, PALETTE, MODE, SLIDER, PRESET, BIND }
 
     private static class ModuleItem {
         final String name;
@@ -62,6 +65,9 @@ public class ClickGuiScreen extends Screen {
 
         DoubleSupplier sliderGetter;
         DoubleConsumer sliderSetter;
+
+        IntSupplier keyGetter;
+        IntConsumer keySetter;
 
         float toggleAnim;
         float hoverAnim;
@@ -121,6 +127,13 @@ public class ClickGuiScreen extends Screen {
             return m;
         }
 
+        static ModuleItem bind(String name, Category cat, IntSupplier keyGet, IntConsumer keySet) {
+            ModuleItem m = new ModuleItem(name, cat, ItemType.BIND);
+            m.keyGetter = keyGet;
+            m.keySetter = keySet;
+            return m;
+        }
+
         ModuleItem withHoverPreview(Runnable r) {
             this.onHover = r;
             return this;
@@ -150,6 +163,7 @@ public class ClickGuiScreen extends Screen {
     private float cosmeticColorRing = 0f;
 
     private ModuleItem draggingSlider = null;
+    private ModuleItem listeningBind = null;
     private boolean draggingCosmeticSlider = false;
     private boolean draggingCharacter = false;
     private float lastCosmSliderX = 0f, lastCosmSliderW = 1f;
@@ -177,13 +191,13 @@ public class ClickGuiScreen extends Screen {
     private float[] computeLayout() {
         boolean sideMode = SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.menuCameraTurn;
         float panelW = sideMode
-                ? Math.max(246f, Math.min(338f, this.width * 0.485f))
-                : Math.min(384f, this.width - 24f);
-        float panelH = Math.min(264f, this.height - 16f);
+                ? Math.max(246f, Math.min(340f, this.width * 0.49f))
+                : Math.min(388f, this.width - 24f);
+        float panelH = Math.min(276f, this.height - 14f);
         float margin = Math.max(10f, this.width * 0.022f);
         float px = sideMode ? (this.width - panelW - margin) : (this.width - panelW) * 0.5f;
         float py = (this.height - panelH) * 0.5f;
-        float sideW = Math.min(82f, panelW * 0.27f);
+        float sideW = Math.min(84f, panelW * 0.275f);
         float headerH = 27f;
         return new float[]{px, py, panelW, panelH, sideW, headerH};
     }
@@ -242,10 +256,46 @@ public class ClickGuiScreen extends Screen {
                 () -> c.getHitCrystalCount() / 20.0,
                 t -> c.hitCrystalCount = (int) Math.round(t * 20.0),
                 () -> c.getHitCrystalCount() == 0 ? "Выкл" : c.getHitCrystalCount() + " шт"));
-        modules.add(ModuleItem.toggle("Осмотр камеры (V)", Category.VISUALS,
+        modules.add(ModuleItem.toggle("Осмотр камеры", Category.VISUALS,
                 () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
 
-        // 2. Помощь новичкам и FunTime
+        // 2. Impact Mode
+        modules.add(ModuleItem.toggle("Включить Impact Mode", Category.IMPACT,
+                ImpactModeController::isEnabled, v -> {
+                    if (v != ImpactModeController.isEnabled()) {
+                        ImpactModeController.toggle(MinecraftClient.getInstance());
+                    }
+                }));
+        modules.add(ModuleItem.toggle("Панель слева сверху", Category.IMPACT,
+                () -> c.impactOverlayHud, v -> { c.impactOverlayHud = v; c.save(); }));
+        modules.add(ModuleItem.slider("Скорость доводки", Category.IMPACT,
+                () -> (c.getImpactSmooth() - 0.20f) / 0.80f,
+                t -> c.impactSmooth = 0.20f + (float) t * 0.80f,
+                () -> Math.round(c.getImpactSmooth() * 100f) + "%"));
+        modules.add(ModuleItem.slider("Дистанция", Category.IMPACT,
+                () -> (c.getImpactRange() - 3.0f) / 3.0f,
+                t -> c.impactRange = 3.0f + (float) t * 3.0f,
+                () -> String.format(Locale.US, "%.1f бл", c.getImpactRange())));
+        modules.add(ModuleItem.slider("Сектор FOV", Category.IMPACT,
+                () -> (c.getImpactFov() - 25.0f) / 65.0f,
+                t -> c.impactFov = 25.0f + (float) t * 65.0f,
+                () -> Math.round(c.getImpactFov()) + "°"));
+        modules.add(ModuleItem.slider("Порог срыва мышью", Category.IMPACT,
+                () -> (c.getImpactOverrideThreshold() - 15.0f) / 105.0f,
+                t -> c.impactOverrideThreshold = 15.0f + (float) t * 105.0f,
+                () -> String.valueOf(Math.round(c.getImpactOverrideThreshold()))));
+        modules.add(ModuleItem.toggle("Задержка реакции", Category.IMPACT,
+                () -> c.impactReactionLag, v -> { c.impactReactionLag = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Живой шум (Perlin)", Category.IMPACT,
+                () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Проверка стен (3 т.)", Category.IMPACT,
+                () -> c.impactWallCheck, v -> { c.impactWallCheck = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Пауза при еде/щите", Category.IMPACT,
+                () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Окно нокбэка", Category.IMPACT,
+                () -> c.impactKnockbackPause, v -> { c.impactKnockbackPause = v; c.save(); }));
+
+        // 3. Помощь новичкам и FunTime
         modules.add(ModuleItem.toggle("Авто-крит (зажми ЛКМ)", Category.HELPER,
                 () -> c.autoCritHold, v -> { c.autoCritHold = v; c.save(); }));
         modules.add(ModuleItem.toggle("Ждать падения (криты)", Category.HELPER,
@@ -266,7 +316,7 @@ public class ClickGuiScreen extends Screen {
                 () -> c.pearlTrajectory, v -> { c.pearlTrajectory = v; c.save(); }));
         modules.add(ModuleItem.toggle("След чужих перлов", Category.HELPER,
                 () -> c.pearlTrails, v -> { c.pearlTrails = v; c.save(); }));
-        modules.add(ModuleItem.toggle("Авто-тотем (колесо R)", Category.HELPER,
+        modules.add(ModuleItem.toggle("Авто-тотем (колесо)", Category.HELPER,
                 () -> c.autoTotem, v -> { c.autoTotem = v; c.save(); }));
         modules.add(ModuleItem.slider("Порог авто-тотема", Category.HELPER,
                 () -> (c.getAutoTotemHealth() - 2.0f) / 14.0f,
@@ -277,7 +327,7 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Автобег", Category.HELPER,
                 () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
-        // 3. Оптимизация и FPS
+        // 4. Оптимизация и FPS
         modules.add(ModuleItem.preset("Шаблон графики", Category.OPTIMIZATION,
                 () -> c.applyOptimizationPreset((c.optPreset + 1) % SnowlessConfig.OPT_PRESET_NAMES.length),
                 c::getOptPresetName));
@@ -314,7 +364,7 @@ public class ClickGuiScreen extends Screen {
                 t -> { c.biomeBlend = (int) Math.round(t * 4.0); c.syncMinecraftVideoOptions(); },
                 () -> c.biomeBlend == 0 ? "Выкл" : c.biomeBlend + "x"));
 
-        // 4. Рендер
+        // 5. Рендер
         modules.add(ModuleItem.toggle("Анимация меча", Category.RENDER,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); }));
         modules.add(ModuleItem.mode("Стиль меча", Category.RENDER,
@@ -354,7 +404,7 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.hitColorIndex = idx; c.save(); },
                 c::getHitColorName));
 
-        // 5. Мир
+        // 6. Мир
         modules.add(ModuleItem.toggle("Частицы на карте", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); }));
         modules.add(ModuleItem.slider("Кол-во частиц", Category.WORLD,
@@ -384,9 +434,11 @@ public class ClickGuiScreen extends Screen {
         modules.add(ModuleItem.toggle("Хруст снега", Category.WORLD,
                 () -> c.snowSteps, v -> { c.snowSteps = v; c.save(); }));
 
-        // 6. Интерфейс
+        // 7. Интерфейс
         modules.add(ModuleItem.toggle("HUD и Target HUD", Category.HUD,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Панель Impact слева", Category.HUD,
+                () -> c.impactOverlayHud, v -> { c.impactOverlayHud = v; c.save(); }));
         modules.add(ModuleItem.toggle("Кастом прицел", Category.HUD,
                 () -> c.customCrosshair, v -> { c.customCrosshair = v; c.save(); }));
         modules.add(ModuleItem.color("Цвет прицела", Category.HUD, SnowlessConfig.CROSSHAIR_COLORS,
@@ -400,7 +452,19 @@ public class ClickGuiScreen extends Screen {
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
 
-        // 7. Меню
+        // 8. Бинды (переназначение клавиш прямо в меню)
+        modules.add(ModuleItem.bind("Impact Mode", Category.BINDS,
+                () -> c.keyImpact, k -> { c.keyImpact = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        modules.add(ModuleItem.bind("Курсор (Панель Impact)", Category.BINDS,
+                () -> c.keyCursor, k -> { c.keyCursor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        modules.add(ModuleItem.bind("Открыть меню", Category.BINDS,
+                () -> c.keyGui, k -> { c.keyGui = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        modules.add(ModuleItem.bind("Камера осмотра", Category.BINDS,
+                () -> c.keyInspect, k -> { c.keyInspect = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        modules.add(ModuleItem.bind("Колесо свапа", Category.BINDS,
+                () -> c.keySwap, k -> { c.keySwap = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+
+        // 9. Меню
         modules.add(ModuleItem.color("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,
                 () -> Math.floorMod(c.uiAccentIndex, SnowlessConfig.UI_ACCENT_COLORS.length),
                 idx -> { c.uiAccentIndex = idx; c.save(); },
@@ -422,6 +486,7 @@ public class ClickGuiScreen extends Screen {
 
     private void switchCategory(Category next) {
         if (next == selectedCategory && searchQuery.isEmpty()) return;
+        listeningBind = null;
         outgoingCategory = searchQuery.isEmpty() ? selectedCategory : null;
         outgoingScrollY = scrollY;
         slideDir = (next.ordinal() >= selectedCategory.ordinal()) ? 1f : -1f;
@@ -449,6 +514,7 @@ public class ClickGuiScreen extends Screen {
     private void requestClose() {
         closing = true;
         draggingSlider = null;
+        listeningBind = null;
         draggingCosmeticSlider = false;
         draggingCharacter = false;
         searchFocused = false;
@@ -550,12 +616,12 @@ public class ClickGuiScreen extends Screen {
 
         // Вкладки категорий
         Category[] cats = Category.values();
-        float catStartY = py + 30f;
-        float footH = 16.5f;
-        float footY = py + panelH - footH - 6.5f;
-        float availCatH = Math.max(120f, footY - catStartY - 5f);
-        float catStep = Math.min(21.5f, availCatH / cats.length);
-        float catH = Math.min(18.5f, catStep - 2.0f);
+        float catStartY = py + 28f;
+        float footH = 15.5f;
+        float footY = py + panelH - footH - 5.5f;
+        float availCatH = Math.max(150f, footY - catStartY - 4f);
+        float catStep = Math.min(20.0f, availCatH / cats.length);
+        float catH = Math.min(17.5f, catStep - 1.6f);
 
         if (searchQuery.isEmpty()) {
             float pillY = catStartY + sidebarPillIndex * catStep;
@@ -564,7 +630,7 @@ public class ClickGuiScreen extends Screen {
                     GlassUi.applyAlpha(0x10000000 | accent, ease));
             GlassUi.drawRoundedOutline(context, px + 7.5f, pillY, sideW - 10.5f, catH, 5f, 0.7f,
                     GlassUi.applyAlpha(0x44000000 | accent, ease));
-            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 3.2f, 2.0f, catH - 6.4f, 1.0f,
+            GlassUi.drawRoundedRect(context, px + 8.0f, pillY + 2.8f, 2.0f, catH - 5.6f, 1.0f,
                     GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         }
 
@@ -580,18 +646,18 @@ public class ClickGuiScreen extends Screen {
                         GlassUi.applyAlpha(0x14FFFFFF, ease * catHover[i]));
             }
             int textCol = GlassUi.lerpColor(0xFF8C96A8, 0xFFF7FAFF, active ? 1f : catHover[i] * 0.55f);
-            GlassUi.drawText(context, this.textRenderer, cat.title, px + 14.5f, cy + (catH - 6.2f) * 0.5f,
-                    GlassUi.applyAlpha(textCol, ease), 0.69f);
+            GlassUi.drawText(context, this.textRenderer, cat.title, px + 14.0f, cy + (catH - 6.0f) * 0.5f,
+                    GlassUi.applyAlpha(textCol, ease), 0.66f);
         }
 
         // Нижняя карточка профиля
         GlassUi.drawRoundedRect(context, px + 7.5f, footY, sideW - 10.5f, footH, 4.5f, GlassUi.applyAlpha(0x70161B25, ease));
-        GlassUi.drawCircle(context, px + 13.5f, footY + footH * 0.5f, 2.2f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
+        GlassUi.drawCircle(context, px + 13.5f, footY + footH * 0.5f, 2.1f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         MinecraftClient mc = MinecraftClient.getInstance();
         String nick = (mc != null && mc.getSession() != null) ? mc.getSession().getUsername() : "User";
         if (nick.length() > 8) nick = nick.substring(0, 8);
-        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 5.0f,
-                GlassUi.applyAlpha(0xFFD6DEEC, ease), 0.64f);
+        GlassUi.drawText(context, this.textRenderer, nick, px + 19f, footY + 4.6f,
+                GlassUi.applyAlpha(0xFFD6DEEC, ease), 0.63f);
 
         // Заголовок раздела + Поиск
         String headerTitle = searchQuery.isEmpty() ? selectedCategory.title : "Поиск";
@@ -883,7 +949,8 @@ public class ClickGuiScreen extends Screen {
 
             boolean enabled = m.type != ItemType.TOGGLE || m.boolGetter.getAsBoolean();
             boolean dragging = (draggingSlider == m);
-            boolean hovered = interactive && (dragging || isInside(mouseX, mouseY, contentX, cy, cardW, CARD_H));
+            boolean listening = (listeningBind == m);
+            boolean hovered = interactive && (dragging || listening || isInside(mouseX, mouseY, contentX, cy, cardW, CARD_H));
 
             if (hovered && m.onHover != null && m.hoverAnim < 0.25f) {
                 m.onHover.run();
@@ -891,14 +958,14 @@ public class ClickGuiScreen extends Screen {
 
             m.toggleAnim = GlassUi.smooth(m.toggleAnim, enabled ? 1f : 0f, 15f, dt);
             m.hoverAnim = GlassUi.smooth(m.hoverAnim, hovered ? 1f : 0f, 14f, dt);
-            m.activeAnim = GlassUi.smooth(m.activeAnim, dragging ? 1f : (hovered ? 0.55f : 0f), 16f, dt);
+            m.activeAnim = GlassUi.smooth(m.activeAnim, (dragging || listening) ? 1f : (hovered ? 0.55f : 0f), 16f, dt);
             m.clickPulse = GlassUi.smooth(m.clickPulse, 0f, 10f, dt);
 
             int bgTop = GlassUi.lerpColor(0xA2141822, 0xCC1B212E, m.hoverAnim);
             int bgBot = GlassUi.lerpColor(0xAC0F121A, 0xD4141822, m.hoverAnim);
             int borderCol = (m.type == ItemType.TOGGLE)
                     ? GlassUi.lerpColor(GlassUi.lerpColor(0x16FFFFFF, 0x32FFFFFF, m.hoverAnim), 0x58000000 | accent, m.toggleAnim)
-                    : GlassUi.lerpColor(0x18FFFFFF, 0x4E000000 | accent, Math.max(m.activeAnim, m.clickPulse));
+                    : (listening ? (0xCC000000 | accentBright) : GlassUi.lerpColor(0x18FFFFFF, 0x4E000000 | accent, Math.max(m.activeAnim, m.clickPulse)));
 
             GlassUi.drawRoundedGradient(context, contentX, cy, cardW, CARD_H, 6.5f,
                     GlassUi.applyAlpha(bgTop, alpha), GlassUi.applyAlpha(bgBot, alpha));
@@ -975,6 +1042,23 @@ public class ClickGuiScreen extends Screen {
                 GlassUi.drawCircle(context, dotX, dotY, 4.5f, GlassUi.applyAlpha(0xFF000000 | rgb, alpha));
                 GlassUi.drawRing(context, dotX, dotY, 5.8f, 0.9f, GlassUi.applyAlpha(0xDDFFFFFF, alpha));
 
+            } else if (m.type == ItemType.BIND) {
+                String lbl = listening ? "Нажми..." : SnowlessClient.getKeyDisplayName(m.keyGetter.getAsInt());
+                float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.64f);
+                float pillW = Math.max(46f, tw + 14f);
+                float pillH = 15.0f;
+                float pillX = contentX + cardW - pillW - 7.5f;
+                float pillY = cy + (CARD_H - pillH) * 0.5f;
+
+                int fillL = listening ? (0x55000000 | accent) : (0x24000000 | accentDark);
+                int fillR = listening ? (0x77000000 | accentBright) : (0x3A000000 | accent);
+                GlassUi.drawRoundedHorizontalGradient(context, pillX, pillY, pillW, pillH, 4.5f,
+                        GlassUi.applyAlpha(fillL, alpha), GlassUi.applyAlpha(fillR, alpha));
+                GlassUi.drawRoundedOutline(context, pillX, pillY, pillW, pillH, 4.5f, listening ? 1.0f : 0.7f,
+                        GlassUi.applyAlpha(listening ? 0xFFFFFFFF : (0x70000000 | accentBright), alpha));
+                GlassUi.drawText(context, this.textRenderer, lbl, pillX + (pillW - tw) * 0.5f, pillY + 4.2f,
+                        GlassUi.applyAlpha(0xFFFFFFFF, alpha), 0.64f);
+
             } else if (m.type == ItemType.MODE || m.type == ItemType.PRESET) {
                 String lbl = m.valueLabel.get();
                 if (lbl.length() > 12) lbl = lbl.substring(0, 12);
@@ -1037,9 +1121,9 @@ public class ClickGuiScreen extends Screen {
         float[] lay = computeLayout();
         float px = lay[0], py = lay[1], panelW = lay[2], panelH = lay[3], sideW = lay[4], headerH = lay[5];
 
-        // Клик слева от меню (где стоит персонаж) — вращаем камеру вокруг него
         if (!isInside(mouseX, mouseY, px, py, panelW, panelH)) {
             searchFocused = false;
+            listeningBind = null;
             if (button == 0 && SnowlessClient.CONFIG.menuCameraTurn) {
                 draggingCharacter = true;
                 return true;
@@ -1059,17 +1143,18 @@ public class ClickGuiScreen extends Screen {
 
         if (button == 0 && isInside(mouseX, mouseY, searchX, searchY, searchW, searchH)) {
             searchFocused = true;
+            listeningBind = null;
             return true;
         } else {
             searchFocused = false;
         }
 
         Category[] cats = Category.values();
-        float catStartY = py + 30f;
-        float footY = py + panelH - 16.5f - 6.5f;
-        float availCatH = Math.max(120f, footY - catStartY - 5f);
-        float catStep = Math.min(21.5f, availCatH / cats.length);
-        float catH = Math.min(18.5f, catStep - 2.0f);
+        float catStartY = py + 28f;
+        float footY = py + panelH - 15.5f - 5.5f;
+        float availCatH = Math.max(150f, footY - catStartY - 4f);
+        float catStep = Math.min(20.0f, availCatH / cats.length);
+        float catH = Math.min(17.5f, catStep - 1.6f);
 
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {
@@ -1158,6 +1243,16 @@ public class ClickGuiScreen extends Screen {
             float cy = cardsStartY - scrollY + i * (CARD_H + CARD_GAP);
             if (isInside(mouseX, mouseY, contentX, cy, cardW, CARD_H)) {
                 m.clickPulse = 1f;
+                if (m.type == ItemType.BIND) {
+                    if (button == 1) {
+                        m.keySetter.accept(0);
+                        listeningBind = null;
+                    } else {
+                        listeningBind = (listeningBind == m) ? null : m;
+                    }
+                    return true;
+                }
+                listeningBind = null;
                 if (m.type == ItemType.TOGGLE && button == 0) {
                     m.boolSetter.accept(!m.boolGetter.getAsBoolean());
                 } else if (m.type == ItemType.SLIDER && button == 0) {
@@ -1172,6 +1267,7 @@ public class ClickGuiScreen extends Screen {
                 return true;
             }
         }
+        listeningBind = null;
         return true;
     }
 
@@ -1215,6 +1311,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(char chr, int modifiers) {
+        if (listeningBind != null) return true;
         if (searchFocused && !Character.isISOControl(chr) && searchQuery.length() < 16) {
             searchQuery += chr;
             targetScrollY = 0f;
@@ -1227,6 +1324,19 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (listeningBind != null) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                listeningBind = null;
+            } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE || keyCode == GLFW.GLFW_KEY_DELETE) {
+                listeningBind.keySetter.accept(0);
+                listeningBind = null;
+            } else {
+                listeningBind.keySetter.accept(keyCode);
+                listeningBind = null;
+            }
+            return true;
+        }
+
         if (searchFocused) {
             if (keyCode == GLFW.GLFW_KEY_BACKSPACE && !searchQuery.isEmpty()) {
                 searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
@@ -1246,10 +1356,10 @@ public class ClickGuiScreen extends Screen {
                 searchFocused = false;
                 return true;
             }
-            if (keyCode != GLFW.GLFW_KEY_RIGHT_SHIFT) return true;
+            if (!SnowlessClient.matchesGuiKey(keyCode, scanCode)) return true;
         }
 
-        if (keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT || keyCode == GLFW.GLFW_KEY_ESCAPE) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE || SnowlessClient.matchesGuiKey(keyCode, scanCode)) {
             requestClose();
             return true;
         }

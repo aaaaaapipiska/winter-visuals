@@ -13,9 +13,11 @@ import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
+import com.snowless.visual.ui.ImpactOverlayScreen;
 import com.snowless.visual.ui.SwapWheelScreen;
 import com.snowless.visual.util.AutoCritHelper;
 import com.snowless.visual.util.HitColorTracker;
+import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
 import com.snowless.visual.util.TargetTracker;
@@ -34,13 +36,58 @@ import org.lwjgl.glfw.GLFW;
 public class SnowlessClient implements ClientModInitializer {
     public static final String NAME = "Snowless visual";
     public static SnowlessConfig CONFIG;
+
     private static KeyBinding guiKey;
+    private static KeyBinding impactKey;
+    private static KeyBinding cursorKey;
     private static KeyBinding inspectKey;
     private static KeyBinding swapKey;
     private static boolean optionsSynced = false;
 
     public static boolean matchesSwapKey(int keyCode, int scanCode) {
-        return swapKey != null && swapKey.matchesKey(keyCode, scanCode);
+        return (CONFIG != null && CONFIG.keySwap == keyCode) || (swapKey != null && swapKey.matchesKey(keyCode, scanCode));
+    }
+
+    public static boolean matchesGuiKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyGui == keyCode) || (guiKey != null && guiKey.matchesKey(keyCode, scanCode));
+    }
+
+    public static boolean matchesCursorKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyCursor == keyCode) || (cursorKey != null && cursorKey.matchesKey(keyCode, scanCode));
+    }
+
+    public static void applyKeybindsFromConfig() {
+        if (CONFIG == null) return;
+        setKey(guiKey, CONFIG.keyGui);
+        setKey(impactKey, CONFIG.keyImpact);
+        setKey(cursorKey, CONFIG.keyCursor);
+        setKey(inspectKey, CONFIG.keyInspect);
+        setKey(swapKey, CONFIG.keySwap);
+        KeyBinding.updateKeysByCode();
+    }
+
+    private static void setKey(KeyBinding kb, int keyCode) {
+        if (kb == null) return;
+        kb.setBoundKey(keyCode > 0 ? InputUtil.fromKeyCode(keyCode, 0) : InputUtil.UNKNOWN_KEY);
+    }
+
+    public static String getKeyDisplayName(int keyCode) {
+        if (keyCode <= 0) return "Нет";
+        return switch (keyCode) {
+            case GLFW.GLFW_KEY_RIGHT_SHIFT -> "RShift";
+            case GLFW.GLFW_KEY_LEFT_SHIFT -> "LShift";
+            case GLFW.GLFW_KEY_RIGHT_CONTROL -> "RCtrl";
+            case GLFW.GLFW_KEY_LEFT_CONTROL -> "LCtrl";
+            case GLFW.GLFW_KEY_RIGHT_ALT -> "RAlt";
+            case GLFW.GLFW_KEY_LEFT_ALT -> "LAlt";
+            case GLFW.GLFW_KEY_SPACE -> "Space";
+            case GLFW.GLFW_KEY_TAB -> "Tab";
+            case GLFW.GLFW_KEY_CAPS_LOCK -> "Caps";
+            default -> {
+                String s = InputUtil.fromKeyCode(keyCode, 0).getLocalizedText().getString();
+                yield (s == null || s.isEmpty()) ? ("Key " + keyCode) : s.toUpperCase();
+            }
+        };
     }
 
     @Override
@@ -50,21 +97,35 @@ public class SnowlessClient implements ClientModInitializer {
         guiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.snowless.gui",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_RIGHT_SHIFT,
+                CONFIG.keyGui,
+                "category.snowless"
+        ));
+
+        impactKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.snowless.impact_mode",
+                InputUtil.Type.KEYSYM,
+                CONFIG.keyImpact,
+                "category.snowless"
+        ));
+
+        cursorKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.snowless.cursor_overlay",
+                InputUtil.Type.KEYSYM,
+                CONFIG.keyCursor,
                 "category.snowless"
         ));
 
         inspectKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.snowless.inspect",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_V,
+                CONFIG.keyInspect,
                 "category.snowless"
         ));
 
         swapKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.snowless.swap",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_R,
+                CONFIG.keySwap,
                 "category.snowless"
         ));
 
@@ -72,10 +133,21 @@ public class SnowlessClient implements ClientModInitializer {
             if (!optionsSynced && client.options != null) {
                 optionsSynced = true;
                 CONFIG.syncMinecraftVideoOptions();
+                applyKeybindsFromConfig();
             }
             while (guiKey.wasPressed()) {
                 if (client.currentScreen == null) {
                     client.setScreen(new ClickGuiScreen());
+                }
+            }
+            while (cursorKey.wasPressed()) {
+                if (client.currentScreen == null && client.player != null) {
+                    client.setScreen(new ImpactOverlayScreen());
+                }
+            }
+            while (impactKey.wasPressed()) {
+                if (client.currentScreen == null && client.player != null) {
+                    ImpactModeController.toggle(client);
                 }
             }
             while (inspectKey.wasPressed()) {
@@ -99,6 +171,7 @@ public class SnowlessClient implements ClientModInitializer {
             }
 
             TargetTracker.tick(client);
+            ImpactModeController.tick(client);
             AutoCritHelper.tick(client);
             OffhandSwapManager.tick(client);
             InspectCamera.tick(client);
@@ -112,6 +185,7 @@ public class SnowlessClient implements ClientModInitializer {
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient && entity instanceof LivingEntity target) {
                 TargetTracker.setTarget(target);
+                ImpactModeController.onAttack(target);
                 KillEffectRenderer.onAttack(target);
                 if (CONFIG.hitColor) {
                     HitColorTracker.markHit(target);
@@ -123,6 +197,9 @@ public class SnowlessClient implements ClientModInitializer {
             return ActionResult.PASS;
         });
 
+        WorldRenderEvents.START.register(context ->
+                ImpactModeController.onRenderFrame(context.tickCounter().getTickDelta(false))
+        );
         WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 

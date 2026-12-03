@@ -1,6 +1,7 @@
 package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.TargetTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -26,7 +27,7 @@ public final class HudRenderer {
     private HudRenderer() {}
 
     public static void render(DrawContext context, RenderTickCounter tickCounter) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.hud) return;
+        if (SnowlessClient.CONFIG == null) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.options.hudHidden) return;
 
@@ -39,8 +40,55 @@ public final class HudRenderer {
         TextRenderer tr = client.textRenderer;
         int accent = SnowlessClient.CONFIG.getUiAccent() & 0x00FFFFFF;
 
+        // Вкладка Impact Mode слева сверху (сворачивается, когда не открыт курсор)
+        if (SnowlessClient.CONFIG.impactOverlayHud && !(client.currentScreen instanceof ImpactOverlayScreen)) {
+            renderImpactTopLeftBadge(context, tr, accent);
+        }
+
+        if (!SnowlessClient.CONFIG.hud) return;
+
         renderTopBar(context, tr, client, sw, accent);
         renderBottomTargetHud(context, tr, sw, sh, dt, accent);
+    }
+
+    private static void renderImpactTopLeftBadge(DrawContext context, TextRenderer tr, int accent) {
+        boolean on = ImpactModeController.isEnabled();
+        boolean tracking = ImpactModeController.isTracking();
+        int accentBright = GlassUi.brighten(accent, 0.32f);
+
+        String title = "Impact Mode";
+        String status = ImpactModeController.getStatusLabel();
+        String keys = "[" + SnowlessClient.getKeyDisplayName(SnowlessClient.CONFIG.keyCursor) + "] настройки";
+
+        float x = 8f;
+        float y = 8f;
+        float w = 132f;
+        float h = 28f;
+
+        GlassUi.drawRoundedGradient(context, x, y, w, h, 6.5f, 0xCC0D1017, 0xD8090B10);
+        GlassUi.drawRoundedOutline(context, x, y, w, h, 6.5f, 0.85f,
+                tracking ? (0xCC000000 | accentBright) : (on ? (0x66000000 | accent) : 0x26FFFFFF));
+
+        int dotCol = tracking ? (0xFF000000 | accentBright) : (on ? 0xFFFFD452 : 0xFF5D6678);
+        if (on) {
+            GlassUi.drawGlowCircle(context, x + 10.5f, y + 10.5f, 5.5f, tracking ? (0x4A000000 | accent) : 0x36FFD452);
+        }
+        GlassUi.drawCircle(context, x + 10.5f, y + 10.5f, 2.3f, dotCol);
+
+        GlassUi.drawText(context, tr, title, x + 17f, y + 7.2f, 0xFFF2F6FC, 0.72f);
+
+        float stW = GlassUi.getTextWidth(tr, status, 0.60f);
+        float pillW = stW + 8f;
+        float pillX = x + w - pillW - 6f;
+        GlassUi.drawRoundedRect(context, pillX, y + 5.8f, pillW, 10f, 3.2f,
+                tracking ? (0x44000000 | accent) : 0x441B202C);
+        GlassUi.drawText(context, tr, status, pillX + 4f, y + 8.0f,
+                tracking ? 0xFFFFFFFF : (on ? 0xFFFFE184 : 0xFF8C96A8), 0.60f);
+
+        String targetName = ImpactModeController.getLockedTargetName();
+        String sub = !targetName.isEmpty() ? ("Цель: " + targetName) : keys;
+        if (sub.length() > 21) sub = sub.substring(0, 21);
+        GlassUi.drawText(context, tr, sub, x + 17f, y + 17.5f, 0xFF94A0B6, 0.58f);
     }
 
     private static void renderTopBar(DrawContext context, TextRenderer tr, MinecraftClient client, int sw, int accent) {

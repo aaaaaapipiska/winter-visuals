@@ -7,6 +7,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.CloudRenderMode;
 import net.minecraft.client.option.GameOptions;
 import net.minecraft.particle.ParticlesMode;
+import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -138,21 +139,24 @@ public class SnowlessConfig {
             0x45D6FF, 0xF2F7FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
     };
 
-    // BestAura
-    public boolean bestAura = false;
-    public boolean auraSilentRotate = true;
-    public float auraRotateSpeed = 85.0f;
-    public float auraRange = 3.05f;
-    public boolean auraOnlyCrits = true;
-    public boolean auraAutoJump = true;
-    public float auraJumpInterval = 0.65f;
-    public float auraCooldownPct = 0.98f;
-    public boolean auraSprintReset = true;
-    public boolean auraTargetPlayers = true;
-    public boolean auraTargetMobs = false;
-    public boolean auraIgnoreInvis = false;
-    public boolean auraThroughWalls = false;
-    public boolean auraPauseOnUse = true;
+    // Бинды клавиш (настраиваются во вкладке «Бинды»)
+    public int keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
+    public int keyImpact = GLFW.GLFW_KEY_G;
+    public int keyCursor = GLFW.GLFW_KEY_H;
+    public int keyInspect = GLFW.GLFW_KEY_V;
+    public int keySwap = GLFW.GLFW_KEY_R;
+
+    // Impact Mode
+    public boolean impactOverlayHud = true;
+    public float impactSmooth = 0.58f;            // 0.20 .. 1.00
+    public float impactRange = 4.2f;              // 3.0 .. 6.0 блоков
+    public float impactFov = 70.0f;               // 25 .. 90 градусов
+    public float impactOverrideThreshold = 45.0f; // 15 .. 120 импульс мыши
+    public boolean impactReactionLag = true;
+    public boolean impactOrganicNoise = true;
+    public boolean impactWallCheck = true;
+    public boolean impactPauseOnUse = true;
+    public boolean impactKnockbackPause = true;
 
     // Меню и экран
     public int uiAccentIndex = 0;
@@ -211,10 +215,10 @@ public class SnowlessConfig {
 
     // Тропа за игроком (Полоса / Голограммы / Частицы)
     public boolean playerTrail = true;
-    public int trailMode = 0;              // 0=Полоса, 1=Голограммы, 2=Частицы
+    public int trailMode = 0;
     public int trailColorIndex = 0;
-    public float trailHologramInterval = 0.35f; // 0.15 .. 1.50 сек
-    public int trailParticleShape = 0;     // 0=Снежинки, 1=Звёзды, 2=Цветочки
+    public float trailHologramInterval = 0.35f;
+    public int trailParticleShape = 0;
 
     // Таргет и убийства
     public boolean targetEsp = true;
@@ -275,10 +279,10 @@ public class SnowlessConfig {
     public boolean vanillaClouds = false;
     public int biomeBlend = 1;
 
-    public float getAuraRange() { return Math.max(2.5f, Math.min(6.0f, auraRange)); }
-    public float getAuraRotateSpeed() { return Math.max(25.0f, Math.min(180.0f, auraRotateSpeed)); }
-    public float getAuraJumpInterval() { return Math.max(0.45f, Math.min(2.00f, auraJumpInterval)); }
-    public float getAuraCooldownPct() { return Math.max(0.80f, Math.min(1.00f, auraCooldownPct)); }
+    public float getImpactSmooth() { return Math.max(0.20f, Math.min(1.00f, impactSmooth)); }
+    public float getImpactRange() { return Math.max(3.0f, Math.min(6.0f, impactRange)); }
+    public float getImpactFov() { return Math.max(25.0f, Math.min(90.0f, impactFov)); }
+    public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
 
     public int getTrailMode() { return Math.floorMod(trailMode, TRAIL_MODE_NAMES.length); }
     public String getTrailModeName() { return TRAIL_MODE_NAMES[getTrailMode()]; }
@@ -471,6 +475,15 @@ public class SnowlessConfig {
                 String json = Files.readString(FILE);
                 SnowlessConfig cfg = GSON.fromJson(json, SnowlessConfig.class);
                 if (cfg != null) {
+                    if (cfg.keyGui <= 0) cfg.keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
+                    if (cfg.keyImpact <= 0) cfg.keyImpact = GLFW.GLFW_KEY_G;
+                    if (cfg.keyCursor <= 0) cfg.keyCursor = GLFW.GLFW_KEY_H;
+                    if (cfg.keyInspect <= 0) cfg.keyInspect = GLFW.GLFW_KEY_V;
+                    if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
+                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.58f;
+                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.2f;
+                    if (cfg.impactFov < 25.0f) cfg.impactFov = 70.0f;
+                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 45.0f;
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
@@ -480,10 +493,6 @@ public class SnowlessConfig {
                     if (cfg.fogEndPct < 0.30f) cfg.fogEndPct = 0.92f;
                     if (cfg.entityDistancePct < 0.25f) cfg.entityDistancePct = 0.85f;
                     if (cfg.autoTotemHealth < 2.0f) cfg.autoTotemHealth = 7.0f;
-                    if (cfg.auraRange < 2.5f) cfg.auraRange = 3.05f;
-                    if (cfg.auraRotateSpeed < 25.0f) cfg.auraRotateSpeed = 85.0f;
-                    if (cfg.auraJumpInterval < 0.45f) cfg.auraJumpInterval = 0.65f;
-                    if (cfg.auraCooldownPct < 0.80f) cfg.auraCooldownPct = 0.98f;
                     if (cfg.trailHologramInterval < 0.15f) cfg.trailHologramInterval = 0.35f;
                     if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
