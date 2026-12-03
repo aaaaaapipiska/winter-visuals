@@ -18,13 +18,12 @@ public class SnowlessConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("snowless.json");
 
-    // Данные отдельного перетаскиваемого HUD-виджета
     public static class HudWidgetConfig {
         public boolean enabled = true;
-        public float xPct = 0.015f;     // 0.0 .. 1.0 по ширине экрана
-        public float yPct = 0.015f;     // 0.0 .. 1.0 по высоте экрана
-        public float scale = 1.0f;      // 0.55 .. 1.55
-        public int color = 0xCC33C8FF;  // ARGB: RGB — акцент виджета, Alpha — прозрачность фона
+        public float xPct = 0.015f;
+        public float yPct = 0.015f;
+        public float scale = 1.0f;
+        public int color = 0xCC33C8FF;
 
         public HudWidgetConfig() {}
 
@@ -43,7 +42,6 @@ public class SnowlessConfig {
         public float getOpacity() { return Math.max(0.10f, ((color >>> 24) & 0xFF) / 255.0f); }
     }
 
-    // Статические массивы (сохранены для полной совместимости со всеми экранами и рендерами)
     public static final String[] WINGS_STYLE_NAMES = {"Без крыльев", "Ангел", "Демон", "Кристалл", "Феникс"};
     public static final String[] HAT_STYLE_NAMES = {"Без шляпы", "China Hat", "Нимб", "Корона", "Рога"};
     public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
@@ -52,7 +50,7 @@ public class SnowlessConfig {
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки"};
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад"};
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "HMI"};
-    public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы"};
+    public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
     public static final String[] PARTICLE_STYLE_NAMES = {"Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"};
     public static final String[] OPT_PRESET_NAMES = {"Картошка", "Низкие", "Средние", "Супер"};
@@ -62,11 +60,12 @@ public class SnowlessConfig {
     public static final String[] TIME_MODE_NAMES = {"Сервер", "День", "Ночь", "Закат", "Рассвет"};
     public static final String[] SHADER_PRESET_NAMES = {"Выкл", "Яркий PvP", "Закат", "Лёд", "Кино"};
     public static final String[] HIT_SOUND_NAMES = {"Выкл", "Кристалл", "Колокол", "Щелчок", "Басс"};
+    public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
+    public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom"};
 
-    // Язык меню (false = RU, true = ENG)
     public boolean english = false;
 
-    // Бинды клавиш
+    // Бинды
     public int keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
     public int keyImpact = GLFW.GLFW_KEY_G;
     public int keyCursor = GLFW.GLFW_KEY_H;
@@ -75,7 +74,7 @@ public class SnowlessConfig {
     public int keyZoom = GLFW.GLFW_KEY_C;
     public int keyCrushAura = GLFW.GLFW_KEY_X;
 
-    // ==================== ПОЛНЫЕ ARGB ЦВЕТА (СВОБОДНАЯ ПАЛИТРА ДЛЯ ВСЕГО) ====================
+    // Палитры ARGB
     public int uiAccentColor = 0xFF3B82FF;
     public int menuGlassColor = 0xDC0C0F16;
     public int inventoryColor = 0xEA0E1015;
@@ -99,9 +98,29 @@ public class SnowlessConfig {
     public int swordColor = 0xFF52D0FF;
     public int appleColor = 0xFFFFD452;
 
-    // ==================== ИНТЕРФЕЙС И HUD-ВИДЖЕТЫ ====================
+    // Погода и своё небо
+    public boolean weatherEnabled = true;
+    public int weatherMode = 0; // 0=Ясно, 1=Дождь, 2=Снег, 3=Гроза
+    public float weatherIntensity = 0.85f;
+    public boolean weatherScreenEffects = true;
+    public boolean snowFootprints = true;
+    public boolean weatherSounds = true;
+
+    public boolean customSky = true;
+    public int skyMode = 0; // 0=Погода, 1=Свой цвет, 2=Градиент, 3=Custom
+    public int skySolidColor = 0xFF1A2847;
+    public int skyGradColor1 = 0xFF6BCBFF;
+    public int skyGradColor2 = 0xFF4A6BFF;
+    public int skyGradColor3 = 0xFF111833;
+
+    // Неоновая обводка руки
+    public boolean handOutline = false;
+    public int handOutlineColor = 0xFF52D0FF;
+    public float handOutlineWidth = 1.6f;
+
+    // Интерфейс и HUD
     public boolean hud = true;
-    public float hudGlobalScale = 1.0f; // 0.55 .. 1.35 (уменьшает/увеличивает игровой HUD, не трогая инвентарь)
+    public float hudGlobalScale = 1.0f;
     public boolean hudWatermark = true;
     public boolean hudHotkeys = true;
     public boolean hudCooldowns = true;
@@ -120,24 +139,24 @@ public class SnowlessConfig {
     public boolean showSaturation = true;
     public float zoomFovFactor = 0.25f;
 
-    // ==================== ВИДЕО, НАСЫЩЕННОСТЬ И ШЕЙДЕРЫ ====================
+    // Видео
     public boolean aspect43 = false;
-    public float videoSaturation = 1.35f;   // 0.00 .. 2.20 (1.0 = стандарт, >1.0 = сочные цвета как на видео)
-    public float videoContrast = 1.04f;     // 0.60 .. 1.50
-    public float videoBrightness = 1.02f;   // 0.65 .. 1.45
-    public int videoShaderPreset = 0;       // 0=Выкл, 1=Яркий PvP, 2=Закат, 3=Лёд, 4=Кино
+    public float videoSaturation = 1.35f;
+    public float videoContrast = 1.04f;
+    public float videoBrightness = 1.02f;
+    public int videoShaderPreset = 0;
     public boolean videoVignette = false;
-    public int timeMode = 0;                // 0=Сервер, 1=День, 2=Ночь, 3=Закат, 4=Рассвет
+    public int timeMode = 0;
     public boolean stormMood = false;
 
-    // ==================== ЗВУК ====================
+    // Звук
     public boolean snowSteps = true;
-    public float snowStepVolume = 0.24f;    // 0.05 .. 1.00
-    public int hitSoundStyle = 0;           // 0=Выкл, 1=Кристалл, 2=Колокол, 3=Щелчок, 4=Басс
-    public float hitSoundVolume = 0.45f;    // 0.05 .. 1.00
+    public float snowStepVolume = 0.24f;
+    public int hitSoundStyle = 0;
+    public float hitSoundVolume = 0.45f;
     public boolean uiClickSounds = true;
 
-    // ==================== ПРОГРАММЫ: IMPACT MODE ====================
+    // Программы
     public int impactPreset = 0;
     public boolean impactOverlayHud = true;
     public float impactSmooth = 0.72f;
@@ -155,7 +174,6 @@ public class SnowlessConfig {
     public boolean impactPauseOnUse = true;
     public boolean impactKnockbackPause = true;
 
-    // ==================== ПРОГРАММЫ: CRUSH AURA & HELPERS ====================
     public boolean crushAura = false;
     public float crushAuraFov = 32.0f;
     public float crushAuraRange = 2.90f;
@@ -176,7 +194,7 @@ public class SnowlessConfig {
     public String preferredTotemName = "";
     public boolean autoSprint = true;
 
-    // ==================== КАМЕРА И ВИЗУАЛЫ ====================
+    // Камера и визуалы
     public boolean menuCameraTurn = false;
     public boolean inspectCamera = true;
     public float inspectDistance = 3.5f;
@@ -207,7 +225,6 @@ public class SnowlessConfig {
     public boolean pearlTrails = true;
     public int hitCrystalCount = 5;
 
-    // Руки и Small-режимы
     public boolean viewModel = true;
     public float handDistance = 0.28f;
     public float handScale = 0.80f;
@@ -220,8 +237,6 @@ public class SnowlessConfig {
     public boolean renderTotem = true;
     public boolean smallTotem = true;
 
-    // Мир и рендер
-    public boolean customSky = true;
     public boolean customFog = true;
     public float fogStartPct = 0.42f;
     public float fogEndPct = 0.92f;
@@ -231,7 +246,6 @@ public class SnowlessConfig {
     public boolean blockOverlay = true;
     public boolean hitColor = true;
 
-    // Оптимизация и FPS
     public int optPreset = 2;
     public boolean fogCulling = true;
     public boolean frustumCulling = true;
@@ -243,61 +257,32 @@ public class SnowlessConfig {
     public boolean vanillaClouds = false;
     public int biomeBlend = 1;
 
-    // ==================== МЕТОДЫ ПРЕСЕТОВ ====================
-    public String getImpactPresetName() {
-        return Lang.pick(IMPACT_PRESET_NAMES, Lang.IMPACT_PRESET_EN, impactPreset);
-    }
+    // Пресеты
+    public String getImpactPresetName() { return Lang.pick(IMPACT_PRESET_NAMES, Lang.IMPACT_PRESET_EN, impactPreset); }
 
     public void applyImpactPreset(int preset) {
         this.impactPreset = Math.floorMod(preset, IMPACT_PRESET_NAMES.length);
         switch (this.impactPreset) {
             case 0 -> {
-                this.impactSmooth = 0.72f;
-                this.impactSens = 1.15f;
-                this.impactReactionMs = 55;
-                this.impactRange = 4.2f;
-                this.impactFov = 115.0f;
-                this.impactOverrideThreshold = 50.0f;
-                this.impactAutoAttack = true;
-                this.impactAutoCrit = true;
-                this.impactRecrit = true;
-                this.impactAntiBot = true;
-                this.impactOrganicNoise = true;
-                this.impactWallCheck = true;
-                this.impactPauseOnUse = true;
-                this.impactKnockbackPause = true;
+                this.impactSmooth = 0.72f; this.impactSens = 1.15f; this.impactReactionMs = 55;
+                this.impactRange = 4.2f; this.impactFov = 115.0f; this.impactOverrideThreshold = 50.0f;
+                this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
+                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
+                this.impactPauseOnUse = true; this.impactKnockbackPause = true;
             }
             case 1 -> {
-                this.impactSmooth = 0.62f;
-                this.impactSens = 1.00f;
-                this.impactReactionMs = 75;
-                this.impactRange = 3.8f;
-                this.impactFov = 95.0f;
-                this.impactOverrideThreshold = 42.0f;
-                this.impactAutoAttack = false;
-                this.impactAutoCrit = true;
-                this.impactRecrit = true;
-                this.impactAntiBot = true;
-                this.impactOrganicNoise = true;
-                this.impactWallCheck = true;
-                this.impactPauseOnUse = true;
-                this.impactKnockbackPause = true;
+                this.impactSmooth = 0.62f; this.impactSens = 1.00f; this.impactReactionMs = 75;
+                this.impactRange = 3.8f; this.impactFov = 95.0f; this.impactOverrideThreshold = 42.0f;
+                this.impactAutoAttack = false; this.impactAutoCrit = true; this.impactRecrit = true;
+                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
+                this.impactPauseOnUse = true; this.impactKnockbackPause = true;
             }
             case 2 -> {
-                this.impactSmooth = 0.90f;
-                this.impactSens = 1.65f;
-                this.impactReactionMs = 45;
-                this.impactRange = 4.8f;
-                this.impactFov = 150.0f;
-                this.impactOverrideThreshold = 75.0f;
-                this.impactAutoAttack = true;
-                this.impactAutoCrit = true;
-                this.impactRecrit = true;
-                this.impactAntiBot = true;
-                this.impactOrganicNoise = true;
-                this.impactWallCheck = true;
-                this.impactPauseOnUse = true;
-                this.impactKnockbackPause = false;
+                this.impactSmooth = 0.90f; this.impactSens = 1.65f; this.impactReactionMs = 45;
+                this.impactRange = 4.8f; this.impactFov = 150.0f; this.impactOverrideThreshold = 75.0f;
+                this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
+                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
+                this.impactPauseOnUse = true; this.impactKnockbackPause = false;
             }
         }
         save();
@@ -361,11 +346,17 @@ public class SnowlessConfig {
                 default -> ParticlesMode.ALL;
             };
             opts.getParticles().setValue(pm);
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
     }
 
-    // ==================== ГЕТТЕРЫ (ОБРАТНО СОВМЕСТИМЫ СО ВСЕМИ ФАЙЛАМИ) ====================
+    // Геттеры погоды, неба и обводки руки
+    public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
+    public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
+    public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
+    public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
+    public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
+    public float getHandOutlineWidth() { return Math.max(0.8f, Math.min(4.0f, handOutlineWidth)); }
+
     public float getHudGlobalScale() { return Math.max(0.55f, Math.min(1.35f, hudGlobalScale)); }
     public float getVideoSaturation() { return Math.max(0.0f, Math.min(2.20f, videoSaturation)); }
     public float getVideoContrast() { return Math.max(0.60f, Math.min(1.50f, videoContrast)); }
@@ -487,6 +478,13 @@ public class SnowlessConfig {
                     if (cfg.keyCrushAura <= 0) cfg.keyCrushAura = GLFW.GLFW_KEY_X;
                     if ((cfg.uiAccentColor & 0x00FFFFFF) == 0) cfg.uiAccentColor = 0xFF3B82FF;
                     if (cfg.menuGlassColor == 0) cfg.menuGlassColor = 0xDC0C0F16;
+                    if (cfg.skySolidColor == 0) cfg.skySolidColor = 0xFF1A2847;
+                    if (cfg.skyGradColor1 == 0) cfg.skyGradColor1 = 0xFF6BCBFF;
+                    if (cfg.skyGradColor2 == 0) cfg.skyGradColor2 = 0xFF4A6BFF;
+                    if (cfg.skyGradColor3 == 0) cfg.skyGradColor3 = 0xFF111833;
+                    if (cfg.handOutlineColor == 0) cfg.handOutlineColor = 0xFF52D0FF;
+                    if (cfg.handOutlineWidth < 0.8f || cfg.handOutlineWidth > 4.0f) cfg.handOutlineWidth = 1.6f;
+                    if (cfg.weatherIntensity < 0.25f || cfg.weatherIntensity > 1.50f) cfg.weatherIntensity = 0.85f;
                     if (cfg.hudGlobalScale < 0.55f || cfg.hudGlobalScale > 1.35f) cfg.hudGlobalScale = 1.0f;
                     if (cfg.videoSaturation < 0.0f || cfg.videoSaturation > 2.20f) cfg.videoSaturation = 1.35f;
                     if (cfg.videoContrast < 0.60f || cfg.videoContrast > 1.50f) cfg.videoContrast = 1.04f;
@@ -523,8 +521,7 @@ public class SnowlessConfig {
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
                     return cfg;
                 }
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) {}
         }
         SnowlessConfig cfg = new SnowlessConfig();
         cfg.save();
@@ -535,7 +532,6 @@ public class SnowlessConfig {
         try {
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, GSON.toJson(this));
-        } catch (IOException ignored) {
-        }
+        } catch (IOException ignored) {}
     }
 }

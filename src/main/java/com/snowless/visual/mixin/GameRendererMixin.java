@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.render.HandOutlineRenderer;
 import com.snowless.visual.render.VideoPostProcessor;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.ZoomController;
@@ -60,6 +61,11 @@ public class GameRendererMixin {
         if (InspectCamera.isRendering()) {
             ci.cancel();
         }
+    }
+
+    @Inject(method = "renderHand", at = @At("TAIL"))
+    private void snowless$drawHandOutline(CallbackInfo ci) {
+        HandOutlineRenderer.renderOutline();
     }
 
     @Inject(method = "renderFloatingItem", at = @At("HEAD"), cancellable = true)

@@ -33,6 +33,7 @@ public class ClickGuiScreen extends Screen {
         ESP("ESP", "ESP"),
         COSMETICS("Косметика", "Cosmetics"),
         RENDER("Рендеринг", "Rendering"),
+        WEATHER("Погода", "Weather"),
         VIDEO("Видео", "Video"),
         WORLD("Мир", "World"),
         SOUND("Звук", "Sound"),
@@ -60,7 +61,6 @@ public class ClickGuiScreen extends Screen {
         IntConsumer keySet;
         Runnable action;
 
-        // Для раскрывающихся карточек (карусель со стрелками + полная палитра + второй цвет)
         IntConsumer modeStep;
         Supplier<String> modeLbl;
         IntSupplier colorGet;
@@ -135,7 +135,7 @@ public class ClickGuiScreen extends Screen {
     private Item expanded = null;
     private Item dragSlider = null;
     private Item listenBind = null;
-    private int dragPickerPart = 0; // 1=SV, 2=Hue, 3=Alpha
+    private int dragPickerPart = 0;
     private float pHue = 0.6f, pSat = 0.8f, pVal = 1f, pAlpha = 1f;
 
     private String search = "";
@@ -253,6 +253,13 @@ public class ClickGuiScreen extends Screen {
                 c::getAppleStyleName, () -> c.appleColor, v -> { c.appleColor = v; c.save(); }));
 
         // 4. РЕНДЕРИНГ
+        items.add(Item.expand("Неоновая обводка руки", "Hand Neon Outline", Category.RENDER,
+                () -> c.handOutline, v -> { c.handOutline = v; c.save(); },
+                null, null, () -> c.handOutlineColor, v -> { c.handOutlineColor = v; c.save(); }));
+        items.add(Item.slider("Толщина обводки руки", "Hand Outline Width", Category.RENDER,
+                () -> (c.getHandOutlineWidth() - 0.8f) / 3.2f,
+                t -> c.handOutlineWidth = 0.8f + (float) t * 3.2f,
+                () -> String.format(Locale.US, "%.1fpx", c.getHandOutlineWidth())));
         items.add(Item.expand("Анимация меча", "Sword Swing", Category.RENDER,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); },
                 d -> { c.swingStyle = Math.floorMod(c.swingStyle + d, SnowlessConfig.SWING_STYLE_NAMES.length); c.save(); },
@@ -278,7 +285,34 @@ public class ClickGuiScreen extends Screen {
         items.add(Item.toggle("Скрыть за стенами", "Occlusion Culling", Category.RENDER, () -> c.occlusionCulling, v -> { c.occlusionCulling = v; c.save(); }));
         items.add(Item.toggle("Камера осмотра (V)", "Inspect Camera (V)", Category.RENDER, () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
 
-        // 5. ВИДЕО (4:3, насыщенность >100%, шейдеры, день/ночь)
+        // 5. ПОГОДА (локальная погода + своё небо)
+        items.add(Item.expand("Локальная погода", "Local Weather", Category.WEATHER,
+                () -> c.weatherEnabled, v -> { c.weatherEnabled = v; c.save(); },
+                d -> { c.weatherMode = Math.floorMod(c.weatherMode + d, SnowlessConfig.WEATHER_MODE_NAMES.length); c.save(); },
+                c::getWeatherModeName, null, null));
+        items.add(Item.slider("Интенсивность осадков", "Precipitation Density", Category.WEATHER,
+                () -> (c.getWeatherIntensity() - 0.25f) / 1.25f,
+                t -> c.weatherIntensity = 0.25f + (float) t * 1.25f,
+                () -> Math.round(c.getWeatherIntensity() * 100f) + "%"));
+        items.add(Item.toggle("Эффекты на экране (капли/блики)", "Screen Effects (Drops/Flare)", Category.WEATHER,
+                () -> c.weatherScreenEffects, v -> { c.weatherScreenEffects = v; c.save(); }));
+        items.add(Item.toggle("Следы на снегу", "Snow Footprints", Category.WEATHER,
+                () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
+        items.add(Item.toggle("Звук грома при грозе", "Thunder Sounds", Category.WEATHER,
+                () -> c.weatherSounds, v -> { c.weatherSounds = v; c.save(); }));
+        items.add(Item.expand("Своё небо", "Custom Sky", Category.WEATHER,
+                () -> c.customSky, v -> { c.customSky = v; c.save(); },
+                d -> { c.skyMode = Math.floorMod(c.skyMode + d, SnowlessConfig.SKY_MODE_NAMES.length); c.save(); },
+                c::getSkyModeName, () -> c.skySolidColor, v -> { c.skySolidColor = v; c.save(); }));
+        items.add(Item.expand("Градиент неба: низ / середина", "Sky Gradient: Bot / Mid", Category.WEATHER,
+                null, null, null, null,
+                () -> c.skyGradColor1, v -> { c.skyGradColor1 = v; c.save(); })
+                .withSecondColor(() -> c.skyGradColor2, v -> { c.skyGradColor2 = v; c.save(); }));
+        items.add(Item.expand("Градиент неба: верх (3-й цвет)", "Sky Gradient: Top (Color 3)", Category.WEATHER,
+                null, null, null, null,
+                () -> c.skyGradColor3, v -> { c.skyGradColor3 = v; c.save(); }));
+
+        // 6. ВИДЕО
         items.add(Item.expand("Формат экрана", "Aspect Ratio", Category.VIDEO, null, null,
                 d -> { c.aspect43 = !c.aspect43; c.save(); }, () -> c.aspect43 ? "4:3" : "16:9", null, null));
         items.add(Item.slider("Насыщенность цветов", "Color Saturation", Category.VIDEO,
@@ -307,7 +341,7 @@ public class ClickGuiScreen extends Screen {
         items.add(Item.toggle("Тени сущностей", "Entity Shadows", Category.VIDEO, () -> c.entityShadows, v -> { c.entityShadows = v; c.syncMinecraftVideoOptions(); c.save(); }));
         items.add(Item.toggle("Облака Minecraft", "Vanilla Clouds", Category.VIDEO, () -> c.vanillaClouds, v -> { c.vanillaClouds = v; c.syncMinecraftVideoOptions(); c.save(); }));
 
-        // 6. МИР
+        // 7. МИР
         items.add(Item.expand("Частицы в мире", "World Particles", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); },
                 d -> { c.particleStyle = Math.floorMod(c.particleStyle + d, SnowlessConfig.PARTICLE_STYLE_NAMES.length); c.save(); },
@@ -316,7 +350,6 @@ public class ClickGuiScreen extends Screen {
                 () -> c.getAmbientParticleCount() / 100.0,
                 t -> c.ambientParticleCount = (int) Math.round(t * 100.0),
                 () -> c.getAmbientParticleCount() == 0 ? Lang.tr("Выкл", "Off") : String.valueOf(c.getAmbientParticleCount())));
-        items.add(Item.toggle("Зимнее небо", "Custom Sky", Category.WORLD, () -> c.customSky, v -> { c.customSky = v; c.save(); }));
         items.add(Item.expand("Густой туман", "Custom Fog", Category.WORLD,
                 () -> c.customFog, v -> { c.customFog = v; c.save(); },
                 null, null, () -> c.fogColor, v -> { c.fogColor = v; c.save(); }));
@@ -328,7 +361,7 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.fogEndPct - 0.30f) / 0.70f, t -> c.fogEndPct = 0.30f + (float) t * 0.70f,
                 () -> Math.round(c.fogEndPct * 100f) + "%"));
 
-        // 7. ЗВУК
+        // 8. ЗВУК
         items.add(Item.toggle("Хруст снега при ходьбе", "Snow Footsteps", Category.SOUND, () -> c.snowSteps, v -> { c.snowSteps = v; c.save(); }));
         items.add(Item.slider("Громкость шагов", "Footstep Volume", Category.SOUND,
                 () -> (c.getSnowStepVolume() - 0.05f) / 0.95f, t -> c.snowStepVolume = 0.05f + (float) t * 0.95f,
@@ -341,7 +374,7 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.round(c.getHitSoundVolume() * 100f) + "%"));
         items.add(Item.toggle("Звук кликов меню", "Menu Click Sound", Category.SOUND, () -> c.uiClickSounds, v -> { c.uiClickSounds = v; c.save(); }));
 
-        // 8. БИНДЫ
+        // 9. БИНДЫ
         items.add(Item.bind("Открыть меню", "Open Menu", Category.BINDS, () -> c.keyGui, k -> { c.keyGui = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Зум", "Zoom", Category.BINDS, () -> c.keyZoom, k -> { c.keyZoom = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Колесо свапа", "Swap Wheel", Category.BINDS, () -> c.keySwap, k -> { c.keySwap = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
@@ -350,7 +383,7 @@ public class ClickGuiScreen extends Screen {
         items.add(Item.bind("Панель Impact", "Impact Panel", Category.BINDS, () -> c.keyCursor, k -> { c.keyCursor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Crush Aura", "Crush Aura", Category.BINDS, () -> c.keyCrushAura, k -> { c.keyCrushAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
 
-        // 9. ПРОГРАММЫ
+        // 10. ПРОГРАММЫ
         items.add(Item.toggle("Impact Mode", "Impact Mode", Category.PROGRAMS, ImpactModeController::isEnabled,
                 v -> { if (v != ImpactModeController.isEnabled()) ImpactModeController.toggle(MinecraftClient.getInstance()); }));
         items.add(Item.expand("Пресет Impact Mode", "Impact Preset", Category.PROGRAMS, null, null,
@@ -385,8 +418,8 @@ public class ClickGuiScreen extends Screen {
     }
 
     private float[] layout() {
-        float w = Math.min(430f, this.width - 24f);
-        float h = Math.min(296f, this.height - 20f);
+        float w = Math.min(436f, this.width - 24f);
+        float h = Math.min(304f, this.height - 18f);
         float px = (this.width - w) * 0.5f;
         float py = (this.height - h) * 0.5f;
         float sideW = Math.min(94f, w * 0.24f);
@@ -455,7 +488,6 @@ public class ClickGuiScreen extends Screen {
         float glassOp = Math.max(0.45f, ((glass >>> 24) & 0xFF) / 255f);
         int glassRgb = glass & 0x00FFFFFF;
 
-        // Мягкое затемнение фона
         ctx.fill(0, 0, this.width, this.height, GlassUi.applyAlpha(0x5205070C, ease));
 
         float[] L = layout();
@@ -467,7 +499,6 @@ public class ClickGuiScreen extends Screen {
         ctx.getMatrices().scale(scale, scale, 1f);
         ctx.getMatrices().translate(-cx, -cy, 0f);
 
-        // Главная стеклянная панель по центру экрана
         GlassUi.drawSoftShadow(ctx, px, py, pw, ph, 12f, 12f, GlassUi.applyAlpha(0x88000000, ease));
         GlassUi.drawRoundedGradient(ctx, px, py, pw, ph, 12f,
                 GlassUi.applyAlpha((Math.round(glassOp * 238) << 24) | glassRgb, ease),
@@ -476,28 +507,25 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawRoundedOutline(ctx, px, py, pw, ph, 12f, 0.9f, GlassUi.applyAlpha(0x28FFFFFF, ease));
         GlassUi.drawTopHighlight(ctx, px, py, pw, 12f, GlassUi.applyAlpha(0x34FFFFFF, ease));
 
-        // Сайдбар слева
         GlassUi.drawRoundedGradient(ctx, px + 5f, py + 5f, sideW - 5f, ph - 10f, 8.5f,
                 GlassUi.applyAlpha(0x74141824, ease), GlassUi.applyAlpha(0x820B0E16, ease));
         GlassUi.drawRoundedOutline(ctx, px + 5f, py + 5f, sideW - 5f, ph - 10f, 8.5f, 0.65f, GlassUi.applyAlpha(0x14FFFFFF, ease));
 
-        // Логотип
         GlassUi.drawGlowCircle(ctx, px + 16f, py + 16f, 7.5f, GlassUi.applyAlpha(0x52000000 | accent, ease));
         GlassUi.drawCircle(ctx, px + 16f, py + 16f, 2.6f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         GlassUi.drawText(ctx, this.textRenderer, "Snowless", px + 23.5f, py + 12.2f, GlassUi.applyAlpha(0xFFF4F7FC, ease), 0.80f);
 
-        // Вкладки категорий
         Category[] cats = Category.values();
-        float catY0 = py + 30f;
-        float langY = py + ph - 24f;
-        float catStep = Math.min(21.5f, (langY - catY0 - 6f) / cats.length);
-        float catH = Math.min(18.5f, catStep - 1.8f);
+        float catY0 = py + 29f;
+        float langY = py + ph - 23f;
+        float catStep = Math.min(20.0f, (langY - catY0 - 5f) / cats.length);
+        float catH = Math.min(17.5f, catStep - 1.5f);
 
         if (search.isEmpty()) {
             float pillY = catY0 + pillIdx * catStep;
-            GlassUi.drawRoundedHorizontalGradient(ctx, px + 8.5f, pillY, sideW - 12f, catH, 5.5f,
+            GlassUi.drawRoundedHorizontalGradient(ctx, px + 8.5f, pillY, sideW - 12f, catH, 5.2f,
                     GlassUi.applyAlpha(0x3E000000 | accent, ease), GlassUi.applyAlpha(0x12000000 | accent, ease));
-            GlassUi.drawRoundedOutline(ctx, px + 8.5f, pillY, sideW - 12f, catH, 5.5f, 0.7f, GlassUi.applyAlpha(0x55000000 | accent, ease));
+            GlassUi.drawRoundedOutline(ctx, px + 8.5f, pillY, sideW - 12f, catH, 5.2f, 0.7f, GlassUi.applyAlpha(0x55000000 | accent, ease));
             GlassUi.drawRoundedRect(ctx, px + 9f, pillY + 3f, 2.1f, catH - 6f, 1f, GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         }
 
@@ -507,28 +535,26 @@ public class ClickGuiScreen extends Screen {
             boolean hov = !closing && isInside(mouseX, mouseY, px + 8.5f, ty, sideW - 12f, catH);
             catHover[i] = GlassUi.smooth(catHover[i], hov && !act ? 1f : 0f, 15f, dt);
             if (catHover[i] > 0.01f) {
-                GlassUi.drawRoundedRect(ctx, px + 8.5f, ty, sideW - 12f, catH, 5.5f, GlassUi.applyAlpha(0x16FFFFFF, ease * catHover[i]));
+                GlassUi.drawRoundedRect(ctx, px + 8.5f, ty, sideW - 12f, catH, 5.2f, GlassUi.applyAlpha(0x16FFFFFF, ease * catHover[i]));
             }
             int tc = GlassUi.lerpColor(0xFF8E98AC, 0xFFFFFFFF, act ? 1f : catHover[i] * 0.55f);
-            GlassUi.drawText(ctx, this.textRenderer, cats[i].title(), px + 15f, ty + (catH - 6.2f) * 0.5f, GlassUi.applyAlpha(tc, ease), 0.67f);
+            GlassUi.drawText(ctx, this.textRenderer, cats[i].title(), px + 15f, ty + (catH - 6.0f) * 0.5f, GlassUi.applyAlpha(tc, ease), 0.65f);
         }
 
-        // Маленький тумблер переключения языка RU / ENG слева снизу
-        float langX = px + 9f, langW = sideW - 13f, langH = 15.5f;
+        float langX = px + 9f, langW = sideW - 13f, langH = 15.0f;
         GlassUi.drawRoundedRect(ctx, langX, langY, langW, langH, 5f, GlassUi.applyAlpha(0x88151924, ease));
         GlassUi.drawRoundedOutline(ctx, langX, langY, langW, langH, 5f, 0.65f, GlassUi.applyAlpha(0x22FFFFFF, ease));
         float halfW = (langW - 3f) * 0.5f;
         float knX = langX + 1.5f + halfW * langAnim;
         GlassUi.drawRoundedHorizontalGradient(ctx, knX, langY + 1.5f, halfW, langH - 3f, 3.8f,
                 GlassUi.applyAlpha(0xCC000000 | accentDark, ease), GlassUi.applyAlpha(0xEE000000 | accentBright, ease));
-        float ruW = GlassUi.getTextWidth(this.textRenderer, "RU", 0.58f);
-        float enW = GlassUi.getTextWidth(this.textRenderer, "ENG", 0.58f);
-        GlassUi.drawText(ctx, this.textRenderer, "RU", langX + 1.5f + (halfW - ruW) * 0.5f, langY + 4.7f,
-                GlassUi.applyAlpha(GlassUi.lerpColor(0xFFFFFFFF, 0xFF8C97AB, langAnim), ease), 0.58f);
-        GlassUi.drawText(ctx, this.textRenderer, "ENG", langX + 1.5f + halfW + (halfW - enW) * 0.5f, langY + 4.7f,
-                GlassUi.applyAlpha(GlassUi.lerpColor(0xFF8C97AB, 0xFFFFFFFF, langAnim), ease), 0.58f);
+        float ruW = GlassUi.getTextWidth(this.textRenderer, "RU", 0.57f);
+        float enW = GlassUi.getTextWidth(this.textRenderer, "ENG", 0.57f);
+        GlassUi.drawText(ctx, this.textRenderer, "RU", langX + 1.5f + (halfW - ruW) * 0.5f, langY + 4.5f,
+                GlassUi.applyAlpha(GlassUi.lerpColor(0xFFFFFFFF, 0xFF8C97AB, langAnim), ease), 0.57f);
+        GlassUi.drawText(ctx, this.textRenderer, "ENG", langX + 1.5f + halfW + (halfW - enW) * 0.5f, langY + 4.5f,
+                GlassUi.applyAlpha(GlassUi.lerpColor(0xFF8C97AB, 0xFFFFFFFF, langAnim), ease), 0.57f);
 
-        // Заголовок контента и строка поиска
         float contentX = px + sideW + 10f;
         float contentW = pw - sideW - 19f;
         float listY0 = py + headH + 6f;
@@ -548,7 +574,6 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(ctx, this.textRenderer, sTxt, sX + 6f, sY + 4.9f,
                 GlassUi.applyAlpha(search.isEmpty() && !searchFocus ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.64f);
 
-        // Обновляем анимации раскрытия и вычисляем общую высоту списка
         List<Item> vis = getVisible(selected, search);
         float totalH = 4f;
         for (Item it : vis) {
@@ -621,7 +646,6 @@ public class ClickGuiScreen extends Screen {
                         : GlassUi.lerpColor(0xFFD8E0EE, 0xFFFFFFFF, it.hoverAnim);
                 GlassUi.drawText(ctx, this.textRenderer, it.label(), x + 9f, cy + 9.2f, GlassUi.applyAlpha(titleCol, alpha), 0.71f);
 
-                // Правая часть заголовка карточки
                 if (it.kind == Kind.TOGGLE) {
                     drawSwitch(ctx, x + cardW - 31f, cy + 7.2f, it.toggleAnim, alpha, accentDark, accentBright);
                 } else if (it.kind == Kind.SLIDER) {
@@ -672,7 +696,6 @@ public class ClickGuiScreen extends Screen {
                     }
                 }
 
-                // Раскрывающийся аккордеон: карусель со стрелками + 2D HSV/Alpha палитра
                 if (it.kind == Kind.EXPAND && it.expandAnim > 0.04f) {
                     renderExpandedDrawer(ctx, it, x + 8f, cy + CARD_H + 2f, cardW - 16f, alpha * it.expandAnim, accent, accentBright, upd);
                 }
@@ -686,7 +709,6 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawRoundedHorizontalGradient(ctx, x, y - 1f, w, 0.6f, 0f, GlassUi.applyAlpha(0x28FFFFFF, a), GlassUi.applyAlpha(0x05FFFFFF, a));
         float curY = y + 3f;
 
-        // Карусель со стрелками <  Режим  > с размытием при перелёте
         if (it.modeStep != null && it.modeLbl != null) {
             GlassUi.drawRoundedRect(ctx, x, curY, w, 19f, 5f, GlassUi.applyAlpha(0x7810141E, a));
             GlassUi.drawRoundedOutline(ctx, x, curY, w, 19f, 5f, 0.65f, GlassUi.applyAlpha(0x20FFFFFF, a));
@@ -698,7 +720,6 @@ public class ClickGuiScreen extends Screen {
             curY += 23.5f;
         }
 
-        // Полная палитра (2D SV + Hue + Alpha + HEX + Copy/Paste)
         if (it.colorGet != null) {
             float svW = w, svH = 56f;
             if (upd) { it.svX = x; it.svY = curY; it.svW = svW; it.svH = svH; }
@@ -783,27 +804,24 @@ public class ClickGuiScreen extends Screen {
         float contentX = px + sideW + 10f, contentW = pw - sideW - 19f;
         float listY0 = py + headH + 6f, viewH = ph - headH - 12f;
 
-        // Поиск
         float sW = Math.min(104f, contentW * 0.40f), sX = px + pw - sW - 10f, sY = py + 5.6f;
         if (button == 0 && isInside(mx, my, sX, sY, sW, 16.5f)) {
             searchFocus = true; listenBind = null; return true;
         }
         searchFocus = false;
 
-        // Тумблер языка RU / ENG
-        float langX = px + 9f, langY = py + ph - 24f, langW = sideW - 13f;
-        if (button == 0 && isInside(mx, my, langX, langY, langW, 15.5f)) {
+        float langX = px + 9f, langY = py + ph - 23f, langW = sideW - 13f;
+        if (button == 0 && isInside(mx, my, langX, langY, langW, 15.0f)) {
             SnowlessClient.CONFIG.english = !SnowlessClient.CONFIG.english;
             SnowlessClient.CONFIG.save();
             playClick();
             return true;
         }
 
-        // Вкладки сайдбара
         Category[] cats = Category.values();
-        float catY0 = py + 30f;
-        float catStep = Math.min(21.5f, (langY - catY0 - 6f) / cats.length);
-        float catH = Math.min(18.5f, catStep - 1.8f);
+        float catY0 = py + 29f;
+        float catStep = Math.min(20.0f, (langY - catY0 - 5f) / cats.length);
+        float catH = Math.min(17.5f, catStep - 1.5f);
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {
                 float ty = catY0 + i * catStep;
@@ -831,7 +849,6 @@ public class ClickGuiScreen extends Screen {
             float extraH = it.extraHeight() * it.expandAnim;
             float fullH = CARD_H + extraH;
 
-            // Клик в шапку карточки
             if (isInside(mx, my, contentX, cy, cardW, CARD_H)) {
                 if (it.kind == Kind.BIND) {
                     if (button == 1) { it.keySet.accept(0); listenBind = null; }
@@ -850,7 +867,6 @@ public class ClickGuiScreen extends Screen {
                     playClick();
                     it.action.run();
                 } else if (it.kind == Kind.EXPAND) {
-                    // Клик точно по тумблеру справа — вкл/выкл; клик по карточке — раскрыть палитру/карусель
                     if (button == 0 && it.boolGet != null && mx >= contentX + cardW - 35f) {
                         it.boolSet.accept(!it.boolGet.getAsBoolean());
                     } else {
@@ -862,7 +878,6 @@ public class ClickGuiScreen extends Screen {
                 return true;
             }
 
-            // Клик внутри раскрытого аккордеона (стрелки карусели / палитра / Copy / Paste)
             if (it == expanded && it.expandAnim > 0.5f && isInside(mx, my, contentX, cy + CARD_H, cardW, extraH)) {
                 float dx = contentX + 8f, dw = cardW - 16f, curY = cy + CARD_H + 5f;
                 if (it.modeStep != null && it.modeLbl != null) {

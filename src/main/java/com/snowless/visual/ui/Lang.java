@@ -25,7 +25,7 @@ public final class Lang {
     public static final String[] APPLE_EN = {"Vanilla", "Crystal", "Ruby", "Emerald", "Cosmos"};
     public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners"};
     public static final String[] KILL_EFFECT_EN = {"Lightning", "Sun Beam", "Shatter"};
-    public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles"};
+    public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
     public static final String[] PARTICLE_STYLE_EN = {"Crystals", "Spheres", "Cubes", "Snowflakes", "Atom", "Stars", "Rings"};
     public static final String[] OPT_PRESET_EN = {"Potato", "Low", "Medium", "Ultra"};
@@ -35,4 +35,6 @@ public final class Lang {
     public static final String[] TIME_MODE_EN = {"Server", "Day", "Night", "Sunset", "Dawn"};
     public static final String[] SHADER_PRESET_EN = {"Off", "Vibrant PvP", "Warm Sunset", "Frost Ice", "Cinema"};
     public static final String[] HIT_SOUND_EN = {"Off", "Crystal", "Bell", "Click", "Bass"};
+    public static final String[] WEATHER_MODE_EN = {"Clear", "Rain", "Snow", "Thunder"};
+    public static final String[] SKY_MODE_EN = {"Weather", "Solid Color", "Gradient", "Custom"};
 }

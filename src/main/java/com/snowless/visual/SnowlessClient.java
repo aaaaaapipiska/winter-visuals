@@ -11,6 +11,7 @@ import com.snowless.visual.render.LandingWaveRenderer;
 import com.snowless.visual.render.ProjectileHelperRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
+import com.snowless.visual.render.WeatherRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.ImpactOverlayScreen;
@@ -109,6 +110,7 @@ public class SnowlessClient implements ClientModInitializer {
             CrystalParticleRenderer.tick(client);
             EnderPearlRenderer.tick(client);
             ProjectileHelperRenderer.tick(client);
+            WeatherRenderer.tick(client);
         });
     }
 
@@ -184,9 +186,13 @@ public class SnowlessClient implements ClientModInitializer {
             KillEffectRenderer.render(context);
             CosmeticsRenderer.render(context);
             CrystalParticleRenderer.render(context);
+            WeatherRenderer.renderWorld(context);
         });
 
-        HudRenderCallback.EVENT.register(HudRenderer::render);
+        HudRenderCallback.EVENT.register((context, tickCounter) -> {
+            WeatherRenderer.renderScreenOverlay(context, tickCounter);
+            HudRenderer.render(context, tickCounter);
+        });
     }
 
     public static boolean matchesSwapKey(int keyCode, int scanCode) {

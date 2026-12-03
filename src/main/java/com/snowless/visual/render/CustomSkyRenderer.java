@@ -2,6 +2,8 @@ package com.snowless.visual.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.config.SnowlessConfig;
+import com.snowless.visual.ui.GlassUi;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.ShaderProgramKeys;
@@ -18,7 +20,7 @@ import org.joml.Matrix4f;
 import java.util.Random;
 
 public final class CustomSkyRenderer {
-    private static final int STAR_COUNT = 220;
+    private static final int STAR_COUNT = 240;
     private static final float[] STAR_X = new float[STAR_COUNT];
     private static final float[] STAR_Y = new float[STAR_COUNT];
     private static final float[] STAR_Z = new float[STAR_COUNT];
@@ -42,27 +44,67 @@ public final class CustomSkyRenderer {
     private CustomSkyRenderer() {}
 
     public static void render(WorldRenderContext context) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customSky) return;
+        SnowlessConfig cfg = SnowlessClient.CONFIG;
+        if (cfg == null || !cfg.customSky) return;
+        int skyMode = cfg.getSkyMode(); // 0=Погода, 1=Свой цвет, 2=Градиент, 3=Custom
+        if (skyMode == 3) return;       // Custom пока оставляем пустым на доработку
+
         MinecraftClient client = MinecraftClient.getInstance();
         MatrixStack matrices = context.matrixStack();
         if (client.world == null || matrices == null) return;
 
         float viewDist = client.options.getClampedViewDistance() * 16.0f;
-        // Сфера всегда позади чанков, но строго внутри дальней плоскости отсечения
         float radius = Math.max(95.0f, viewDist * 2.2f);
+        float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
 
-        int fogRgb = SnowlessClient.CONFIG.getFogColor();
-        float fr = ((fogRgb >> 16) & 0xFF) / 255.0f;
-        float fg = ((fogRgb >> 8) & 0xFF) / 255.0f;
-        float fb = (fogRgb & 0xFF) / 255.0f;
+        // 3 цвета купола: горизонт (bot), середина (mid), зенит (top)
+        int cBot, cMid, cTop;
+        float starOpacity;
 
-        boolean nightOrStorm = SnowlessClient.CONFIG.stormMood || SnowlessClient.CONFIG.timeMode == 2;
-        float midMult = nightOrStorm ? 0.62f : 0.92f;
-        float zenMult = nightOrStorm ? 0.28f : 0.55f;
+        if (skyMode == 1) {
+            // Свой цвет (из палитры)
+            int base = cfg.skySolidColor & 0x00FFFFFF;
+            cBot = 0xFF000000 | GlassUi.brighten(base, 0.18f);
+            cMid = 0xFF000000 | base;
+            cTop = 0xFF000000 | GlassUi.darken(base, 0.45f);
+            starOpacity = 0.65f;
+        } else if (skyMode == 2) {
+            // Градиент (до 3 цветов с плавным линейным переливом)
+            float shift = 0.5f + 0.5f * (float) Math.sin(timeSec * 0.35f);
+            int g1 = 0xFF000000 | (cfg.skyGradColor1 & 0x00FFFFFF);
+            int g2 = 0xFF000000 | (cfg.skyGradColor2 & 0x00FFFFFF);
+            int g3 = 0xFF000000 | (cfg.skyGradColor3 & 0x00FFFFFF);
+            cBot = GlassUi.lerpColor(g1, g2, shift * 0.35f);
+            cMid = GlassUi.lerpColor(g2, g3, shift * 0.35f);
+            cTop = GlassUi.lerpColor(g3, g1, shift * 0.25f);
+            starOpacity = 0.72f;
+        } else {
+            // 0: Зависит от локальной погоды и времени суток
+            int wMode = cfg.weatherEnabled ? cfg.getWeatherMode() : 0;
+            boolean isNight = cfg.timeMode == 2 || cfg.stormMood;
+            boolean isSunset = cfg.timeMode == 3 || cfg.timeMode == 4;
+
+            if (wMode == 1) { // Дождь
+                cBot = 0xFF47556B; cMid = 0xFF2D394E; cTop = 0xFF1A2232; starOpacity = 0.18f;
+            } else if (wMode == 2) { // Снег
+                cBot = 0xFF8AA1BA; cMid = 0xFF5A718B; cTop = 0xFF2E3F57; starOpacity = 0.35f;
+            } else if (wMode == 3) { // Гроза + вспышка от молнии
+                float fl = WeatherRenderer.getLightningFlash();
+                cBot = GlassUi.lerpColor(0xFF242B3B, 0xFF9EC5FF, fl * 0.55f);
+                cMid = GlassUi.lerpColor(0xFF151B28, 0xFF6B96D8, fl * 0.50f);
+                cTop = GlassUi.lerpColor(0xFF0B0E18, 0xFF3E5E96, fl * 0.45f);
+                starOpacity = 0.12f;
+            } else if (isNight) { // Ясная ночь
+                cBot = 0xFF162238; cMid = 0xFF0C1426; cTop = 0xFF050814; starOpacity = 1.0f;
+            } else if (isSunset) { // Закат / Рассвет
+                cBot = 0xFFE8865A; cMid = 0xFF7B4A7E; cTop = 0xFF1E2248; starOpacity = 0.55f;
+            } else { // Ясный день
+                cBot = 0xFFA4D8FF; cMid = 0xFF5EA8F0; cTop = 0xFF2B6BD6; starOpacity = 0.0f;
+            }
+        }
 
         Fog prevFog = RenderSystem.getShaderFog();
         try {
-            // Отключаем туман на время рисования купола, чтобы ванильный туман не перекрыл небо
             RenderSystem.setShaderFog(Fog.DUMMY);
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(false);
@@ -85,8 +127,8 @@ public final class CustomSkyRenderer {
                 float rad0 = (float) Math.cos(phi0) * radius;
                 float rad1 = (float) Math.cos(phi1) * radius;
 
-                int c0 = skyColorAt(y0, fr, fg, fb, midMult, zenMult);
-                int c1 = skyColorAt(y1, fr, fg, fb, midMult, zenMult);
+                int col0 = sampleDome(y0, cBot, cMid, cTop);
+                int col1 = sampleDome(y1, cBot, cMid, cTop);
 
                 for (int s = 0; s < sectors; s++) {
                     float t0 = (float) (2.0 * Math.PI * s / sectors);
@@ -97,58 +139,44 @@ public final class CustomSkyRenderer {
                     float x10 = (float) Math.cos(t0) * rad1, z10 = (float) Math.sin(t0) * rad1;
                     float x11 = (float) Math.cos(t1) * rad1, z11 = (float) Math.sin(t1) * rad1;
 
-                    putVertex(buf, m, x00, y0 * radius, z00, c0);
-                    putVertex(buf, m, x01, y0 * radius, z01, c0);
-                    putVertex(buf, m, x11, y1 * radius, z11, c1);
+                    putVertex(buf, m, x00, y0 * radius, z00, col0);
+                    putVertex(buf, m, x01, y0 * radius, z01, col0);
+                    putVertex(buf, m, x11, y1 * radius, z11, col1);
 
-                    putVertex(buf, m, x00, y0 * radius, z00, c0);
-                    putVertex(buf, m, x11, y1 * radius, z11, c1);
-                    putVertex(buf, m, x10, y1 * radius, z10, c1);
+                    putVertex(buf, m, x00, y0 * radius, z00, col0);
+                    putVertex(buf, m, x11, y1 * radius, z11, col1);
+                    putVertex(buf, m, x10, y1 * radius, z10, col1);
                 }
             }
 
-            // Звёзды на верхнем куполе
-            float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
-            float starDist = radius * 0.94f;
-            float starOpacity = nightOrStorm ? 1.0f : 0.45f;
+            if (starOpacity > 0.02f) {
+                float starDist = radius * 0.94f;
+                for (int i = 0; i < STAR_COUNT; i++) {
+                    float nx = STAR_X[i], ny = STAR_Y[i], nz = STAR_Z[i];
+                    float cx = nx * starDist, cy = ny * starDist, cz = nz * starDist;
 
-            for (int i = 0; i < STAR_COUNT; i++) {
-                float nx = STAR_X[i], ny = STAR_Y[i], nz = STAR_Z[i];
-                float cx = nx * starDist, cy = ny * starDist, cz = nz * starDist;
+                    float ux = -nz, uz = nx;
+                    float uLen = (float) Math.sqrt(ux * ux + uz * uz);
+                    if (uLen < 0.001f) continue;
+                    ux /= uLen; uz /= uLen;
 
-                // Два перпендикулярных вектора для плоской звезды, повёрнутой к игроку
-                float ux = -nz, uy = 0f, uz = nx;
-                float uLen = (float) Math.sqrt(ux * ux + uz * uz);
-                if (uLen < 0.001f) continue;
-                ux /= uLen; uz /= uLen;
+                    float vx = ny * uz, vy = nz * ux - nx * uz, vz = -ny * ux;
+                    float twinkle = 0.55f + 0.45f * (float) Math.sin(timeSec * 2.2f + STAR_PHASE[i]);
+                    float sz = STAR_SIZE[i] * (radius / 120.0f);
+                    int starCol = (Math.round(235f * twinkle * starOpacity) << 24) | 0xE6F4FF;
 
-                float vx = ny * uz - nz * uy;
-                float vy = nz * ux - nx * uz;
-                float vz = nx * uy - ny * ux;
+                    putVertex(buf, m, cx - (ux + vx) * sz, cy - vy * sz, cz - (uz + vz) * sz, starCol);
+                    putVertex(buf, m, cx + (ux - vx) * sz, cy - vy * sz, cz + (uz - vz) * sz, starCol);
+                    putVertex(buf, m, cx + (ux + vx) * sz, cy + vy * sz, cz + (uz + vz) * sz, starCol);
 
-                float twinkle = 0.55f + 0.45f * (float) Math.sin(timeSec * 2.2f + STAR_PHASE[i]);
-                float sz = STAR_SIZE[i] * (radius / 120.0f);
-                int alpha = Math.round(235f * twinkle * starOpacity);
-                int starCol = (alpha << 24) | 0xE6F4FF;
-
-                float ax = cx - (ux + vx) * sz, ay = cy - (uy + vy) * sz, az = cz - (uz + vz) * sz;
-                float bx = cx + (ux - vx) * sz, by = cy + (uy - vy) * sz, bz = cz + (uz - vz) * sz;
-                float dx = cx + (ux + vx) * sz, dy = cy + (uy + vy) * sz, dz = cz + (uz + vz) * sz;
-                float ex = cx - (ux - vx) * sz, ey = cy - (uy - vy) * sz, ez = cz - (uz - vz) * sz;
-
-                putVertex(buf, m, ax, ay, az, starCol);
-                putVertex(buf, m, bx, by, bz, starCol);
-                putVertex(buf, m, dx, dy, dz, starCol);
-
-                putVertex(buf, m, ax, ay, az, starCol);
-                putVertex(buf, m, dx, dy, dz, starCol);
-                putVertex(buf, m, ex, ey, ez, starCol);
+                    putVertex(buf, m, cx - (ux + vx) * sz, cy - vy * sz, cz - (uz + vz) * sz, starCol);
+                    putVertex(buf, m, cx + (ux + vx) * sz, cy + vy * sz, cz + (uz + vz) * sz, starCol);
+                    putVertex(buf, m, cx - (ux - vx) * sz, cy + vy * sz, cz - (uz - vz) * sz, starCol);
+                }
             }
 
             BuiltBuffer built = buf.endNullable();
-            if (built != null) {
-                BufferRenderer.drawWithGlobalProgram(built);
-            }
+            if (built != null) BufferRenderer.drawWithGlobalProgram(built);
         } finally {
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);
@@ -157,40 +185,13 @@ public final class CustomSkyRenderer {
         }
     }
 
-    private static int skyColorAt(float y, float fr, float fg, float fb, float midMult, float zenMult) {
-        if (y <= 0.02f) {
-            return packRgb(fr, fg, fb);
-        }
-        float r, g, b;
-        if (y < 0.35f) {
-            float t = (y - 0.02f) / 0.33f;
-            float m = 1.0f + (midMult - 1.0f) * t;
-            r = fr * m;
-            g = fg * m;
-            b = fb * m;
-        } else {
-            float t = Math.min(1.0f, (y - 0.35f) / 0.65f);
-            float m = midMult + (zenMult - midMult) * t;
-            r = fr * m;
-            g = fg * m;
-            b = Math.min(1.0f, fb * m + 0.04f * t);
-        }
-        return packRgb(r, g, b);
-    }
-
-    private static int packRgb(float r, float g, float b) {
-        int ri = Math.max(0, Math.min(255, Math.round(r * 255f)));
-        int gi = Math.max(0, Math.min(255, Math.round(g * 255f)));
-        int bi = Math.max(0, Math.min(255, Math.round(b * 255f)));
-        return 0xFF000000 | (ri << 16) | (gi << 8) | bi;
+    private static int sampleDome(float y, int cBot, int cMid, int cTop) {
+        if (y <= 0.02f) return cBot;
+        if (y < 0.42f) return GlassUi.lerpColor(cBot, cMid, (y - 0.02f) / 0.40f);
+        return GlassUi.lerpColor(cMid, cTop, Math.min(1.0f, (y - 0.42f) / 0.58f));
     }
 
     private static void putVertex(BufferBuilder buf, Matrix4f m, float x, float y, float z, int argb) {
-        buf.vertex(m, x, y, z).color(
-                (argb >>> 16) & 0xFF,
-                (argb >>> 8) & 0xFF,
-                argb & 0xFF,
-                (argb >>> 24) & 0xFF
-        );
+        buf.vertex(m, x, y, z).color((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF);
     }
 }
