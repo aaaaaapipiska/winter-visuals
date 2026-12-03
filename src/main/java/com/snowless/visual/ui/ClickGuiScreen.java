@@ -266,12 +266,19 @@ public class ClickGuiScreen extends Screen {
                         ImpactModeController.toggle(MinecraftClient.getInstance());
                     }
                 }));
+        modules.add(ModuleItem.preset("Рекоменд. настройки", Category.IMPACT,
+                () -> c.applyImpactPreset((c.impactPreset + 1) % SnowlessConfig.IMPACT_PRESET_NAMES.length),
+                c::getImpactPresetName));
         modules.add(ModuleItem.toggle("Панель слева сверху", Category.IMPACT,
                 () -> c.impactOverlayHud, v -> { c.impactOverlayHud = v; c.save(); }));
         modules.add(ModuleItem.slider("Скорость доводки", Category.IMPACT,
                 () -> (c.getImpactSmooth() - 0.20f) / 0.80f,
                 t -> c.impactSmooth = 0.20f + (float) t * 0.80f,
                 () -> Math.round(c.getImpactSmooth() * 100f) + "%"));
+        modules.add(ModuleItem.slider("Сенса / резкость", Category.IMPACT,
+                () -> (c.getImpactSens() - 0.50f) / 2.00f,
+                t -> c.impactSens = 0.50f + (float) t * 2.00f,
+                () -> String.format(Locale.US, "%.2fx", c.getImpactSens())));
         modules.add(ModuleItem.slider("Реакция (задержка)", Category.IMPACT,
                 () -> c.getImpactReactionMs() / 250.0,
                 t -> c.impactReactionMs = (int) Math.round(t * 250.0),
@@ -280,14 +287,22 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getImpactRange() - 3.0f) / 3.0f,
                 t -> c.impactRange = 3.0f + (float) t * 3.0f,
                 () -> String.format(Locale.US, "%.1f бл", c.getImpactRange())));
-        modules.add(ModuleItem.slider("Сектор FOV", Category.IMPACT,
-                () -> (c.getImpactFov() - 25.0f) / 65.0f,
-                t -> c.impactFov = 25.0f + (float) t * 65.0f,
+        modules.add(ModuleItem.slider("Сектор FOV (90°+)", Category.IMPACT,
+                () -> (c.getImpactFov() - 30.0f) / 150.0f,
+                t -> c.impactFov = 30.0f + (float) t * 150.0f,
                 () -> Math.round(c.getImpactFov()) + "°"));
         modules.add(ModuleItem.slider("Порог срыва мышью", Category.IMPACT,
                 () -> (c.getImpactOverrideThreshold() - 15.0f) / 105.0f,
                 t -> c.impactOverrideThreshold = 15.0f + (float) t * 105.0f,
                 () -> String.valueOf(Math.round(c.getImpactOverrideThreshold()))));
+        modules.add(ModuleItem.toggle("Автоудар (комбо)", Category.IMPACT,
+                () -> c.impactAutoAttack, v -> { c.impactAutoAttack = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Автокрит (в прыжке)", Category.IMPACT,
+                () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Перекрит (после хита)", Category.IMPACT,
+                () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
+        modules.add(ModuleItem.toggle("Анти-бот (Tab-лист)", Category.IMPACT,
+                () -> c.impactAntiBot, v -> { c.impactAntiBot = v; c.save(); }));
         modules.add(ModuleItem.toggle("Живой шум (Perlin)", Category.IMPACT,
                 () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
         modules.add(ModuleItem.toggle("Проверка стен (3 т.)", Category.IMPACT,
@@ -296,7 +311,7 @@ public class ClickGuiScreen extends Screen {
                 () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
         modules.add(ModuleItem.toggle("Окно нокбэка", Category.IMPACT,
                 () -> c.impactKnockbackPause, v -> { c.impactKnockbackPause = v; c.save(); }));
-
+                
         // 3. Помощь новичкам и FunTime
         modules.add(ModuleItem.toggle("Авто-крит (зажми ЛКМ)", Category.HELPER,
                 () -> c.autoCritHold, v -> { c.autoCritHold = v; c.save(); }));

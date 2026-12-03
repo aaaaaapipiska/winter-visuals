@@ -85,6 +85,10 @@ public class SnowlessConfig {
             "Картошка", "Низкие", "Средние", "Супер"
     };
 
+    public static final String[] IMPACT_PRESET_NAMES = {
+            "Рекоменд.", "Легит", "Агрессив"
+    };
+
     public static final String[] VANILLA_PARTICLES_NAMES = {
             "Выкл", "Минимум", "Все"
     };
@@ -147,12 +151,18 @@ public class SnowlessConfig {
     public int keySwap = GLFW.GLFW_KEY_R;
 
     // Impact Mode
+    public int impactPreset = 0;
     public boolean impactOverlayHud = true;
-    public float impactSmooth = 0.72f;            // 0.20 .. 1.00
-    public int impactReactionMs = 35;             // 0 .. 250 мс (0 = мгновенная реакция)
-    public float impactRange = 4.2f;              // 3.0 .. 6.0 блоков
-    public float impactFov = 75.0f;               // 25 .. 90 градусов
-    public float impactOverrideThreshold = 55.0f; // 15 .. 120 импульс мыши
+    public float impactSmooth = 0.84f;            // 0.20 .. 1.00
+    public float impactSens = 1.45f;              // 0.50 .. 2.50 (резкость и стрейфы)
+    public int impactReactionMs = 25;             // 0 .. 250 мс
+    public float impactRange = 4.5f;              // 3.0 .. 6.0 блоков
+    public float impactFov = 145.0f;              // 30 .. 180 градусов (для разворотов 90°+)
+    public float impactOverrideThreshold = 60.0f; // 15 .. 120 импульс мыши
+    public boolean impactAutoAttack = true;       // Автоудар с разной периодичностью
+    public boolean impactAutoCrit = true;         // Криты в прыжке / комбо на земле
+    public boolean impactRecrit = true;           // Перекрит при падении после нокбэка
+    public boolean impactAntiBot = true;          // Фильтр античит-ботов и невидимок
     public boolean impactOrganicNoise = true;
     public boolean impactWallCheck = true;
     public boolean impactPauseOnUse = true;
@@ -213,7 +223,7 @@ public class SnowlessConfig {
     public int appleStyle = 0;
     public int appleColorIndex = 2;
 
-    // Тропа за игроком (Полоса / Голограммы / Частицы)
+    // Тропа за игроком
     public boolean playerTrail = true;
     public int trailMode = 0;
     public int trailColorIndex = 0;
@@ -279,10 +289,70 @@ public class SnowlessConfig {
     public boolean vanillaClouds = false;
     public int biomeBlend = 1;
 
+    public String getImpactPresetName() {
+        return IMPACT_PRESET_NAMES[Math.floorMod(impactPreset, IMPACT_PRESET_NAMES.length)];
+    }
+
+    public void applyImpactPreset(int preset) {
+        this.impactPreset = Math.floorMod(preset, IMPACT_PRESET_NAMES.length);
+        switch (this.impactPreset) {
+            case 0 -> { // Рекоменд. (баланс: стрейфы + 90°+ развороты + перекрит + защита)
+                this.impactSmooth = 0.84f;
+                this.impactSens = 1.45f;
+                this.impactReactionMs = 25;
+                this.impactRange = 4.5f;
+                this.impactFov = 145.0f;
+                this.impactOverrideThreshold = 60.0f;
+                this.impactAutoAttack = true;
+                this.impactAutoCrit = true;
+                this.impactRecrit = true;
+                this.impactAntiBot = true;
+                this.impactOrganicNoise = true;
+                this.impactWallCheck = true;
+                this.impactPauseOnUse = true;
+                this.impactKnockbackPause = true;
+            }
+            case 1 -> { // Легит (максимально мягко под проверки и реплеи)
+                this.impactSmooth = 0.66f;
+                this.impactSens = 1.05f;
+                this.impactReactionMs = 70;
+                this.impactRange = 4.0f;
+                this.impactFov = 110.0f;
+                this.impactOverrideThreshold = 42.0f;
+                this.impactAutoAttack = false;
+                this.impactAutoCrit = true;
+                this.impactRecrit = true;
+                this.impactAntiBot = true;
+                this.impactOrganicNoise = true;
+                this.impactWallCheck = true;
+                this.impactPauseOnUse = true;
+                this.impactKnockbackPause = true;
+            }
+            case 2 -> { // Агрессив (максимальная резкость + 180° разворот)
+                this.impactSmooth = 0.96f;
+                this.impactSens = 2.05f;
+                this.impactReactionMs = 0;
+                this.impactRange = 5.2f;
+                this.impactFov = 180.0f;
+                this.impactOverrideThreshold = 85.0f;
+                this.impactAutoAttack = true;
+                this.impactAutoCrit = true;
+                this.impactRecrit = true;
+                this.impactAntiBot = true;
+                this.impactOrganicNoise = true;
+                this.impactWallCheck = true;
+                this.impactPauseOnUse = true;
+                this.impactKnockbackPause = false;
+            }
+        }
+        save();
+    }
+
     public float getImpactSmooth() { return Math.max(0.20f, Math.min(1.00f, impactSmooth)); }
+    public float getImpactSens() { return Math.max(0.50f, Math.min(2.50f, impactSens)); }
     public int getImpactReactionMs() { return Math.max(0, Math.min(250, impactReactionMs)); }
     public float getImpactRange() { return Math.max(3.0f, Math.min(6.0f, impactRange)); }
-    public float getImpactFov() { return Math.max(25.0f, Math.min(90.0f, impactFov)); }
+    public float getImpactFov() { return Math.max(30.0f, Math.min(180.0f, impactFov)); }
     public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
 
     public int getTrailMode() { return Math.floorMod(trailMode, TRAIL_MODE_NAMES.length); }
@@ -412,29 +482,29 @@ public class SnowlessConfig {
     public int getWingsStyle() { return Math.floorMod(wingsStyle, WINGS_STYLE_NAMES.length); }
     public String getWingsStyleName() { return WINGS_STYLE_NAMES[getWingsStyle()]; }
     public int getWingsColor() { return COSMETIC_COLORS[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)]; }
-    public String getWingsColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public String getWingsColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)]; }
     public float getWingsScale() { return Math.max(0.60f, Math.min(1.45f, wingsScale)); }
 
     public int getHatStyle() { return Math.floorMod(hatStyle, HAT_STYLE_NAMES.length); }
     public String getHatStyleName() { return HAT_STYLE_NAMES[getHatStyle()]; }
     public int getHatColor() { return COSMETIC_COLORS[Math.floorMod(hatColorIndex, COSMETIC_COLORS.length)]; }
-    public String getHatColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(hatColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public String getHatColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(hatColorIndex, COSMETIC_COLORS.length)]; }
     public float getHatOpacity() { return Math.max(0.15f, Math.min(1.0f, hatOpacity)); }
 
     public int getCapeStyle() { return Math.floorMod(capeStyle, CAPE_STYLE_NAMES.length); }
     public String getCapeStyleName() { return CAPE_STYLE_NAMES[getCapeStyle()]; }
     public int getCapeColor() { return COSMETIC_COLORS[Math.floorMod(capeColorIndex, COSMETIC_COLORS.length)]; }
-    public String getCapeColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(capeColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public String getCapeColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(capeColorIndex, COSMETIC_COLORS.length)]; }
 
     public int getSwordStyle() { return Math.floorMod(swordStyle, SWORD_STYLE_NAMES.length); }
     public String getSwordStyleName() { return SWORD_STYLE_NAMES[getSwordStyle()]; }
     public int getSwordColor() { return COSMETIC_COLORS[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
-    public String getSwordColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(swordColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public String getSwordColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
 
     public int getAppleStyle() { return Math.floorMod(appleStyle, APPLE_STYLE_NAMES.length); }
     public String getAppleStyleName() { return APPLE_STYLE_NAMES[getAppleStyle()]; }
     public int getAppleColor() { return COSMETIC_COLORS[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
-    public String getAppleColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(appleColorIndex, COSMETIC_COLOR_NAMES.length)]; }
+    public String getAppleColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
 
     public int getSwingStyle() { return Math.floorMod(swingStyle, SWING_STYLE_NAMES.length); }
     public String getSwingStyleName() { return SWING_STYLE_NAMES[getSwingStyle()]; }
@@ -481,11 +551,12 @@ public class SnowlessConfig {
                     if (cfg.keyCursor <= 0) cfg.keyCursor = GLFW.GLFW_KEY_H;
                     if (cfg.keyInspect <= 0) cfg.keyInspect = GLFW.GLFW_KEY_V;
                     if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
-                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.72f;
+                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.84f;
+                    if (cfg.impactSens < 0.50f) cfg.impactSens = 1.45f;
                     cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
-                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.2f;
-                    if (cfg.impactFov < 25.0f) cfg.impactFov = 75.0f;
-                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 55.0f;
+                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.5f;
+                    if (cfg.impactFov < 30.0f) cfg.impactFov = 145.0f;
+                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 60.0f;
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
