@@ -139,7 +139,7 @@ public class SnowlessConfig {
             0x45D6FF, 0xF2F7FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
     };
 
-    // Бинды клавиш (настраиваются во вкладке «Бинды»)
+    // Бинды клавиш
     public int keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
     public int keyImpact = GLFW.GLFW_KEY_G;
     public int keyCursor = GLFW.GLFW_KEY_H;
@@ -148,11 +148,11 @@ public class SnowlessConfig {
 
     // Impact Mode
     public boolean impactOverlayHud = true;
-    public float impactSmooth = 0.58f;            // 0.20 .. 1.00
+    public float impactSmooth = 0.72f;            // 0.20 .. 1.00
+    public int impactReactionMs = 35;             // 0 .. 250 мс (0 = мгновенная реакция)
     public float impactRange = 4.2f;              // 3.0 .. 6.0 блоков
-    public float impactFov = 70.0f;               // 25 .. 90 градусов
-    public float impactOverrideThreshold = 45.0f; // 15 .. 120 импульс мыши
-    public boolean impactReactionLag = true;
+    public float impactFov = 75.0f;               // 25 .. 90 градусов
+    public float impactOverrideThreshold = 55.0f; // 15 .. 120 импульс мыши
     public boolean impactOrganicNoise = true;
     public boolean impactWallCheck = true;
     public boolean impactPauseOnUse = true;
@@ -280,6 +280,7 @@ public class SnowlessConfig {
     public int biomeBlend = 1;
 
     public float getImpactSmooth() { return Math.max(0.20f, Math.min(1.00f, impactSmooth)); }
+    public int getImpactReactionMs() { return Math.max(0, Math.min(250, impactReactionMs)); }
     public float getImpactRange() { return Math.max(3.0f, Math.min(6.0f, impactRange)); }
     public float getImpactFov() { return Math.max(25.0f, Math.min(90.0f, impactFov)); }
     public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
@@ -480,10 +481,11 @@ public class SnowlessConfig {
                     if (cfg.keyCursor <= 0) cfg.keyCursor = GLFW.GLFW_KEY_H;
                     if (cfg.keyInspect <= 0) cfg.keyInspect = GLFW.GLFW_KEY_V;
                     if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
-                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.58f;
+                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.72f;
+                    cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
                     if (cfg.impactRange < 3.0f) cfg.impactRange = 4.2f;
-                    if (cfg.impactFov < 25.0f) cfg.impactFov = 70.0f;
-                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 45.0f;
+                    if (cfg.impactFov < 25.0f) cfg.impactFov = 75.0f;
+                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 55.0f;
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;

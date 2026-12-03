@@ -272,6 +272,10 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getImpactSmooth() - 0.20f) / 0.80f,
                 t -> c.impactSmooth = 0.20f + (float) t * 0.80f,
                 () -> Math.round(c.getImpactSmooth() * 100f) + "%"));
+        modules.add(ModuleItem.slider("Реакция (задержка)", Category.IMPACT,
+                () -> c.getImpactReactionMs() / 250.0,
+                t -> c.impactReactionMs = (int) Math.round(t * 250.0),
+                () -> c.getImpactReactionMs() == 0 ? "0 мс" : c.getImpactReactionMs() + " мс"));
         modules.add(ModuleItem.slider("Дистанция", Category.IMPACT,
                 () -> (c.getImpactRange() - 3.0f) / 3.0f,
                 t -> c.impactRange = 3.0f + (float) t * 3.0f,
@@ -284,8 +288,6 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getImpactOverrideThreshold() - 15.0f) / 105.0f,
                 t -> c.impactOverrideThreshold = 15.0f + (float) t * 105.0f,
                 () -> String.valueOf(Math.round(c.getImpactOverrideThreshold()))));
-        modules.add(ModuleItem.toggle("Задержка реакции", Category.IMPACT,
-                () -> c.impactReactionLag, v -> { c.impactReactionLag = v; c.save(); }));
         modules.add(ModuleItem.toggle("Живой шум (Perlin)", Category.IMPACT,
                 () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
         modules.add(ModuleItem.toggle("Проверка стен (3 т.)", Category.IMPACT,

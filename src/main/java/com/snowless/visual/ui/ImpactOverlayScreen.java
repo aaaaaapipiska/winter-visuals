@@ -89,6 +89,10 @@ public class ImpactOverlayScreen extends Screen {
                 () -> (c.getImpactSmooth() - 0.20f) / 0.80f,
                 t -> c.impactSmooth = 0.20f + (float) t * 0.80f,
                 () -> Math.round(c.getImpactSmooth() * 100f) + "%"));
+        rows.add(Row.slider("Реакция",
+                () -> c.getImpactReactionMs() / 250.0,
+                t -> c.impactReactionMs = (int) Math.round(t * 250.0),
+                () -> c.getImpactReactionMs() == 0 ? "0 мс" : c.getImpactReactionMs() + " мс"));
         rows.add(Row.slider("Дистанция",
                 () -> (c.getImpactRange() - 3.0f) / 3.0f,
                 t -> c.impactRange = 3.0f + (float) t * 3.0f,
@@ -101,7 +105,6 @@ public class ImpactOverlayScreen extends Screen {
                 () -> (c.getImpactOverrideThreshold() - 15.0f) / 105.0f,
                 t -> c.impactOverrideThreshold = 15.0f + (float) t * 105.0f,
                 () -> String.valueOf(Math.round(c.getImpactOverrideThreshold()))));
-        rows.add(Row.toggle("Задержка реакции", () -> c.impactReactionLag, v -> { c.impactReactionLag = v; c.save(); }));
         rows.add(Row.toggle("Живой шум", () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
         rows.add(Row.toggle("Проверка стен", () -> c.impactWallCheck, v -> { c.impactWallCheck = v; c.save(); }));
         rows.add(Row.toggle("Пауза еда/щит", () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
