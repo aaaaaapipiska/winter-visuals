@@ -16,6 +16,8 @@
     "HeldItemRendererMixin",
     "CameraMixin",
     "EntityMixin",
+    "LivingEntityMixin",
+    "KeyboardInputMixin",
     "EntityRenderDispatcherMixin",
     "ClientPlayNetworkHandlerMixin",
     "MinecraftClientMixin",

@@ -6,6 +6,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.effect.StatusEffects;
@@ -21,23 +22,41 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.RaycastContext;
 
+import java.util.Optional;
 import java.util.Random;
 import java.util.regex.Pattern;
 
 public final class CrushAuraController {
-    private enum Phase { IDLE, PRIMING, READY_TO_ATTACK, RETURNING }
+    private enum Phase { IDLE, AIMING, READY_TO_ATTACK, RETURNING }
 
     private static final Pattern VALID_MC_NAME = Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
     private static final Random RANDOM = new Random();
 
+    private static final double FUNTIME_MAX_REACH = 2.92;
+    private static final float FUNTIME_MAX_FOV = 42.0f;
+    private static final int MAX_AIM_TICKS = 5;
+    private static final int MAX_RETURN_TICKS = 5;
+
     private static Phase phase = Phase.IDLE;
     private static LivingEntity queuedTarget = null;
+    private static int lockedSlot = -1;
+    private static int aimTicks = 0;
+    private static int returnTicks = 0;
+
+    // Стабильное смещение и знак естественной дуги кисти на один замах
+    private static double swingOffX = 0.0;
+    private static double swingOffY = 0.0;
+    private static double swingOffZ = 0.0;
+    private static long pitchArcSign = 1L;
+
     private static float silentYaw = 0.0f;
     private static float silentPitch = 0.0f;
     private static float lastSentYaw = 0.0f;
     private static float lastSentPitch = 0.0f;
     private static boolean hasLastSent = false;
+
     private static long lastRedirectMs = 0L;
+    private static long nextRedirectDelayMs = 150L;
 
     private CrushAuraController() {}
 
@@ -61,15 +80,29 @@ public final class CrushAuraController {
     public static void reset() {
         phase = Phase.IDLE;
         queuedTarget = null;
+        lockedSlot = -1;
+        aimTicks = 0;
+        returnTicks = 0;
+    }
+
+    public static void onServerTeleport(ClientPlayerEntity player) {
+        reset();
+        if (player != null) {
+            lastSentYaw = player.getYaw();
+            lastSentPitch = player.getPitch();
+            hasLastSent = true;
+        } else {
+            hasLastSent = false;
+        }
     }
 
     public static boolean hasActiveSilentYaw() {
-        return phase == Phase.PRIMING || phase == Phase.RETURNING;
+        return (phase == Phase.AIMING || phase == Phase.RETURNING)
+                && Float.isFinite(silentYaw) && Float.isFinite(silentPitch);
     }
 
     public static boolean shouldApplySilentRotation() {
-        return (phase == Phase.PRIMING || phase == Phase.RETURNING)
-                && Float.isFinite(silentYaw) && Float.isFinite(silentPitch);
+        return hasActiveSilentYaw();
     }
 
     public static float getSilentYaw() {
@@ -80,52 +113,77 @@ public final class CrushAuraController {
         return MathHelper.clamp(silentPitch, -89.9f, 89.9f);
     }
 
+    private static boolean isUnsafeMovementState(ClientPlayerEntity player) {
+        return !player.isAlive()
+                || player.isSpectator()
+                || player.isUsingItem()
+                || player.isGliding()
+                || player.isSwimming()
+                || player.isClimbing()
+                || player.hasVehicle();
+    }
+
     // Вызывается из MinecraftClientMixin при нажатии ЛКМ мимо цели
     public static boolean tryInterceptMiss(MinecraftClient client) {
         if (!isEnabled() || client == null || client.player == null || client.world == null) return false;
         if (client.currentScreen != null) return false;
-        if (ImpactModeController.isTracking()) return false; // не конфликтуем с Impact Mode
-        if (phase != Phase.IDLE) return true; // уже готовим удар в этом/следующем тике
+        if (ImpactModeController.isTracking()) return false;
+
+        if (phase == Phase.AIMING || phase == Phase.READY_TO_ATTACK) {
+            return true;
+        }
+        if (phase == Phase.RETURNING) {
+            return false;
+        }
 
         ClientPlayerEntity player = client.player;
         SnowlessConfig cfg = SnowlessClient.CONFIG;
-        if (!player.isAlive() || player.isSpectator() || player.isUsingItem()) return false;
+        if (isUnsafeMovementState(player)) return false;
 
-        // Анти-спам кликами и сохранение крита
         if (player.getAttackCooldownProgress(0.5f) < cfg.getCrushAuraMinCd()) return false;
         if (cfg.crushAuraSmartCrit && isRisingForJumpCrit(player)) return false;
 
         long now = System.currentTimeMillis();
-        if (now - lastRedirectMs < 130L) return false;
+        if (now - lastRedirectMs < nextRedirectDelayMs) return false;
 
-        LivingEntity target = resolveTarget(client, player, cfg);
+        LivingEntity target = resolveTarget(player, cfg);
         if (target == null) return false;
 
-        // Если игрок смотрит в блок ближе самой цели — даём спокойно копать
+        // Если игрок смотрит на блок ближе самой цели — не мешаем копать
         if (client.crosshairTarget instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
             double blockDistSq = player.getEyePos().squaredDistanceTo(bhr.getPos());
             double targetDistSq = eyeToBoxDistanceSq(player.getEyePos(), target.getBoundingBox());
             if (blockDistSq < targetDistSq - 0.15) return false;
         }
 
+        swingOffX = (RANDOM.nextDouble() - 0.5) * 0.05;
+        swingOffY = (RANDOM.nextDouble() - 0.5) * 0.06;
+        swingOffZ = (RANDOM.nextDouble() - 0.5) * 0.05;
+        pitchArcSign = RANDOM.nextBoolean() ? 1L : -1L;
+
         Vec3d aimPoint = computeAimPoint(player.getEyePos(), target.getBoundingBox());
         if (cfg.crushAuraWallCheck && isBlockedByWall(client, player, player.getEyePos(), aimPoint)) {
             return false;
         }
 
-        float[] angles = computeQuantizedAngles(client, player, player.getEyePos(), aimPoint);
-        if (angles == null) return false;
-
         queuedTarget = target;
-        silentYaw = angles[0];
-        silentPitch = angles[1];
-        phase = Phase.PRIMING;
+        lockedSlot = player.getInventory().selectedSlot;
+        phase = Phase.AIMING;
+        aimTicks = 0;
+        returnTicks = 0;
         lastRedirectMs = now;
+        nextRedirectDelayMs = 135L + RANDOM.nextInt(55);
+
+        if (!advanceAimStep(client, player, target)) {
+            reset();
+            return false;
+        }
+
         TargetTracker.setTarget(target);
         return true;
     }
 
-    // Вызывается в START_CLIENT_TICK (строго ДО sendMovementPackets -> без Post-флага)
+    // Вызывается в START_CLIENT_TICK (строго ДО sendMovementPackets -> без Post-флага Grim)
     public static void onStartTick(MinecraftClient client) {
         if (client == null || client.player == null || client.world == null) {
             reset();
@@ -133,64 +191,271 @@ public final class CrushAuraController {
             return;
         }
 
-        if (phase != Phase.READY_TO_ATTACK) return;
-
         ClientPlayerEntity player = client.player;
         SnowlessConfig cfg = SnowlessClient.CONFIG;
 
-        boolean canHit = cfg != null && cfg.crushAura
-                && client.interactionManager != null
-                && client.currentScreen == null
-                && player.isAlive()
-                && !player.isSpectator()
-                && !player.isUsingItem()
-                && isValidTarget(player, queuedTarget);
+        if (phase == Phase.IDLE) return;
 
-        if (canHit) {
-            Vec3d eye = player.getEyePos();
-            double distSq = eyeToBoxDistanceSq(eye, queuedTarget.getBoundingBox());
-            double maxRange = cfg.getCrushAuraRange();
-            Vec3d checkPoint = computeAimPoint(eye, queuedTarget.getBoundingBox());
-
-            boolean inReach = distSq <= maxRange * maxRange;
-            boolean visible = !cfg.crushAuraWallCheck || !isBlockedByWall(client, player, eye, checkPoint);
-
-            if (inReach && visible) {
-                if (cfg.crushAuraSmartCrit && !player.isOnGround() && player.fallDistance > 0.05f && player.isSprinting()) {
-                    player.setSprinting(false);
-                }
-                client.interactionManager.attackEntity(player, queuedTarget);
-                player.swingHand(Hand.MAIN_HAND);
+        boolean slotChanged = (lockedSlot >= 0 && player.getInventory().selectedSlot != lockedSlot);
+        if (cfg == null || !cfg.crushAura || client.currentScreen != null || isUnsafeMovementState(player) || slotChanged) {
+            if (phase == Phase.RETURNING) {
+                advanceReturnStep(client, player);
+            } else {
+                queuedTarget = null;
+                lockedSlot = -1;
+                beginSmoothReturn(client, player);
             }
+            return;
         }
 
-        // Плавно начинаем возврат серверного угла к реальной камере (без резкого снапа)
-        float[] halfBack = quantizeStepTowards(client,
-                hasLastSent ? lastSentYaw : silentYaw,
-                hasLastSent ? lastSentPitch : silentPitch,
-                player.getYaw(),
-                player.getPitch(),
-                0.55f);
-        silentYaw = halfBack[0];
-        silentPitch = halfBack[1];
-        queuedTarget = null;
-        phase = Phase.RETURNING;
+        if (phase == Phase.READY_TO_ATTACK) {
+            double maxRange = getEffectiveRange(cfg);
+            boolean valid = client.interactionManager != null
+                    && isValidTarget(player, queuedTarget)
+                    && eyeToBoxDistanceSq(player.getEyePos(), queuedTarget.getBoundingBox()) <= maxRange * maxRange;
+
+            if (valid) {
+                // Точный рейкаст по реально отправленному (lastSentYaw, lastSentPitch) с проверкой блоков и чужих хитбоксов
+                boolean clearExactRay = exactRayHitsOnlyTarget(
+                        client, player, queuedTarget, lastSentYaw, lastSentPitch, maxRange, cfg.crushAuraWallCheck
+                );
+
+                if (clearExactRay) {
+                    client.interactionManager.attackEntity(player, queuedTarget);
+                    player.swingHand(Hand.MAIN_HAND);
+                    lastRedirectMs = System.currentTimeMillis();
+                    nextRedirectDelayMs = 135L + RANDOM.nextInt(55);
+                    queuedTarget = null;
+                    lockedSlot = -1;
+                    beginSmoothReturn(client, player);
+                    return;
+                }
+
+                // Враг ушёл стрейфом с луча между тиками — догоняем ещё 1 тик, если он не перекрыт стеной
+                Vec3d aimPoint = computeAimPoint(player.getEyePos(), queuedTarget.getBoundingBox());
+                boolean pointVisible = !cfg.crushAuraWallCheck || !isBlockedByWall(client, player, player.getEyePos(), aimPoint);
+                if (pointVisible && aimTicks < MAX_AIM_TICKS && matchesCrushFilters(player, queuedTarget, cfg)) {
+                    phase = Phase.AIMING;
+                    aimTicks++;
+                    if (advanceAimStep(client, player, queuedTarget)) {
+                        return;
+                    }
+                }
+            }
+
+            queuedTarget = null;
+            lockedSlot = -1;
+            beginSmoothReturn(client, player);
+            return;
+        }
+
+        if (phase == Phase.AIMING) {
+            aimTicks++;
+            double maxRange = getEffectiveRange(cfg);
+            boolean stillValid = aimTicks <= MAX_AIM_TICKS
+                    && isValidTarget(player, queuedTarget)
+                    && eyeToBoxDistanceSq(player.getEyePos(), queuedTarget.getBoundingBox()) <= maxRange * maxRange
+                    && matchesCrushFilters(player, queuedTarget, cfg);
+
+            if (stillValid) {
+                Vec3d aimPoint = computeAimPoint(player.getEyePos(), queuedTarget.getBoundingBox());
+                boolean clear = !cfg.crushAuraWallCheck || !isBlockedByWall(client, player, player.getEyePos(), aimPoint);
+                if (clear && advanceAimStep(client, player, queuedTarget)) {
+                    return;
+                }
+            }
+
+            queuedTarget = null;
+            lockedSlot = -1;
+            beginSmoothReturn(client, player);
+            return;
+        }
+
+        if (phase == Phase.RETURNING) {
+            advanceReturnStep(client, player);
+        }
     }
 
-    // Вызывается в ClientPlayerEntityMixin после sendMovementPackets()
+    // Вызывается в ClientPlayerEntityMixin в @At("TAIL") sendMovementPackets()
     public static void onMovementPacketSent(float sentYaw, float sentPitch) {
         lastSentYaw = sentYaw;
         lastSentPitch = sentPitch;
         hasLastSent = true;
 
-        if (phase == Phase.PRIMING) {
-            phase = Phase.READY_TO_ATTACK;
-        } else if (phase == Phase.RETURNING) {
-            phase = Phase.IDLE;
+        if (phase == Phase.AIMING) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            SnowlessConfig cfg = SnowlessClient.CONFIG;
+            if (mc != null && mc.player != null && mc.world != null && queuedTarget != null && cfg != null) {
+                double maxRange = getEffectiveRange(cfg);
+                if (exactRayHitsOnlyTarget(mc, mc.player, queuedTarget, sentYaw, sentPitch, maxRange, cfg.crushAuraWallCheck)) {
+                    phase = Phase.READY_TO_ATTACK;
+                }
+            }
         }
     }
 
-    private static LivingEntity resolveTarget(MinecraftClient client, ClientPlayerEntity player, SnowlessConfig cfg) {
+    private static boolean advanceAimStep(MinecraftClient client, ClientPlayerEntity player, LivingEntity target) {
+        Vec3d eye = player.getEyePos();
+        Vec3d aim = computeAimPoint(eye, target.getBoundingBox());
+        double dx = aim.x - eye.x;
+        double dy = aim.y - eye.y;
+        double dz = aim.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        if (horiz < 1.0E-4) return false;
+
+        float rawYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0f;
+        float rawPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, horiz)), -89.9f, 89.9f);
+        if (!Float.isFinite(rawYaw) || !Float.isFinite(rawPitch)) return false;
+
+        float fromYaw = hasLastSent ? lastSentYaw : player.getYaw();
+        float fromPitch = hasLastSent ? lastSentPitch : player.getPitch();
+
+        // Плавная кривая с затуханием (easing) вместо плоского clamp
+        float ease = 0.62f + RANDOM.nextFloat() * 0.16f;
+        float maxYawStep = 14.5f + RANDOM.nextFloat() * 5.5f;
+        float maxPitchStep = 10.0f + RANDOM.nextFloat() * 4.5f;
+
+        float[] next = stepAnglesOrganicGcd(client, fromYaw, fromPitch, rawYaw, rawPitch, ease, maxYawStep, maxPitchStep, true);
+        silentYaw = next[0];
+        silentPitch = next[1];
+        return true;
+    }
+
+    private static void beginSmoothReturn(MinecraftClient client, ClientPlayerEntity player) {
+        phase = Phase.RETURNING;
+        returnTicks = 0;
+        advanceReturnStep(client, player);
+    }
+
+    private static void advanceReturnStep(MinecraftClient client, ClientPlayerEntity player) {
+        returnTicks++;
+        float fromYaw = hasLastSent ? lastSentYaw : silentYaw;
+        float fromPitch = hasLastSent ? lastSentPitch : silentPitch;
+
+        float remYaw = Math.abs(MathHelper.wrapDegrees(player.getYaw() - fromYaw));
+        float remPitch = Math.abs(player.getPitch() - fromPitch);
+
+        // Отпускаем управление камере только когда остаток действительно мал (без резкого снапа на 15-20°)
+        if (returnTicks > MAX_RETURN_TICKS || (remYaw <= 4.5f && remPitch <= 4.0f)) {
+            phase = Phase.IDLE;
+            return;
+        }
+
+        float ease = 0.56f + RANDOM.nextFloat() * 0.16f;
+        float maxYawStep = 15.0f + RANDOM.nextFloat() * 5.0f;
+        float maxPitchStep = 11.0f + RANDOM.nextFloat() * 4.0f;
+
+        float[] next = stepAnglesOrganicGcd(client, fromYaw, fromPitch, player.getYaw(), player.getPitch(), ease, maxYawStep, maxPitchStep, false);
+        silentYaw = next[0];
+        silentPitch = next[1];
+    }
+
+    private static float[] stepAnglesOrganicGcd(
+            MinecraftClient client,
+            float fromYaw, float fromPitch,
+            float targetYaw, float targetPitch,
+            float easeFactor,
+            float maxYawStep, float maxPitchStep,
+            boolean ensureNonZeroIfOff
+    ) {
+        double sens = (client != null && client.options != null)
+                ? client.options.getMouseSensitivity().getValue() : 0.5;
+        double f = sens * 0.6 + 0.2;
+        double mouseMult = f * f * f * 8.0;
+        double gcd = Math.max(1.0E-4, mouseMult * 0.15);
+
+        float rawDYaw = MathHelper.wrapDegrees(targetYaw - fromYaw);
+        float rawDPitch = MathHelper.clamp(targetPitch, -89.9f, 89.9f) - fromPitch;
+
+        // Пропорциональное замедление на подходе + ограничение пиковой скорости
+        float stepYaw = Math.abs(rawDYaw) < 3.5f ? rawDYaw : rawDYaw * easeFactor;
+        float stepPitch = Math.abs(rawDPitch) < 2.5f ? rawDPitch : rawDPitch * easeFactor;
+
+        stepYaw = MathHelper.clamp(stepYaw, -maxYawStep, maxYawStep);
+        stepPitch = MathHelper.clamp(stepPitch, -maxPitchStep, maxPitchStep);
+
+        long stepsYaw = Math.round(stepYaw / gcd);
+        long stepsPitch = Math.round(stepPitch / gcd);
+
+        // Защита от AimPitchZero: при заметном движении Yaw не шлём ровно 0.0 по Pitch
+        if (Math.abs(stepsYaw) >= 4L && stepsPitch == 0L) {
+            long drift = (1L + RANDOM.nextInt(2)) * pitchArcSign;
+            if (fromPitch > 85.0f) drift = -Math.abs(drift);
+            else if (fromPitch < -85.0f) drift = Math.abs(drift);
+            stepsPitch = drift;
+        }
+
+        if (ensureNonZeroIfOff && stepsYaw == 0L && stepsPitch == 0L
+                && (Math.abs(rawDYaw) > gcd * 0.5 || Math.abs(rawDPitch) > gcd * 0.5)) {
+            if (Math.abs(rawDYaw) >= Math.abs(rawDPitch)) {
+                stepsYaw = rawDYaw >= 0.0f ? 1L : -1L;
+            } else {
+                stepsPitch = rawDPitch >= 0.0f ? 1L : -1L;
+            }
+        }
+
+        // Битово-точная формула Entity.changeLookDirection
+        float deltaYaw = (float) (stepsYaw * mouseMult) * 0.15f;
+        float deltaPitch = (float) (stepsPitch * mouseMult) * 0.15f;
+
+        float outYaw = fromYaw + deltaYaw;
+        float outPitch = MathHelper.clamp(fromPitch + deltaPitch, -89.9f, 89.9f);
+        return new float[]{outYaw, outPitch};
+    }
+
+    // Точный рейкаст по отправленному (yaw, pitch): режет луч об блоки и запрещает бить сквозь чужие хитбоксы/ботов
+    private static boolean exactRayHitsOnlyTarget(
+            MinecraftClient client, ClientPlayerEntity player, LivingEntity target,
+            float yaw, float pitch, double maxRange, boolean checkBlocks
+    ) {
+        if (client == null || client.world == null || player == null || target == null) return false;
+
+        Vec3d eye = player.getEyePos();
+        Vec3d dir = Vec3d.fromPolar(pitch, yaw);
+        Vec3d end = eye.add(dir.multiply(maxRange + 0.02));
+        double maxDistSq = (maxRange + 0.02) * (maxRange + 0.02);
+
+        if (checkBlocks) {
+            BlockHitResult blockHit = client.world.raycast(new RaycastContext(
+                    eye, end, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, player
+            ));
+            if (blockHit.getType() == HitResult.Type.BLOCK) {
+                double bDistSq = eye.squaredDistanceTo(blockHit.getPos());
+                if (bDistSq < maxDistSq) {
+                    maxDistSq = bDistSq;
+                    end = blockHit.getPos();
+                }
+            }
+        }
+
+        Box targetBox = target.getBoundingBox().expand(-0.02, -0.02, -0.02);
+        Optional<Vec3d> targetHit = targetBox.raycast(eye, end);
+        if (targetHit.isEmpty()) return false;
+
+        double targetDistSq = eye.squaredDistanceTo(targetHit.get());
+        if (targetDistSq > maxDistSq) return false;
+
+        // Проверяем, не загораживает ли луч другая сущность (игрок, моб, АЧ-бот)
+        Box searchBox = new Box(eye, targetHit.get()).expand(0.35);
+        for (Entity other : client.world.getOtherEntities(player, searchBox, e -> !e.isSpectator() && e.canHit())) {
+            if (other == target || other instanceof ArmorStandEntity) continue;
+            Box otherBox = other.getBoundingBox().expand(other.getTargetingMargin());
+            Optional<Vec3d> otherHit = otherBox.raycast(eye, targetHit.get());
+            if (otherHit.isPresent()) {
+                double otherDistSq = eye.squaredDistanceTo(otherHit.get());
+                if (otherDistSq < targetDistSq - 0.01) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static double getEffectiveRange(SnowlessConfig cfg) {
+        return Math.min(cfg.getCrushAuraRange(), FUNTIME_MAX_REACH);
+    }
+
+    private static LivingEntity resolveTarget(ClientPlayerEntity player, SnowlessConfig cfg) {
         LivingEntity primary = TargetTracker.getEspTarget();
         if (matchesCrushFilters(player, primary, cfg)) return primary;
 
@@ -204,7 +469,7 @@ public final class CrushAuraController {
         if (!isValidTarget(player, target)) return false;
 
         Vec3d eye = player.getEyePos();
-        double maxRange = cfg.getCrushAuraRange();
+        double maxRange = getEffectiveRange(cfg);
         if (eyeToBoxDistanceSq(eye, target.getBoundingBox()) > maxRange * maxRange) return false;
 
         Vec3d center = target.getBoundingBox().getCenter();
@@ -212,18 +477,18 @@ public final class CrushAuraController {
         double dy = center.y - eye.y;
         double dz = center.z - eye.z;
         double horiz = Math.sqrt(dx * dx + dz * dz);
-        if (horiz < 1e-4) return true;
+        if (horiz < 1.0E-4) return true;
 
         float targetYaw = MathHelper.wrapDegrees((float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0f);
         float targetPitch = (float) -Math.toDegrees(Math.atan2(dy, horiz));
         float yawDiff = Math.abs(MathHelper.wrapDegrees(targetYaw - player.getYaw()));
         float pitchDiff = Math.abs(targetPitch - player.getPitch());
 
-        return Math.hypot(yawDiff, pitchDiff) <= cfg.getCrushAuraFov();
+        float maxFov = Math.min(cfg.getCrushAuraFov(), FUNTIME_MAX_FOV);
+        return Math.hypot(yawDiff, pitchDiff) <= maxFov;
     }
 
     private static Vec3d computeAimPoint(Vec3d eye, Box box) {
-        // Ближайшая точка на хитбоксе, смещённая на 42% к центру для надёжного попадания при пинге
         double marginX = Math.min(0.11, (box.maxX - box.minX) * 0.22);
         double marginY = Math.min(0.14, (box.maxY - box.minY) * 0.14);
         double marginZ = Math.min(0.11, (box.maxZ - box.minZ) * 0.22);
@@ -233,54 +498,15 @@ public final class CrushAuraController {
         double cz = MathHelper.clamp(eye.z, box.minZ + marginZ, box.maxZ - marginZ);
 
         Vec3d center = box.getCenter();
-        double ax = MathHelper.lerp(0.42, cx, center.x) + (RANDOM.nextDouble() - 0.5) * 0.04;
-        double ay = MathHelper.lerp(0.35, cy, center.y) + (RANDOM.nextDouble() - 0.5) * 0.04;
-        double az = MathHelper.lerp(0.42, cz, center.z) + (RANDOM.nextDouble() - 0.5) * 0.04;
+        double ax = MathHelper.lerp(0.45, cx, center.x) + swingOffX;
+        double ay = MathHelper.lerp(0.38, cy, center.y) + swingOffY;
+        double az = MathHelper.lerp(0.45, cz, center.z) + swingOffZ;
 
         return new Vec3d(
                 MathHelper.clamp(ax, box.minX + marginX, box.maxX - marginX),
                 MathHelper.clamp(ay, box.minY + marginY, box.maxY - marginY),
                 MathHelper.clamp(az, box.minZ + marginZ, box.maxZ - marginZ)
         );
-    }
-
-    private static float[] computeQuantizedAngles(MinecraftClient client, ClientPlayerEntity player, Vec3d eye, Vec3d aim) {
-        double dx = aim.x - eye.x;
-        double dy = aim.y - eye.y;
-        double dz = aim.z - eye.z;
-        double horiz = Math.sqrt(dx * dx + dz * dz);
-        if (horiz < 1e-4) return null;
-
-        float rawYaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0f;
-        float rawPitch = MathHelper.clamp((float) -Math.toDegrees(Math.atan2(dy, horiz)), -89.9f, 89.9f);
-        if (!Float.isFinite(rawYaw) || !Float.isFinite(rawPitch)) return null;
-
-        float refYaw = hasLastSent ? lastSentYaw : player.getYaw();
-        float refPitch = hasLastSent ? lastSentPitch : player.getPitch();
-        return quantizeStepTowards(client, refYaw, refPitch, rawYaw, rawPitch, 1.0f);
-    }
-
-    private static float[] quantizeStepTowards(MinecraftClient client, float fromYaw, float fromPitch,
-                                               float toYaw, float toPitch, float factor) {
-        double sens = (client != null && client.options != null)
-                ? client.options.getMouseSensitivity().getValue() : 0.5;
-        double f = sens * 0.6 + 0.2;
-        double gcd = Math.max(1e-4, f * f * f * 8.0 * 0.15);
-
-        float dYaw = MathHelper.wrapDegrees(toYaw - fromYaw) * factor;
-        float dPitch = (toPitch - fromPitch) * factor;
-
-        long stepsYaw = Math.round(dYaw / gcd);
-        long stepsPitch = Math.round(dPitch / gcd);
-
-        // Защита от нулевого дубликата на шаге прицеливания
-        if (stepsYaw == 0L && stepsPitch == 0L && factor >= 0.99f) {
-            stepsYaw = RANDOM.nextBoolean() ? 1L : -1L;
-        }
-
-        float outYaw = fromYaw + (float) (stepsYaw * gcd);
-        float outPitch = MathHelper.clamp(fromPitch + (float) (stepsPitch * gcd), -89.9f, 89.9f);
-        return new float[]{outYaw, outPitch};
     }
 
     private static double eyeToBoxDistanceSq(Vec3d eye, Box box) {
@@ -338,6 +564,7 @@ public final class CrushAuraController {
                     }
                 }
             }
+
             if (p.isInvisible()) {
                 boolean hasEquip = !p.getMainHandStack().isEmpty() || !p.getOffHandStack().isEmpty();
                 if (!hasEquip) {
@@ -345,7 +572,7 @@ public final class CrushAuraController {
                         if (!armor.isEmpty()) { hasEquip = true; break; }
                     }
                 }
-                if (!hasEquip && !p.isOnGround() && p.age < 40) return false;
+                if (!hasEquip && (!p.isOnGround() || p.age < 60)) return false;
             }
         }
         return true;
