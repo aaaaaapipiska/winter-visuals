@@ -14,6 +14,7 @@ import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.ImpactOverlayScreen;
+import com.snowless.visual.ui.Lang;
 import com.snowless.visual.ui.SwapWheelScreen;
 import com.snowless.visual.util.AutoCritHelper;
 import com.snowless.visual.util.CrushAuraController;
