@@ -2,8 +2,10 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.InspectCamera;
+import com.snowless.visual.util.ZoomController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.GameRenderer;
 import net.minecraft.client.util.math.MatrixStack;
 import org.joml.Matrix4f;
@@ -19,6 +21,17 @@ public class GameRendererMixin {
 
     @Unique
     private boolean snowless$pushedTotem = false;
+
+    @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
+    private void snowless$applyZoomFov(Camera camera, float tickDelta, boolean changingFov, CallbackInfoReturnable<Float> cir) {
+        if (!changingFov) return;
+        ZoomController.updateFrame();
+        double mult = ZoomController.getFovMultiplier();
+        if (mult < 0.999) {
+            float baseFov = cir.getReturnValue();
+            cir.setReturnValue((float) Math.max(8.0, baseFov * mult));
+        }
+    }
 
     @Inject(method = "getBasicProjectionMatrix", at = @At("RETURN"))
     private void snowless$aspect43(float fovDegrees, CallbackInfoReturnable<Matrix4f> cir) {

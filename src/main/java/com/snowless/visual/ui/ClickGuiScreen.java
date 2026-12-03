@@ -258,6 +258,10 @@ public class ClickGuiScreen extends Screen {
                 () -> c.getHitCrystalCount() == 0 ? "Выкл" : c.getHitCrystalCount() + " шт"));
         modules.add(ModuleItem.toggle("Осмотр камеры", Category.VISUALS,
                 () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
+        modules.add(ModuleItem.slider("Сила зума", Category.VISUALS,
+                () -> (0.60f - c.getZoomFovFactor()) / 0.48f,
+                t -> c.zoomFovFactor = 0.60f - (float) t * 0.48f,
+                () -> String.format(Locale.US, "%.1fx", 1.0f / c.getZoomFovFactor())));
 
         // 2. Impact Mode
         modules.add(ModuleItem.toggle("Включить Impact Mode", Category.IMPACT,
@@ -468,6 +472,20 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.floorMod(c.inventoryColorIndex, SnowlessConfig.INV_COLORS.length),
                 idx -> { c.inventoryColorIndex = idx; c.save(); },
                 c::getInventoryColorName));
+                modules.add(ModuleItem.toggle("Кастом сердца", Category.HUD,
+                () -> c.customHearts, v -> { c.customHearts = v; c.save(); }));
+        modules.add(ModuleItem.color("Цвет сердец", Category.HUD, SnowlessConfig.HEART_COLORS,
+                () -> Math.floorMod(c.heartColorIndex, SnowlessConfig.HEART_COLORS.length),
+                idx -> { c.heartColorIndex = idx; c.save(); },
+                c::getHeartColorName));
+        modules.add(ModuleItem.toggle("Кастом голод", Category.HUD,
+                () -> c.customHunger, v -> { c.customHunger = v; c.save(); }));
+        modules.add(ModuleItem.color("Цвет голода", Category.HUD, SnowlessConfig.HUNGER_COLORS,
+                () -> Math.floorMod(c.hungerColorIndex, SnowlessConfig.HUNGER_COLORS.length),
+                idx -> { c.hungerColorIndex = idx; c.save(); },
+                c::getHungerColorName));
+        modules.add(ModuleItem.toggle("Насыщенность", Category.HUD,
+                () -> c.showSaturation, v -> { c.showSaturation = v; c.save(); }));
 
         // 8. Бинды (переназначение клавиш прямо в меню)
         modules.add(ModuleItem.bind("Impact Mode", Category.BINDS,
@@ -480,6 +498,8 @@ public class ClickGuiScreen extends Screen {
                 () -> c.keyInspect, k -> { c.keyInspect = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         modules.add(ModuleItem.bind("Колесо свапа", Category.BINDS,
                 () -> c.keySwap, k -> { c.keySwap = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        modules.add(ModuleItem.bind("Зум", Category.BINDS,
+                () -> c.keyZoom, k -> { c.keyZoom = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
 
         // 9. Меню
         modules.add(ModuleItem.color("Цвет интерфейса", Category.MENU, SnowlessConfig.UI_ACCENT_COLORS,

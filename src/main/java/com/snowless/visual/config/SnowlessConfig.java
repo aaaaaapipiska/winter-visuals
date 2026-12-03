@@ -38,6 +38,20 @@ public class SnowlessConfig {
             0xFFFFFF, 0xFF2E46, 0x33D4FF, 0x3B7BFF, 0xB466FF, 0x38FFBE, 0xFFE44D, 0x101218
     };
 
+public static final String[] HEART_COLOR_NAMES = {
+            "Рубин", "Розовый", "Лёд", "Фиолет", "Золото", "Мята", "Белый", "Оранж"
+    };
+    public static final int[] HEART_COLORS = {
+            0xFF2B4A, 0xFF5CB8, 0x38D4FF, 0xA855FF, 0xFFD452, 0x35F5BE, 0xF0F6FF, 0xFF7B2E
+    };
+
+    public static final String[] HUNGER_COLOR_NAMES = {
+            "Янтарь", "Мёд", "Лёд", "Мята", "Рубин", "Фиолет", "Белый"
+    };
+    public static final int[] HUNGER_COLORS = {
+            0xFF9C38, 0xFFD24D, 0x45D6FF, 0x38FFBE, 0xFF4567, 0xB466FF, 0xEEF4FF
+    };
+
     public static final String[] COSMETIC_COLOR_NAMES = {
             "Лёд", "Белый", "Золото", "Рубин", "Аметист", "Сапфир", "Мята", "Неон", "Закат", "Тьма"
     };
@@ -149,6 +163,7 @@ public class SnowlessConfig {
     public int keyCursor = GLFW.GLFW_KEY_H;
     public int keyInspect = GLFW.GLFW_KEY_V;
     public int keySwap = GLFW.GLFW_KEY_R;
+    public int keyZoom = GLFW.GLFW_KEY_C;
 
     // Impact Mode
     public int impactPreset = 0;
@@ -194,6 +209,12 @@ public class SnowlessConfig {
     public int crosshairColorIndex = 0;
     public boolean customInventory = true;
     public int inventoryColorIndex = 0;
+    public boolean customHearts = true;
+    public int heartColorIndex = 0;
+    public boolean customHunger = true;
+    public int hungerColorIndex = 0;
+    public boolean showSaturation = true;
+    public float zoomFovFactor = 0.25f;
 
     // Камера осмотра
     public boolean inspectCamera = true;
@@ -473,6 +494,12 @@ public class SnowlessConfig {
     public int getCrosshairColor() { return CROSSHAIR_COLORS[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLORS.length)]; }
     public String getCrosshairColorName() { return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)]; }
 
+    public int getHeartColor() { return HEART_COLORS[Math.floorMod(heartColorIndex, HEART_COLORS.length)]; }
+    public String getHeartColorName() { return HEART_COLOR_NAMES[Math.floorMod(heartColorIndex, HEART_COLOR_NAMES.length)]; }
+    public int getHungerColor() { return HUNGER_COLORS[Math.floorMod(hungerColorIndex, HUNGER_COLORS.length)]; }
+    public String getHungerColorName() { return HUNGER_COLOR_NAMES[Math.floorMod(hungerColorIndex, HUNGER_COLOR_NAMES.length)]; }
+    public float getZoomFovFactor() { return Math.max(0.12f, Math.min(0.60f, zoomFovFactor)); }
+
     public float getInspectDistance() { return Math.max(2.0f, Math.min(6.0f, inspectDistance)); }
     public float getLandingWaveRadius() { return Math.max(1.0f, Math.min(6.0f, landingWaveRadius)); }
     public float getLandingWaveOpacity() { return Math.max(0.15f, Math.min(1.0f, landingWaveOpacity)); }
@@ -551,6 +578,8 @@ public class SnowlessConfig {
                     if (cfg.keyCursor <= 0) cfg.keyCursor = GLFW.GLFW_KEY_H;
                     if (cfg.keyInspect <= 0) cfg.keyInspect = GLFW.GLFW_KEY_V;
                     if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
+                    if (cfg.keyZoom <= 0) cfg.keyZoom = GLFW.GLFW_KEY_C;
+                    if (cfg.zoomFovFactor < 0.12f || cfg.zoomFovFactor > 0.60f) cfg.zoomFovFactor = 0.25f;
                     if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.84f;
                     if (cfg.impactSens < 0.50f) cfg.impactSens = 1.45f;
                     cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
