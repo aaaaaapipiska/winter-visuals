@@ -2,6 +2,7 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.input.Input;
 import net.minecraft.client.input.KeyboardInput;
@@ -15,31 +16,47 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(KeyboardInput.class)
 public abstract class KeyboardInputMixin extends Input {
 
-    // Полноценный 1.21.4 MoveFix: вращает movementForward/Sideways и PlayerInput (для PlayerInputC2SPacket)
     @Inject(method = "tick", at = @At("TAIL"))
-    private void snowless$moveFixInput(CallbackInfo ci) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.crushAuraMoveFix) return;
-        if (!CrushAuraController.hasActiveSilentYaw()) return;
-
+    private void snowless$syncDirectionalInput(CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) return;
+
+        // 1. Чистый сброс спринта на пике прыжка (работает всегда, даже когда смотришь прямо на врага)
+        boolean dropSprint = FlexAuraController.shouldDropSprint();
+        if (dropSprint) {
+            PlayerInput cur = this.playerInput;
+            this.playerInput = new PlayerInput(
+                    cur.forward(), cur.backward(), cur.left(), cur.right(),
+                    cur.jump(), cur.sneak(), false
+            );
+            if (client.player.isSprinting()) {
+                client.player.setSprinting(false);
+            }
+        }
+
+        // 2. Синхронизация WASD под серверный угол поворота
+        boolean useFlex = FlexAuraController.isMotionSyncActive();
+        boolean useCrush = !useFlex
+                && SnowlessClient.CONFIG != null
+                && SnowlessClient.CONFIG.crushAuraMoveFix
+                && CrushAuraController.hasActiveSilentYaw();
+        if (!useFlex && !useCrush) return;
 
         float rawFwd = this.movementForward;
         float rawSide = this.movementSideways;
         if (rawFwd == 0.0f && rawSide == 0.0f) return;
 
         float realYaw = client.player.getYaw();
-        float serverYaw = CrushAuraController.getSilentYaw();
-        if (Math.abs(MathHelper.wrapDegrees(serverYaw - realYaw)) < 0.75f) return;
+        float targetYaw = useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw();
+        if (Math.abs(MathHelper.wrapDegrees(targetYaw - realYaw)) < 0.75f) return;
 
-        // Желаемое мировое направление движения от реальной камеры игрока
         float rSin = MathHelper.sin(realYaw * 0.017453292f);
         float rCos = MathHelper.cos(realYaw * 0.017453292f);
         double wantX = rawSide * rCos - rawFwd * rSin;
         double wantZ = rawFwd * rCos + rawSide * rSin;
 
-        float sSin = MathHelper.sin(serverYaw * 0.017453292f);
-        float sCos = MathHelper.cos(serverYaw * 0.017453292f);
+        float sSin = MathHelper.sin(targetYaw * 0.017453292f);
+        float sCos = MathHelper.cos(targetYaw * 0.017453292f);
 
         double bestDot = -Double.MAX_VALUE;
         int bestSide = 0;
@@ -63,6 +80,7 @@ public abstract class KeyboardInputMixin extends Input {
         }
 
         PlayerInput cur = this.playerInput;
+        boolean allowSprint = !dropSprint && cur.sprint() && bestFwd > 0;
         this.playerInput = new PlayerInput(
                 bestFwd > 0,
                 bestFwd < 0,
@@ -70,9 +88,12 @@ public abstract class KeyboardInputMixin extends Input {
                 bestSide < 0,
                 cur.jump(),
                 cur.sneak(),
-                cur.sprint()
+                allowSprint
         );
         this.movementForward = bestFwd;
         this.movementSideways = bestSide;
+        if (!allowSprint && client.player.isSprinting()) {
+            client.player.setSprinting(false);
+        }
     }
 }

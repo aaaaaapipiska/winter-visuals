@@ -2,6 +2,7 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.ZoomController;
@@ -58,18 +59,21 @@ public abstract class EntityMixin {
         }
     }
 
-    // В паре с KeyboardInputMixin: updateVelocity считает вектор строго по silentYaw с уже повёрнутым input
     @Inject(method = "updateVelocity", at = @At("HEAD"))
-    private void snowless$applySilentYawForVelocity(float speed, Vec3d movementInput, CallbackInfo ci) {
+    private void snowless$syncVelocityYaw(float speed, Vec3d movementInput, CallbackInfo ci) {
         this.snowless$swappedVelYaw = false;
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.crushAuraMoveFix) return;
-        if (!CrushAuraController.hasActiveSilentYaw()) return;
+        boolean useFlex = FlexAuraController.isMotionSyncActive();
+        boolean useCrush = !useFlex
+                && SnowlessClient.CONFIG != null
+                && SnowlessClient.CONFIG.crushAuraMoveFix
+                && CrushAuraController.hasActiveSilentYaw();
+        if (!useFlex && !useCrush) return;
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || (Object) this != client.player) return;
 
         this.snowless$savedVelYaw = this.getYaw();
-        this.setYaw(CrushAuraController.getSilentYaw());
+        this.setYaw(useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw());
         this.snowless$swappedVelYaw = true;
     }
 

@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.OffhandSwapManager;
 import net.minecraft.client.MinecraftClient;
@@ -36,6 +37,7 @@ public class ClientPlayNetworkHandlerMixin {
     private void snowless$onServerTeleport(PlayerPositionLookS2CPacket packet, CallbackInfo ci) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && mc.player != null) {
+            FlexAuraController.onServerTeleport(mc.player);
             CrushAuraController.onServerTeleport(mc.player);
             ImpactModeController.onServerTeleport(mc.player);
         }

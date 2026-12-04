@@ -4,6 +4,7 @@ import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.KillEffectRenderer;
 import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -164,6 +165,12 @@ public class ClickGuiScreen extends Screen {
                 () -> MinecraftClient.getInstance().setScreen(new HudEditorScreen(this))));
         items.add(Item.toggle("Игровой HUD и Target HUD", "In-Game HUD & Target HUD", Category.INTERFACE,
                 () -> c.hud, v -> { c.hud = v; c.save(); }));
+        items.add(Item.toggle("Советник хила и свапа", "Heal & Swap Advisor", Category.INTERFACE,
+                () -> c.hudAdvisor, v -> { c.hudAdvisor = v; c.save(); }));
+        items.add(Item.toggle("КД предметов таргета", "Target Item Cooldowns", Category.INTERFACE,
+                () -> c.hudTargetCooldowns, v -> { c.hudTargetCooldowns = v; c.save(); }));
+        items.add(Item.toggle("Прочность брони на Target HUD", "Armor % on Target HUD", Category.INTERFACE,
+                () -> c.targetHudArmorPct, v -> { c.targetHudArmorPct = v; c.save(); }));
         items.add(Item.slider("Размер интерфейса игры", "In-Game HUD Scale", Category.INTERFACE,
                 () -> (c.getHudGlobalScale() - 0.55f) / 0.80f,
                 t -> c.hudGlobalScale = 0.55f + (float) t * 0.80f,
@@ -186,15 +193,15 @@ public class ClickGuiScreen extends Screen {
                 null, null, () -> c.hungerColor, v -> { c.hungerColor = v; c.save(); }));
         items.add(Item.toggle("Отображать насыщенность", "Show Saturation", Category.INTERFACE,
                 () -> c.showSaturation, v -> { c.showSaturation = v; c.save(); }));
-        items.add(Item.slider("Сила зума (C)", "Zoom Power (C)", Category.INTERFACE,
-                () -> (0.60f - c.getZoomFovFactor()) / 0.48f,
-                t -> c.zoomFovFactor = 0.60f - (float) t * 0.48f,
-                () -> String.format(Locale.US, "%.1fx", 1.0f / c.getZoomFovFactor())));
         items.add(Item.toggle("Быстрое складывание (Ctrl)", "Ctrl Quick Move", Category.INTERFACE,
                 () -> c.ctrlQuickMove, v -> { c.ctrlQuickMove = v; c.save(); }));
         items.add(Item.toggle("Просмотр шалкеров", "Shulker Preview", Category.INTERFACE,
                 () -> c.shulkerPreview, v -> { c.shulkerPreview = v; c.save(); }));
-                
+        items.add(Item.slider("Сила зума (C)", "Zoom Power (C)", Category.INTERFACE,
+                () -> (0.60f - c.getZoomFovFactor()) / 0.48f,
+                t -> c.zoomFovFactor = 0.60f - (float) t * 0.48f,
+                () -> String.format(Locale.US, "%.1fx", 1.0f / c.getZoomFovFactor())));
+
         // 2. ESP
         items.add(Item.expand("Target ESP", "Target ESP", Category.ESP,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); },
@@ -289,7 +296,7 @@ public class ClickGuiScreen extends Screen {
         items.add(Item.toggle("Скрыть за стенами", "Occlusion Culling", Category.RENDER, () -> c.occlusionCulling, v -> { c.occlusionCulling = v; c.save(); }));
         items.add(Item.toggle("Камера осмотра (V)", "Inspect Camera (V)", Category.RENDER, () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
 
-        // 5. ПОГОДА (локальная погода + своё небо)
+        // 5. ПОГОДА
         items.add(Item.expand("Локальная погода", "Local Weather", Category.WEATHER,
                 () -> c.weatherEnabled, v -> { c.weatherEnabled = v; c.save(); },
                 d -> { c.weatherMode = Math.floorMod(c.weatherMode + d, SnowlessConfig.WEATHER_MODE_NAMES.length); c.save(); },
@@ -383,11 +390,42 @@ public class ClickGuiScreen extends Screen {
         items.add(Item.bind("Зум", "Zoom", Category.BINDS, () -> c.keyZoom, k -> { c.keyZoom = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Колесо свапа", "Swap Wheel", Category.BINDS, () -> c.keySwap, k -> { c.keySwap = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Камера осмотра", "Inspect Camera", Category.BINDS, () -> c.keyInspect, k -> { c.keyInspect = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        items.add(Item.bind("КД таргета (HUD)", "Target CD (HUD)", Category.BINDS, () -> c.keyTargetCd, k -> { c.keyTargetCd = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        items.add(Item.bind("Инвентарь таргета", "Target Inventory", Category.BINDS, () -> c.keyTargetInv, k -> { c.keyTargetInv = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        items.add(Item.bind("Советник (HUD)", "Advisor (HUD)", Category.BINDS, () -> c.keyAdvisor, k -> { c.keyAdvisor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
+        items.add(Item.bind("FlexAura", "FlexAura", Category.BINDS, () -> c.keyFlexAura, k -> { c.keyFlexAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Impact Mode", "Impact Mode", Category.BINDS, () -> c.keyImpact, k -> { c.keyImpact = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Панель Impact", "Impact Panel", Category.BINDS, () -> c.keyCursor, k -> { c.keyCursor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         items.add(Item.bind("Crush Aura", "Crush Aura", Category.BINDS, () -> c.keyCrushAura, k -> { c.keyCrushAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
 
         // 10. ПРОГРАММЫ
+        items.add(Item.toggle("FlexAura", "FlexAura", Category.PROGRAMS, FlexAuraController::isEnabled,
+                v -> { if (v != FlexAuraController.isEnabled()) FlexAuraController.toggle(MinecraftClient.getInstance()); }));
+        items.add(Item.slider("FlexAura: дистанция", "FlexAura: Action Reach", Category.PROGRAMS,
+                () -> (c.getFlexRange() - 2.50f) / 0.45f, t -> c.flexRange = 2.50f + (float) t * 0.45f,
+                () -> String.format(Locale.US, "%.2f", c.getFlexRange())));
+        items.add(Item.slider("FlexAura: радиус захвата", "FlexAura: Scan Radius", Category.PROGRAMS,
+                () -> (c.getFlexScanRange() - 3.0f) / 2.5f, t -> c.flexScanRange = 3.0f + (float) t * 2.5f,
+                () -> String.format(Locale.US, "%.1f", c.getFlexScanRange())));
+        items.add(Item.slider("FlexAura: сектор", "FlexAura: Sector FOV", Category.PROGRAMS,
+                () -> (c.getFlexFov() - 30f) / 150f, t -> c.flexFov = 30f + (float) t * 150f,
+                () -> Math.round(c.getFlexFov()) + "°"));
+        items.add(Item.slider("FlexAura: плавность", "FlexAura: Smoothness", Category.PROGRAMS,
+                () -> (c.getFlexSmooth() - 0.35f) / 0.65f, t -> c.flexSmooth = 0.35f + (float) t * 0.65f,
+                () -> Math.round(c.getFlexSmooth() * 100f) + "%"));
+        items.add(Item.toggle("FlexAura: вертикальный тайминг", "FlexAura: Vertical Timing", Category.PROGRAMS,
+                () -> c.flexSmartTiming, v -> { c.flexSmartTiming = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: синхр. движения", "FlexAura: Motion Sync", Category.PROGRAMS,
+                () -> c.flexMotionSync, v -> { c.flexMotionSync = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: проверка линии", "FlexAura: Line Check", Category.PROGRAMS,
+                () -> c.flexLineCheck, v -> { c.flexLineCheck = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: фильтр целей", "FlexAura: Entity Filter", Category.PROGRAMS,
+                () -> c.flexEntityFilter, v -> { c.flexEntityFilter = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: пауза при действии", "FlexAura: Pause on Use", Category.PROGRAMS,
+                () -> c.flexPauseOnUse, v -> { c.flexPauseOnUse = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: включать мобов", "FlexAura: Include Mobs", Category.PROGRAMS,
+                () -> c.flexTargetMobs, v -> { c.flexTargetMobs = v; c.save(); }));
+
         items.add(Item.toggle("Impact Mode", "Impact Mode", Category.PROGRAMS, ImpactModeController::isEnabled,
                 v -> { if (v != ImpactModeController.isEnabled()) ImpactModeController.toggle(MinecraftClient.getInstance()); }));
         items.add(Item.expand("Пресет Impact Mode", "Impact Preset", Category.PROGRAMS, null, null,

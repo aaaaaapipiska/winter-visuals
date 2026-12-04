@@ -17,13 +17,17 @@ import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.ImpactOverlayScreen;
 import com.snowless.visual.ui.Lang;
 import com.snowless.visual.ui.SwapWheelScreen;
+import com.snowless.visual.ui.TargetInventoryScreen;
 import com.snowless.visual.util.AutoCritHelper;
+import com.snowless.visual.util.CombatAdvisor;
 import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
 import com.snowless.visual.util.ShulkerPreviewUtil;
+import com.snowless.visual.util.TargetIntelTracker;
 import com.snowless.visual.util.TargetTracker;
 import com.snowless.visual.util.ZoomController;
 import net.fabricmc.api.ClientModInitializer;
@@ -38,6 +42,7 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
@@ -52,6 +57,10 @@ public class SnowlessClient implements ClientModInitializer {
     private static KeyBinding swapKey;
     private static KeyBinding zoomKey;
     private static KeyBinding crushAuraKey;
+    private static KeyBinding flexAuraKey;
+    private static KeyBinding targetCdKey;
+    private static KeyBinding targetInvKey;
+    private static KeyBinding advisorKey;
     private static boolean optionsSynced = false;
 
     @Override
@@ -71,6 +80,10 @@ public class SnowlessClient implements ClientModInitializer {
         swapKey = registerKey("key.snowless.swap", CONFIG.keySwap);
         zoomKey = registerKey("key.snowless.zoom", CONFIG.keyZoom);
         crushAuraKey = registerKey("key.snowless.crush_aura", CONFIG.keyCrushAura);
+        flexAuraKey = registerKey("key.snowless.flex_aura", CONFIG.keyFlexAura);
+        targetCdKey = registerKey("key.snowless.target_cd", CONFIG.keyTargetCd);
+        targetInvKey = registerKey("key.snowless.target_inv", CONFIG.keyTargetInv);
+        advisorKey = registerKey("key.snowless.advisor", CONFIG.keyAdvisor);
     }
 
     private static KeyBinding registerKey(String translationKey, int keyCode) {
@@ -84,6 +97,7 @@ public class SnowlessClient implements ClientModInitializer {
 
     private static void registerTickEvents() {
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            FlexAuraController.onStartTick(client);
             ImpactModeController.onStartTick(client);
             CrushAuraController.onStartTick(client);
         });
@@ -102,6 +116,8 @@ public class SnowlessClient implements ClientModInitializer {
             ZoomController.setActive(zoomHeld);
 
             TargetTracker.tick(client);
+            TargetIntelTracker.tick(client);
+            CombatAdvisor.tick(client);
             ImpactModeController.tick(client);
             AutoCritHelper.tick(client);
             OffhandSwapManager.tick(client);
@@ -129,6 +145,30 @@ public class SnowlessClient implements ClientModInitializer {
         while (crushAuraKey.wasPressed()) {
             if (client.currentScreen == null && client.player != null) CrushAuraController.toggle(client);
         }
+        while (flexAuraKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) FlexAuraController.toggle(client);
+        }
+        while (targetCdKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) {
+                CONFIG.hudTargetCooldowns = !CONFIG.hudTargetCooldowns;
+                CONFIG.save();
+                String st = CONFIG.hudTargetCooldowns ? "§aON" : "§7OFF";
+                client.player.sendMessage(Text.literal("§bSnowless §7• §f" + Lang.tr("КД таргета ", "Target CD ") + st), true);
+            }
+        }
+        while (targetInvKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) {
+                client.setScreen(new TargetInventoryScreen());
+            }
+        }
+        while (advisorKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) {
+                CONFIG.hudAdvisor = !CONFIG.hudAdvisor;
+                CONFIG.save();
+                String st = CONFIG.hudAdvisor ? "§aON" : "§7OFF";
+                client.player.sendMessage(Text.literal("§bSnowless §7• §f" + Lang.tr("Советник ", "Advisor ") + st), true);
+            }
+        }
         while (inspectKey.wasPressed()) {
             if (client.currentScreen == null && client.player != null && CONFIG.inspectCamera) InspectCamera.toggle(client.player);
         }
@@ -139,6 +179,7 @@ public class SnowlessClient implements ClientModInitializer {
 
     private static void handleAutoSprint(MinecraftClient client) {
         if (!CONFIG.autoSprint || client.player == null || client.currentScreen != null) return;
+        if (FlexAuraController.shouldBlockAutoSprint(client.player)) return;
         if (client.options.forwardKey.isPressed()
                 && !client.player.isSneaking()
                 && !client.player.horizontalCollision
@@ -213,6 +254,12 @@ public class SnowlessClient implements ClientModInitializer {
     public static boolean matchesCrushAuraKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyCrushAura == keyCode) || (crushAuraKey != null && crushAuraKey.matchesKey(keyCode, scanCode));
     }
+    public static boolean matchesFlexAuraKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyFlexAura == keyCode) || (flexAuraKey != null && flexAuraKey.matchesKey(keyCode, scanCode));
+    }
+    public static boolean matchesTargetInvKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyTargetInv == keyCode) || (targetInvKey != null && targetInvKey.matchesKey(keyCode, scanCode));
+    }
 
     public static void applyKeybindsFromConfig() {
         if (CONFIG == null) return;
@@ -223,6 +270,10 @@ public class SnowlessClient implements ClientModInitializer {
         setKey(swapKey, CONFIG.keySwap);
         setKey(zoomKey, CONFIG.keyZoom);
         setKey(crushAuraKey, CONFIG.keyCrushAura);
+        setKey(flexAuraKey, CONFIG.keyFlexAura);
+        setKey(targetCdKey, CONFIG.keyTargetCd);
+        setKey(targetInvKey, CONFIG.keyTargetInv);
+        setKey(advisorKey, CONFIG.keyAdvisor);
         KeyBinding.updateKeysByCode();
     }
 
@@ -243,6 +294,7 @@ public class SnowlessClient implements ClientModInitializer {
             case GLFW.GLFW_KEY_SPACE -> "Space";
             case GLFW.GLFW_KEY_TAB -> "Tab";
             case GLFW.GLFW_KEY_CAPS_LOCK -> "Caps";
+            case GLFW.GLFW_KEY_GRAVE_ACCENT -> "~";
             default -> {
                 String s = InputUtil.fromKeyCode(keyCode, 0).getLocalizedText().getString();
                 yield (s == null || s.isEmpty()) ? ("Key " + keyCode) : s.toUpperCase();

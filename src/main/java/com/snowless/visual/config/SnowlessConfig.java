@@ -65,7 +65,7 @@ public class SnowlessConfig {
 
     public boolean english = false;
 
-    // Бинды
+    // Бинды клавиш
     public int keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
     public int keyImpact = GLFW.GLFW_KEY_G;
     public int keyCursor = GLFW.GLFW_KEY_H;
@@ -73,6 +73,10 @@ public class SnowlessConfig {
     public int keySwap = GLFW.GLFW_KEY_R;
     public int keyZoom = GLFW.GLFW_KEY_C;
     public int keyCrushAura = GLFW.GLFW_KEY_X;
+    public int keyFlexAura = GLFW.GLFW_KEY_Z;
+    public int keyTargetCd = GLFW.GLFW_KEY_LEFT_ALT;
+    public int keyTargetInv = GLFW.GLFW_KEY_B;
+    public int keyAdvisor = GLFW.GLFW_KEY_GRAVE_ACCENT;
 
     // Палитры ARGB
     public int uiAccentColor = 0xFF3B82FF;
@@ -100,14 +104,14 @@ public class SnowlessConfig {
 
     // Погода и своё небо
     public boolean weatherEnabled = true;
-    public int weatherMode = 0; // 0=Ясно, 1=Дождь, 2=Снег, 3=Гроза
+    public int weatherMode = 0;
     public float weatherIntensity = 0.85f;
     public boolean weatherScreenEffects = true;
     public boolean snowFootprints = true;
     public boolean weatherSounds = true;
 
     public boolean customSky = true;
-    public int skyMode = 0; // 0=Погода, 1=Свой цвет, 2=Градиент, 3=Custom
+    public int skyMode = 0;
     public int skySolidColor = 0xFF1A2847;
     public int skyGradColor1 = 0xFF6BCBFF;
     public int skyGradColor2 = 0xFF4A6BFF;
@@ -118,13 +122,16 @@ public class SnowlessConfig {
     public int handOutlineColor = 0xFF52D0FF;
     public float handOutlineWidth = 1.6f;
 
-    // Интерфейс и HUD
+    // Интерфейс, HUD, советник и инвентарь
     public boolean hud = true;
     public float hudGlobalScale = 1.0f;
     public boolean hudWatermark = true;
     public boolean hudHotkeys = true;
     public boolean hudCooldowns = true;
     public boolean hudPotions = true;
+    public boolean hudAdvisor = true;
+    public boolean hudTargetCooldowns = true;
+    public boolean targetHudArmorPct = true;
     public boolean ctrlQuickMove = true;
     public boolean shulkerPreview = true;
 
@@ -133,6 +140,8 @@ public class SnowlessConfig {
     public HudWidgetConfig widgetCooldowns = new HudWidgetConfig(true, 0.340f, 0.015f, 1.0f, 0xCC3B82FF);
     public HudWidgetConfig widgetPotions = new HudWidgetConfig(true, 0.985f, 0.015f, 1.0f, 0xCC3B82FF);
     public HudWidgetConfig widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
+    public HudWidgetConfig widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
+    public HudWidgetConfig widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
 
     public boolean customCrosshair = true;
     public boolean customInventory = true;
@@ -158,7 +167,20 @@ public class SnowlessConfig {
     public float hitSoundVolume = 0.45f;
     public boolean uiClickSounds = true;
 
-    // Программы
+    // Программы: FlexAura
+    public boolean flexAura = false;
+    public float flexRange = 2.90f;
+    public float flexScanRange = 4.2f;
+    public float flexFov = 110.0f;
+    public float flexSmooth = 0.72f;
+    public boolean flexSmartTiming = true;
+    public boolean flexMotionSync = true;
+    public boolean flexLineCheck = true;
+    public boolean flexEntityFilter = true;
+    public boolean flexPauseOnUse = true;
+    public boolean flexTargetMobs = false;
+
+    // Программы: Impact Mode
     public int impactPreset = 0;
     public boolean impactOverlayHud = true;
     public float impactSmooth = 0.72f;
@@ -176,6 +198,7 @@ public class SnowlessConfig {
     public boolean impactPauseOnUse = true;
     public boolean impactKnockbackPause = true;
 
+    // Программы: Crush Aura и помощники
     public boolean crushAura = false;
     public float crushAuraFov = 32.0f;
     public float crushAuraRange = 2.90f;
@@ -329,6 +352,8 @@ public class SnowlessConfig {
         widgetCooldowns = new HudWidgetConfig(true, 0.340f, 0.015f, 1.0f, acc);
         widgetPotions = new HudWidgetConfig(true, 0.985f, 0.015f, 1.0f, acc);
         widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, acc);
+        widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, acc);
+        widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, acc);
         hudGlobalScale = 1.0f;
         save();
     }
@@ -351,6 +376,12 @@ public class SnowlessConfig {
         } catch (Throwable ignored) {}
     }
 
+    // Геттеры FlexAura
+    public float getFlexRange() { return Math.max(2.50f, Math.min(2.95f, flexRange)); }
+    public float getFlexScanRange() { return Math.max(3.0f, Math.min(5.5f, flexScanRange)); }
+    public float getFlexFov() { return Math.max(30.0f, Math.min(180.0f, flexFov)); }
+    public float getFlexSmooth() { return Math.max(0.35f, Math.min(1.00f, flexSmooth)); }
+
     // Геттеры погоды, неба и обводки руки
     public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
     public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
@@ -359,6 +390,7 @@ public class SnowlessConfig {
     public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
     public float getHandOutlineWidth() { return Math.max(0.8f, Math.min(4.0f, handOutlineWidth)); }
 
+    // Геттеры видео, HUD, звука
     public float getHudGlobalScale() { return Math.max(0.55f, Math.min(1.35f, hudGlobalScale)); }
     public float getVideoSaturation() { return Math.max(0.0f, Math.min(2.20f, videoSaturation)); }
     public float getVideoContrast() { return Math.max(0.60f, Math.min(1.50f, videoContrast)); }
@@ -478,6 +510,16 @@ public class SnowlessConfig {
                     if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
                     if (cfg.keyZoom <= 0) cfg.keyZoom = GLFW.GLFW_KEY_C;
                     if (cfg.keyCrushAura <= 0) cfg.keyCrushAura = GLFW.GLFW_KEY_X;
+                    if (cfg.keyFlexAura <= 0) cfg.keyFlexAura = GLFW.GLFW_KEY_Z;
+                    if (cfg.keyTargetCd <= 0) cfg.keyTargetCd = GLFW.GLFW_KEY_LEFT_ALT;
+                    if (cfg.keyTargetInv <= 0) cfg.keyTargetInv = GLFW.GLFW_KEY_B;
+                    if (cfg.keyAdvisor <= 0) cfg.keyAdvisor = GLFW.GLFW_KEY_GRAVE_ACCENT;
+
+                    if (cfg.flexRange < 2.50f || cfg.flexRange > 2.95f) cfg.flexRange = 2.90f;
+                    if (cfg.flexScanRange < 3.0f || cfg.flexScanRange > 5.5f) cfg.flexScanRange = 4.2f;
+                    if (cfg.flexFov < 30.0f || cfg.flexFov > 180.0f) cfg.flexFov = 110.0f;
+                    if (cfg.flexSmooth < 0.35f || cfg.flexSmooth > 1.00f) cfg.flexSmooth = 0.72f;
+
                     if ((cfg.uiAccentColor & 0x00FFFFFF) == 0) cfg.uiAccentColor = 0xFF3B82FF;
                     if (cfg.menuGlassColor == 0) cfg.menuGlassColor = 0xDC0C0F16;
                     if (cfg.skySolidColor == 0) cfg.skySolidColor = 0xFF1A2847;
@@ -491,11 +533,15 @@ public class SnowlessConfig {
                     if (cfg.videoSaturation < 0.0f || cfg.videoSaturation > 2.20f) cfg.videoSaturation = 1.35f;
                     if (cfg.videoContrast < 0.60f || cfg.videoContrast > 1.50f) cfg.videoContrast = 1.04f;
                     if (cfg.videoBrightness < 0.65f || cfg.videoBrightness > 1.45f) cfg.videoBrightness = 1.02f;
+
                     if (cfg.widgetWatermark == null) cfg.widgetWatermark = new HudWidgetConfig(true, 0.012f, 0.015f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetHotkeys == null) cfg.widgetHotkeys = new HudWidgetConfig(true, 0.012f, 0.135f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetCooldowns == null) cfg.widgetCooldowns = new HudWidgetConfig(true, 0.340f, 0.015f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetPotions == null) cfg.widgetPotions = new HudWidgetConfig(true, 0.985f, 0.015f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetTargetHud == null) cfg.widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
+                    if (cfg.widgetAdvisor == null) cfg.widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
+                    if (cfg.widgetTargetCooldowns == null) cfg.widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
+
                     if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.72f;
                     if (cfg.impactSens < 0.50f) cfg.impactSens = 1.15f;
                     cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
