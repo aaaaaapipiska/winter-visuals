@@ -13,6 +13,7 @@
     "GameRendererMixin",
     "InGameHudMixin",
     "HandledScreenMixin",
+    "InventoryHelperMixin",
     "HeldItemRendererMixin",
     "CameraMixin",
     "EntityMixin",

@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.ImpactModeController;
 import net.minecraft.client.network.ClientPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,7 +29,6 @@ public class ClientPlayerEntityMixin {
         this.snowless$silentApplied = false;
 
         if (!CrushAuraController.shouldApplySilentRotation()) {
-            // Точное выравнивание < 0.08° на тике выхода из сайлента -> нулевой остаток GCD
             CrushAuraController.alignCameraOnExitIfNeeded(self);
             this.snowless$sentYaw = self.getYaw();
             this.snowless$sentPitch = self.getPitch();
@@ -54,5 +54,6 @@ public class ClientPlayerEntityMixin {
             this.snowless$silentApplied = false;
         }
         CrushAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
+        ImpactModeController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
     }
 }

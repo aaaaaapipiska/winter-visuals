@@ -125,6 +125,8 @@ public class SnowlessConfig {
     public boolean hudHotkeys = true;
     public boolean hudCooldowns = true;
     public boolean hudPotions = true;
+    public boolean ctrlQuickMove = true;
+    public boolean shulkerPreview = true;
 
     public HudWidgetConfig widgetWatermark = new HudWidgetConfig(true, 0.012f, 0.015f, 1.0f, 0xCC3B82FF);
     public HudWidgetConfig widgetHotkeys = new HudWidgetConfig(true, 0.012f, 0.135f, 1.0f, 0xCC3B82FF);

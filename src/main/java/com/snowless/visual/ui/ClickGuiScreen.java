@@ -190,7 +190,11 @@ public class ClickGuiScreen extends Screen {
                 () -> (0.60f - c.getZoomFovFactor()) / 0.48f,
                 t -> c.zoomFovFactor = 0.60f - (float) t * 0.48f,
                 () -> String.format(Locale.US, "%.1fx", 1.0f / c.getZoomFovFactor())));
-
+        items.add(Item.toggle("Быстрое складывание (Ctrl)", "Ctrl Quick Move", Category.INTERFACE,
+                () -> c.ctrlQuickMove, v -> { c.ctrlQuickMove = v; c.save(); }));
+        items.add(Item.toggle("Просмотр шалкеров", "Shulker Preview", Category.INTERFACE,
+                () -> c.shulkerPreview, v -> { c.shulkerPreview = v; c.save(); }));
+                
         // 2. ESP
         items.add(Item.expand("Target ESP", "Target ESP", Category.ESP,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); },

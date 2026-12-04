@@ -111,6 +111,7 @@ public class SnowlessClient implements ClientModInitializer {
             EnderPearlRenderer.tick(client);
             ProjectileHelperRenderer.tick(client);
             WeatherRenderer.tick(client);
+            ShulkerPreviewUtil.tick(client);
         });
     }
 
@@ -192,6 +193,7 @@ public class SnowlessClient implements ClientModInitializer {
         HudRenderCallback.EVENT.register((context, tickCounter) -> {
             WeatherRenderer.renderScreenOverlay(context, tickCounter);
             HudRenderer.render(context, tickCounter);
+            ShulkerPreviewUtil.renderHandHud(context, tickCounter);    
         });
     }
 
