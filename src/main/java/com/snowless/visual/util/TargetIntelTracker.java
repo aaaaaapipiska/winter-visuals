@@ -213,15 +213,11 @@ public final class TargetIntelTracker {
         }
 
         // Чистим давно ушедших игроков
-        Iterator> it = INTEL_MAP.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, PlayerIntel> entry = it.next();
+        INTEL_MAP.entrySet().removeIf(entry -> {
             PlayerIntel pi = entry.getValue();
             pi.cooldowns.values().removeIf(cd -> cd.endMs <= now);
-            if (now - pi.lastSeenMs > 180_000L && pi.cooldowns.isEmpty()) {
-                it.remove();
-            }
-        }
+            return now - pi.lastSeenMs > 180_000L && pi.cooldowns.isEmpty();
+        });
     }
 
     private static PlayerEntity resolveThrower(MinecraftClient client, ThrownItemEntity thrown) {
