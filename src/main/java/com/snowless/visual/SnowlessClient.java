@@ -23,6 +23,7 @@ import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
+import com.snowless.visual.util.ShulkerPreviewUtil;
 import com.snowless.visual.util.TargetTracker;
 import com.snowless.visual.util.ZoomController;
 import net.fabricmc.api.ClientModInitializer;
@@ -193,7 +194,7 @@ public class SnowlessClient implements ClientModInitializer {
         HudRenderCallback.EVENT.register((context, tickCounter) -> {
             WeatherRenderer.renderScreenOverlay(context, tickCounter);
             HudRenderer.render(context, tickCounter);
-            ShulkerPreviewUtil.renderHandHud(context, tickCounter);    
+            ShulkerPreviewUtil.renderHandHud(context, tickCounter);
         });
     }
 
