@@ -11,16 +11,24 @@ import com.snowless.visual.render.LandingWaveRenderer;
 import com.snowless.visual.render.ProjectileHelperRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
+import com.snowless.visual.render.WeatherRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.ImpactOverlayScreen;
+import com.snowless.visual.ui.Lang;
 import com.snowless.visual.ui.SwapWheelScreen;
+import com.snowless.visual.ui.TargetInventoryScreen;
 import com.snowless.visual.util.AutoCritHelper;
+import com.snowless.visual.util.CombatAdvisor;
+import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
+import com.snowless.visual.util.ShulkerPreviewUtil;
 import com.snowless.visual.util.StructureTracker;
+import com.snowless.visual.util.TargetIntelTracker;
 import com.snowless.visual.util.TargetTracker;
 import com.snowless.visual.util.XRayController;
 import com.snowless.visual.util.ZoomController;
@@ -34,6 +42,9 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
 
@@ -47,111 +58,136 @@ public class SnowlessClient implements ClientModInitializer {
     private static KeyBinding inspectKey;
     private static KeyBinding swapKey;
     private static KeyBinding zoomKey;
+    private static KeyBinding crushAuraKey;
+    private static KeyBinding flexAuraKey;
+    private static KeyBinding targetCdKey;
+    private static KeyBinding targetInvKey;
+    private static KeyBinding advisorKey;
     private static KeyBinding xrayKey;
-
     private static boolean optionsSynced = false;
 
     @Override
     public void onInitializeClient() {
         CONFIG = SnowlessConfig.load();
-
-        registerKeybindings();
+        registerKeybinds();
         registerTickEvents();
         registerCombatEvents();
         registerRenderEvents();
     }
 
-    private void registerKeybindings() {
+    private static void registerKeybinds() {
         guiKey = registerKey("key.snowless.gui", CONFIG.keyGui);
         impactKey = registerKey("key.snowless.impact_mode", CONFIG.keyImpact);
         cursorKey = registerKey("key.snowless.cursor_overlay", CONFIG.keyCursor);
         inspectKey = registerKey("key.snowless.inspect", CONFIG.keyInspect);
         swapKey = registerKey("key.snowless.swap", CONFIG.keySwap);
         zoomKey = registerKey("key.snowless.zoom", CONFIG.keyZoom);
+        crushAuraKey = registerKey("key.snowless.crush_aura", CONFIG.keyCrushAura);
+        flexAuraKey = registerKey("key.snowless.flex_aura", CONFIG.keyFlexAura);
+        targetCdKey = registerKey("key.snowless.target_cd", CONFIG.keyTargetCd);
+        targetInvKey = registerKey("key.snowless.target_inv", CONFIG.keyTargetInv);
+        advisorKey = registerKey("key.snowless.advisor", CONFIG.keyAdvisor);
         xrayKey = registerKey("key.snowless.xray", CONFIG.keyXray);
     }
 
-    private static KeyBinding registerKey(String translationKey, int defaultKeyCode) {
+    private static KeyBinding registerKey(String translationKey, int keyCode) {
         return KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 translationKey,
                 InputUtil.Type.KEYSYM,
-                defaultKeyCode > 0 ? defaultKeyCode : GLFW.GLFW_KEY_UNKNOWN,
+                keyCode > 0 ? keyCode : GLFW.GLFW_KEY_UNKNOWN,
                 "category.snowless"
         ));
     }
 
-    private void registerTickEvents() {
-        // В начале тика — автоудары/криты/перекрит (до пакетов движения)
-        ClientTickEvents.START_CLIENT_TICK.register(ImpactModeController::onStartTick);
+    private static void registerTickEvents() {
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            FlexAuraController.onStartTick(client);
+            ImpactModeController.onStartTick(client);
+            CrushAuraController.onStartTick(client);
+        });
 
-        // В конце тика — клавиши, спринт, зум и обновление модулей
-        ClientTickEvents.END_CLIENT_TICK.register(this::onEndClientTick);
-    }
-
-    private void onEndClientTick(MinecraftClient client) {
-        if (!optionsSynced && client.options != null) {
-            optionsSynced = true;
-            CONFIG.syncMinecraftVideoOptions();
-            applyKeybindsFromConfig();
-        }
-
-        handleKeyPresses(client);
-        updateAutoSprint(client);
-
-        boolean zoomHeld = client.currentScreen == null
-                && client.player != null
-                && zoomKey != null
-                && zoomKey.isPressed();
-        ZoomController.setActive(zoomHeld);
-
-        TargetTracker.tick(client);
-        StructureTracker.tick(client);
-        ImpactModeController.tick(client);
-        AutoCritHelper.tick(client);
-        OffhandSwapManager.tick(client);
-        InspectCamera.tick(client);
-        KillEffectRenderer.tick(client);
-        LandingWaveRenderer.tick(client);
-        CrystalParticleRenderer.tick(client);
-        EnderPearlRenderer.tick(client);
-        ProjectileHelperRenderer.tick(client);
-    }
-
-    private void handleKeyPresses(MinecraftClient client) {
-        while (guiKey.wasPressed()) {
-            if (client.currentScreen == null) {
-                client.setScreen(new ClickGuiScreen());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!optionsSynced && client.options != null) {
+                optionsSynced = true;
+                CONFIG.syncMinecraftVideoOptions();
+                applyKeybindsFromConfig();
             }
+
+            handleKeybinds(client);
+            handleAutoSprint(client);
+
+            boolean zoomHeld = client.currentScreen == null && client.player != null && zoomKey != null && zoomKey.isPressed();
+            ZoomController.setActive(zoomHeld);
+
+            TargetTracker.tick(client);
+            StructureTracker.tick(client);
+            TargetIntelTracker.tick(client);
+            CombatAdvisor.tick(client);
+            ImpactModeController.tick(client);
+            AutoCritHelper.tick(client);
+            OffhandSwapManager.tick(client);
+            InspectCamera.tick(client);
+            KillEffectRenderer.tick(client);
+            LandingWaveRenderer.tick(client);
+            CrystalParticleRenderer.tick(client);
+            EnderPearlRenderer.tick(client);
+            ProjectileHelperRenderer.tick(client);
+            WeatherRenderer.tick(client);
+            ShulkerPreviewUtil.tick(client);
+        });
+    }
+
+    private static void handleKeybinds(MinecraftClient client) {
+        while (guiKey.wasPressed()) {
+            if (client.currentScreen == null) client.setScreen(new ClickGuiScreen());
         }
         while (cursorKey.wasPressed()) {
-            if (client.currentScreen == null && client.player != null) {
-                client.setScreen(new ImpactOverlayScreen());
-            }
+            if (client.currentScreen == null && client.player != null) client.setScreen(new ImpactOverlayScreen());
         }
         while (impactKey.wasPressed()) {
-            if (client.currentScreen == null && client.player != null) {
-                ImpactModeController.toggle(client);
-            }
+            if (client.currentScreen == null && client.player != null) ImpactModeController.toggle(client);
         }
         while (xrayKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) XRayController.toggle(client);
+        }
+        while (crushAuraKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) CrushAuraController.toggle(client);
+        }
+        while (flexAuraKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) FlexAuraController.toggle(client);
+        }
+        while (targetCdKey.wasPressed()) {
             if (client.currentScreen == null && client.player != null) {
-                XRayController.toggle(client);
+                CONFIG.hudTargetCooldowns = !CONFIG.hudTargetCooldowns;
+                CONFIG.save();
+                String st = CONFIG.hudTargetCooldowns ? "§aON" : "§7OFF";
+                client.player.sendMessage(Text.literal("§bSnowless §7• §f" + Lang.tr("КД таргета ", "Target CD ") + st), true);
+            }
+        }
+        while (targetInvKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) {
+                client.setScreen(new TargetInventoryScreen());
+            }
+        }
+        while (advisorKey.wasPressed()) {
+            if (client.currentScreen == null && client.player != null) {
+                CONFIG.hudAdvisor = !CONFIG.hudAdvisor;
+                CONFIG.save();
+                String st = CONFIG.hudAdvisor ? "§aON" : "§7OFF";
+                client.player.sendMessage(Text.literal("§bSnowless §7• §f" + Lang.tr("Советник ", "Advisor ") + st), true);
             }
         }
         while (inspectKey.wasPressed()) {
-            if (client.currentScreen == null && client.player != null && CONFIG.inspectCamera) {
-                InspectCamera.toggle(client.player);
-            }
+            if (client.currentScreen == null && client.player != null && CONFIG.inspectCamera) InspectCamera.toggle(client.player);
         }
         while (swapKey.wasPressed()) {
-            if (client.currentScreen == null && client.player != null) {
-                client.setScreen(new SwapWheelScreen());
-            }
+            if (client.currentScreen == null && client.player != null) client.setScreen(new SwapWheelScreen());
         }
     }
 
-    private void updateAutoSprint(MinecraftClient client) {
+    private static void handleAutoSprint(MinecraftClient client) {
         if (!CONFIG.autoSprint || client.player == null || client.currentScreen != null) return;
+        if (FlexAuraController.shouldBlockAutoSprint(client.player)) return;
         if (client.options.forwardKey.isPressed()
                 && !client.player.isSneaking()
                 && !client.player.horizontalCollision
@@ -160,29 +196,36 @@ public class SnowlessClient implements ClientModInitializer {
         }
     }
 
-    private void registerCombatEvents() {
+    private static void registerCombatEvents() {
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient && entity instanceof LivingEntity target) {
                 TargetTracker.setTarget(target);
                 ImpactModeController.onAttack(target);
                 KillEffectRenderer.onAttack(target);
-                if (CONFIG.hitColor) {
-                    HitColorTracker.markHit(target);
-                }
-                if (CONFIG.whiteCrystals) {
-                    CrystalParticleRenderer.spawnHitBurst(target);
+                if (CONFIG.hitColor) HitColorTracker.markHit(target);
+                if (CONFIG.whiteCrystals) CrystalParticleRenderer.spawnHitBurst(target);
+
+                int hs = CONFIG.getHitSoundStyle();
+                if (hs > 0) {
+                    SoundEvent snd = switch (hs) {
+                        case 1 -> SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME;
+                        case 2 -> SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
+                        case 3 -> SoundEvents.BLOCK_STONE_BUTTON_CLICK_ON;
+                        default -> SoundEvents.ENTITY_ARROW_HIT_PLAYER;
+                    };
+                    float pitch = (hs == 4) ? 0.65f : (0.95f + (float) Math.random() * 0.16f);
+                    player.playSound(snd, CONFIG.getHitSoundVolume(), pitch);
                 }
             }
             return ActionResult.PASS;
         });
     }
 
-    private void registerRenderEvents() {
+    private static void registerRenderEvents() {
         WorldRenderEvents.START.register(context -> {
             ZoomController.updateFrame();
             ImpactModeController.onRenderFrame(context.tickCounter().getTickDelta(false));
         });
-
         WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
@@ -195,27 +238,37 @@ public class SnowlessClient implements ClientModInitializer {
             KillEffectRenderer.render(context);
             CosmeticsRenderer.render(context);
             CrystalParticleRenderer.render(context);
+            WeatherRenderer.renderWorld(context);
         });
 
-        HudRenderCallback.EVENT.register(HudRenderer::render);
+        HudRenderCallback.EVENT.register((context, tickCounter) -> {
+            WeatherRenderer.renderScreenOverlay(context, tickCounter);
+            HudRenderer.render(context, tickCounter);
+            ShulkerPreviewUtil.renderHandHud(context, tickCounter);
+        });
     }
 
     public static boolean matchesSwapKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keySwap == keyCode) || (swapKey != null && swapKey.matchesKey(keyCode, scanCode));
     }
-
     public static boolean matchesGuiKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyGui == keyCode) || (guiKey != null && guiKey.matchesKey(keyCode, scanCode));
     }
-
     public static boolean matchesCursorKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyCursor == keyCode) || (cursorKey != null && cursorKey.matchesKey(keyCode, scanCode));
     }
-
     public static boolean matchesZoomKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyZoom == keyCode) || (zoomKey != null && zoomKey.matchesKey(keyCode, scanCode));
     }
-
+    public static boolean matchesCrushAuraKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyCrushAura == keyCode) || (crushAuraKey != null && crushAuraKey.matchesKey(keyCode, scanCode));
+    }
+    public static boolean matchesFlexAuraKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyFlexAura == keyCode) || (flexAuraKey != null && flexAuraKey.matchesKey(keyCode, scanCode));
+    }
+    public static boolean matchesTargetInvKey(int keyCode, int scanCode) {
+        return (CONFIG != null && CONFIG.keyTargetInv == keyCode) || (targetInvKey != null && targetInvKey.matchesKey(keyCode, scanCode));
+    }
     public static boolean matchesXrayKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyXray == keyCode) || (xrayKey != null && xrayKey.matchesKey(keyCode, scanCode));
     }
@@ -228,6 +281,11 @@ public class SnowlessClient implements ClientModInitializer {
         setKey(inspectKey, CONFIG.keyInspect);
         setKey(swapKey, CONFIG.keySwap);
         setKey(zoomKey, CONFIG.keyZoom);
+        setKey(crushAuraKey, CONFIG.keyCrushAura);
+        setKey(flexAuraKey, CONFIG.keyFlexAura);
+        setKey(targetCdKey, CONFIG.keyTargetCd);
+        setKey(targetInvKey, CONFIG.keyTargetInv);
+        setKey(advisorKey, CONFIG.keyAdvisor);
         setKey(xrayKey, CONFIG.keyXray);
         KeyBinding.updateKeysByCode();
     }
@@ -238,7 +296,7 @@ public class SnowlessClient implements ClientModInitializer {
     }
 
     public static String getKeyDisplayName(int keyCode) {
-        if (keyCode <= 0) return "Нет";
+        if (keyCode <= 0) return Lang.tr("Нет", "None");
         return switch (keyCode) {
             case GLFW.GLFW_KEY_RIGHT_SHIFT -> "RShift";
             case GLFW.GLFW_KEY_LEFT_SHIFT -> "LShift";
@@ -249,6 +307,7 @@ public class SnowlessClient implements ClientModInitializer {
             case GLFW.GLFW_KEY_SPACE -> "Space";
             case GLFW.GLFW_KEY_TAB -> "Tab";
             case GLFW.GLFW_KEY_CAPS_LOCK -> "Caps";
+            case GLFW.GLFW_KEY_GRAVE_ACCENT -> "~";
             default -> {
                 String s = InputUtil.fromKeyCode(keyCode, 0).getLocalizedText().getString();
                 yield (s == null || s.isEmpty()) ? ("Key " + keyCode) : s.toUpperCase();

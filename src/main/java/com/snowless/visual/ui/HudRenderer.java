@@ -1,472 +1,672 @@
 package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.config.SnowlessConfig;
+import com.snowless.visual.config.SnowlessConfig.HudWidgetConfig;
+import com.snowless.visual.util.CombatAdvisor;
+import com.snowless.visual.util.CombatAdvisor.Suggestion;
+import com.snowless.visual.util.CrushAuraController;
+import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
+import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.StructureTracker;
+import com.snowless.visual.util.TargetIntelTracker;
+import com.snowless.visual.util.TargetIntelTracker.CooldownEntry;
 import com.snowless.visual.util.TargetTracker;
+import com.snowless.visual.util.XRayController;
+import com.snowless.visual.util.ZoomController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public final class HudRenderer {
-    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    public static final int WIDGET_WATERMARK = 0;
+    public static final int WIDGET_HOTKEYS = 1;
+    public static final int WIDGET_COOLDOWNS = 2;
+    public static final int WIDGET_POTIONS = 3;
+    public static final int WIDGET_TARGET = 4;
+    public static final int WIDGET_ADVISOR = 5;
+    public static final int WIDGET_TARGET_CD = 6;
+    public static final int WIDGET_COUNT = 7;
 
-    // 9x9 пиксель-арт сердца: 0=пусто, 1=контур, 2=основной цвет, 3=блик
-    private static final int[][] HEART_PIXELS = {
-            {0, 1, 1, 0, 0, 0, 1, 1, 0},
-            {1, 2, 2, 1, 0, 1, 2, 2, 1},
-            {1, 3, 2, 2, 1, 2, 2, 2, 1},
-            {1, 2, 2, 2, 2, 2, 2, 2, 1},
-            {1, 2, 2, 2, 2, 2, 2, 2, 1},
-            {0, 1, 2, 2, 2, 2, 2, 1, 0},
-            {0, 0, 1, 2, 2, 2, 1, 0, 0},
-            {0, 0, 0, 1, 2, 1, 0, 0, 0},
-            {0, 0, 0, 0, 1, 0, 0, 0, 0}
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
-
-    // 9x9 пиксель-арт голода: 0=пусто, 1=контур, 2=мясо, 3=блик, 4=косточка
-    private static final int[][] FOOD_PIXELS = {
-            {0, 0, 0, 0, 1, 1, 1, 0, 0},
-            {0, 0, 0, 1, 2, 3, 2, 1, 0},
-            {0, 0, 1, 2, 3, 2, 2, 2, 1},
-            {0, 0, 1, 2, 2, 2, 2, 2, 1},
-            {0, 0, 1, 2, 2, 2, 2, 1, 0},
-            {0, 1, 4, 1, 2, 2, 1, 0, 0},
-            {1, 4, 4, 4, 1, 1, 0, 0, 0},
-            {1, 4, 1, 4, 1, 0, 0, 0, 0},
-            {0, 1, 0, 1, 0, 0, 0, 0, 0}
-    };
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private static LivingEntity lastTarget = null;
     private static float targetAlpha = 0f;
+    private static float advisorAlpha = 0f;
     private static float smoothHp = 1f;
     private static float damageLagHp = 1f;
+    private static float smoothAbs = 0f;
     private static long lastNanos = System.nanoTime();
 
     private HudRenderer() {}
+
+    public static HudWidgetConfig getWidgetConfig(int id) {
+        SnowlessConfig c = SnowlessClient.CONFIG;
+        return switch (id) {
+            case WIDGET_WATERMARK -> c.widgetWatermark;
+            case WIDGET_HOTKEYS -> c.widgetHotkeys;
+            case WIDGET_COOLDOWNS -> c.widgetCooldowns;
+            case WIDGET_POTIONS -> c.widgetPotions;
+            case WIDGET_ADVISOR -> c.widgetAdvisor;
+            case WIDGET_TARGET_CD -> c.widgetTargetCooldowns;
+            default -> c.widgetTargetHud;
+        };
+    }
+
+    public static String getWidgetName(int id) {
+        return switch (id) {
+            case WIDGET_WATERMARK -> "Watermark";
+            case WIDGET_HOTKEYS -> "Hotkeys";
+            case WIDGET_COOLDOWNS -> "Cooldowns";
+            case WIDGET_POTIONS -> Lang.tr("Зелья", "Potions");
+            case WIDGET_ADVISOR -> Lang.tr("Хил / Свап", "Heal / Swap");
+            case WIDGET_TARGET_CD -> Lang.tr("КД таргета", "Target CD");
+            default -> "Target HUD";
+        };
+    }
 
     public static void render(DrawContext context, RenderTickCounter tickCounter) {
         if (SnowlessClient.CONFIG == null) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.options.hudHidden) return;
+        if (client.currentScreen instanceof HudEditorScreen) return;
 
         long now = System.nanoTime();
         float dt = Math.min(0.05f, (now - lastNanos) / 1_000_000_000f);
         lastNanos = now;
 
+        SnowlessConfig cfg = SnowlessClient.CONFIG;
+        if (!cfg.hud) return;
+
         int sw = context.getScaledWindowWidth();
         int sh = context.getScaledWindowHeight();
         TextRenderer tr = client.textRenderer;
-        int accent = SnowlessClient.CONFIG.getUiAccent() & 0x00FFFFFF;
+        boolean hideTopLeft = client.currentScreen instanceof ImpactOverlayScreen;
 
-        if (SnowlessClient.CONFIG.impactOverlayHud && !(client.currentScreen instanceof ImpactOverlayScreen)) {
-            renderImpactTopLeftBadge(context, tr, accent);
+        if (cfg.hudWatermark && cfg.widgetWatermark.enabled && !hideTopLeft) {
+            drawWidget(context, tr, client, WIDGET_WATERMARK, sw, sh, dt, false);
         }
-
-        if (!SnowlessClient.CONFIG.hud) return;
-
-        renderTopBar(context, tr, client, sw, accent);
-        renderStructureTrackerHud(context, tr, client, sw, accent);
-        renderLeftTargetHud(context, tr, client, sh, dt, accent);
-    }
-
-    // ==================== КАСТОМНЫЕ СЕРДЦА ====================
-    public static void renderCustomHearts(DrawContext context, PlayerEntity player, int x, int y, int lines,
-                                          int regeneratingHeartIndex, float maxHealth, int health,
-                                          int absorption, boolean blinking) {
-        int baseRgb = SnowlessClient.CONFIG.getHeartColor() & 0x00FFFFFF;
-        if (player.hasStatusEffect(StatusEffects.POISON)) {
-            baseRgb = 0x7ED957;
-        } else if (player.hasStatusEffect(StatusEffects.WITHER)) {
-            baseRgb = 0x3A3442;
-        } else if (player.isFrozen()) {
-            baseRgb = 0x62D8FF;
+        if (cfg.hudHotkeys && cfg.widgetHotkeys.enabled && !hideTopLeft) {
+            drawWidget(context, tr, client, WIDGET_HOTKEYS, sw, sh, dt, false);
         }
-
-        int normalHearts = MathHelper.ceil(maxHealth / 2.0f);
-        int absHearts = MathHelper.ceil(absorption / 2.0f);
-        int outlineCol = blinking ? 0xFFF2F6FF : 0xEB0A0C12;
-        int emptyFill = 0xA8161A24;
-
-        for (int i = normalHearts + absHearts - 1; i >= 0; i--) {
-            int row = i / 10;
-            int col = i % 10;
-            int hx = x + col * 8;
-            int hy = y - row * lines;
-
-            if (health + absorption <= 4 && ((player.age + i) % 3 == 0)) {
-                hy += (i % 2 == 0) ? -1 : 1;
-            }
-            if (i == regeneratingHeartIndex) {
-                hy -= 2;
-            }
-
-            boolean isAbs = i >= normalHearts;
-            int fillRgb = isAbs ? 0xFFFFD045 : baseRgb;
-            int hiRgb = GlassUi.brighten(fillRgb, 0.42f);
-
-            int state;
-            if (isAbs) {
-                int idx = i - normalHearts;
-                int v = (idx + 1) * 2;
-                state = v <= absorption ? 2 : (v - 1 == absorption ? 1 : 0);
-            } else {
-                int v = (i + 1) * 2;
-                state = v <= health ? 2 : (v - 1 == health ? 1 : 0);
-            }
-
-            drawPixelHeart(context, hx, hy, state, outlineCol, emptyFill, 0xFF000000 | fillRgb, 0xFF000000 | hiRgb);
+        if (cfg.hudCooldowns && cfg.widgetCooldowns.enabled) {
+            drawWidget(context, tr, client, WIDGET_COOLDOWNS, sw, sh, dt, false);
+        }
+        if (cfg.hudPotions && cfg.widgetPotions.enabled) {
+            drawWidget(context, tr, client, WIDGET_POTIONS, sw, sh, dt, false);
+        }
+        if (cfg.widgetTargetHud.enabled) {
+            drawWidget(context, tr, client, WIDGET_TARGET, sw, sh, dt, false);
+        }
+        if (cfg.hudAdvisor && cfg.widgetAdvisor.enabled) {
+            drawWidget(context, tr, client, WIDGET_ADVISOR, sw, sh, dt, false);
+        }
+        if (cfg.hudTargetCooldowns && cfg.widgetTargetCooldowns.enabled) {
+            drawWidget(context, tr, client, WIDGET_TARGET_CD, sw, sh, dt, false);
+        }
+        if (cfg.structureTracker) {
+            renderStructureTrackerHud(context, tr, client, sw, sh, cfg);
         }
     }
 
-    private static void drawPixelHeart(DrawContext context, int x, int y, int state,
-                                       int outlineCol, int emptyCol, int fillCol, int hiCol) {
-        for (int py = 0; py < 9; py++) {
-            for (int px = 0; px < 9; px++) {
-                int cell = HEART_PIXELS[py][px];
-                if (cell == 0) continue;
-                int col;
-                if (cell == 1) {
-                    col = outlineCol;
-                } else {
-                    boolean filled = (state == 2) || (state == 1 && px <= 4);
-                    if (!filled) {
-                        col = emptyCol;
-                    } else {
-                        col = (cell == 3) ? hiCol : fillCol;
-                    }
-                }
-                context.fill(x + px, y + py, x + px + 1, y + py + 1, col);
-            }
-        }
-    }
-
-    // ==================== КАСТОМНЫЙ ГОЛОД + НАСЫЩЕННОСТЬ ====================
-    public static void renderCustomHungerAndSaturation(DrawContext context, PlayerEntity player, int top, int right) {
-        int food = player.getHungerManager().getFoodLevel();
-        float sat = Math.max(0f, Math.min(20f, player.getHungerManager().getSaturationLevel()));
-        boolean showSat = SnowlessClient.CONFIG.showSaturation;
-
-        int foodRgb = SnowlessClient.CONFIG.getHungerColor() & 0x00FFFFFF;
-        if (player.hasStatusEffect(StatusEffects.HUNGER)) {
-            foodRgb = 0x6BBF59;
-        }
-        int foodHi = GlassUi.brighten(foodRgb, 0.38f);
-        int satOutlineCol = 0xFFFFD84D;
-        int darkOutline = 0xEB0A0C12;
-        int emptyCol = 0xA8161A24;
-        int boneCol = 0xFFE6DCC8;
-        int emptyBoneCol = 0x885C5966;
-
-        for (int i = 0; i < 10; i++) {
-            int fx = right - i * 8 - 9;
-            int fy = top;
-
-            if (sat <= 0.0f && player.age % Math.max(1, food * 3 + 1) == 0 && (i % 2 == 0)) {
-                fy += (player.age % 2 == 0 ? 1 : -1);
-            }
-
-            int v = (i + 1) * 2;
-            int foodState = v <= food ? 2 : (v - 1 == food ? 1 : 0);
-
-            int satState = 0;
-            if (showSat && sat > 0.05f) {
-                if (sat >= v - 0.1f) {
-                    satState = 2;
-                } else if (sat >= v - 1.1f) {
-                    satState = 1;
-                }
-            }
-
-            drawPixelFood(context, fx, fy, foodState, satState, darkOutline, satOutlineCol,
-                    emptyCol, 0xFF000000 | foodRgb, 0xFF000000 | foodHi, boneCol, emptyBoneCol);
-        }
-
-        if (showSat) {
-            float barW = 81f;
-            float barH = 2.0f;
-            float bx = right - barW;
-            float by = top + 10.0f;
-            GlassUi.drawRoundedRect(context, bx, by, barW, barH, 1.0f, 0x9912151E);
-            if (sat > 0.05f) {
-                float fillW = Math.max(2.5f, barW * (sat / 20.0f));
-                GlassUi.drawRoundedHorizontalGradient(context, right - fillW, by, fillW, barH, 1.0f,
-                        0xFFFFA828, 0xFFFFEA70);
-            }
-        }
-    }
-
-    private static void drawPixelFood(DrawContext context, int x, int y, int foodState, int satState,
-                                      int darkOutline, int satOutline, int emptyCol,
-                                      int fillCol, int hiCol, int boneCol, int emptyBoneCol) {
-        for (int py = 0; py < 9; py++) {
-            for (int px = 0; px < 9; px++) {
-                int cell = FOOD_PIXELS[py][px];
-                if (cell == 0) continue;
-                int col;
-                if (cell == 1) {
-                    boolean hasSatBorder = (satState == 2) || (satState == 1 && px >= 4);
-                    col = hasSatBorder ? satOutline : darkOutline;
-                } else if (cell == 4) {
-                    col = (foodState > 0) ? boneCol : emptyBoneCol;
-                } else {
-                    boolean filled = (foodState == 2) || (foodState == 1 && px >= 4);
-                    if (!filled) {
-                        col = emptyCol;
-                    } else {
-                        col = (cell == 3) ? hiCol : fillCol;
-                    }
-                }
-                context.fill(x + px, y + py, x + px + 1, y + py + 1, col);
-            }
-        }
-    }
-
-    // ==================== ПАНЕЛЬ IMPACT СЛЕВА СВЕРХУ ====================
-    private static void renderImpactTopLeftBadge(DrawContext context, TextRenderer tr, int accent) {
-        boolean on = ImpactModeController.isEnabled();
-        boolean tracking = ImpactModeController.isTracking();
-        int accentBright = GlassUi.brighten(accent, 0.32f);
-
-        String title = "Impact Mode";
-        String status = ImpactModeController.getStatusLabel();
-        String keys = "[" + SnowlessClient.getKeyDisplayName(SnowlessClient.CONFIG.keyCursor) + "] настройки";
-
-        float x = 8f;
-        float y = 8f;
-        float w = 132f;
-        float h = 28f;
-
-        GlassUi.drawRoundedGradient(context, x, y, w, h, 6.5f, 0xCC0D1017, 0xD8090B10);
-        GlassUi.drawRoundedOutline(context, x, y, w, h, 6.5f, 0.85f,
-                tracking ? (0xCC000000 | accentBright) : (on ? (0x66000000 | accent) : 0x26FFFFFF));
-
-        int dotCol = tracking ? (0xFF000000 | accentBright) : (on ? 0xFFFFD452 : 0xFF5D6678);
-        if (on) {
-            GlassUi.drawGlowCircle(context, x + 10.5f, y + 10.5f, 5.5f, tracking ? (0x4A000000 | accent) : 0x36FFD452);
-        }
-        GlassUi.drawCircle(context, x + 10.5f, y + 10.5f, 2.3f, dotCol);
-
-        GlassUi.drawText(context, tr, title, x + 17f, y + 7.2f, 0xFFF2F6FC, 0.72f);
-
-        float stW = GlassUi.getTextWidth(tr, status, 0.60f);
-        float pillW = stW + 8f;
-        float pillX = x + w - pillW - 6f;
-        GlassUi.drawRoundedRect(context, pillX, y + 5.8f, pillW, 10f, 3.2f,
-                tracking ? (0x44000000 | accent) : 0x441B202C);
-        GlassUi.drawText(context, tr, status, pillX + 4f, y + 8.0f,
-                tracking ? 0xFFFFFFFF : (on ? 0xFFFFE184 : 0xFF8C96A8), 0.60f);
-
-        String targetName = ImpactModeController.getLockedTargetName();
-        String sub = !targetName.isEmpty() ? ("Цель: " + targetName) : keys;
-        if (sub.length() > 21) sub = sub.substring(0, 21);
-        GlassUi.drawText(context, tr, sub, x + 17f, y + 17.5f, 0xFF94A0B6, 0.58f);
-    }
-
-    // ==================== ВЕРХНЯЯ ПЛАШКА ====================
-    private static void renderTopBar(DrawContext context, TextRenderer tr, MinecraftClient client, int sw, int accent) {
-        String timeStr = LocalTime.now().format(TIME_FMT);
-        String fpsStr = client.getCurrentFps() + " fps";
-        String text = timeStr + "  •  Snowless  •  " + fpsStr;
-
-        float textW = GlassUi.getTextWidth(tr, text, 0.80f);
-        float pillW = textW + 20f;
-        float pillH = 16f;
-        float x = (sw - pillW) * 0.5f;
-        float y = 6f;
-
-        GlassUi.drawRoundedRect(context, x, y, pillW, pillH, 5f, 0xCC0D0F14);
-        GlassUi.drawRoundedOutline(context, x, y, pillW, pillH, 5f, 0.9f, 0x70000000 | accent);
-        GlassUi.drawText(context, tr, text, x + 10f, y + 4.5f, 0xFFEAEFF7, 0.80f);
-    }
-
-    // ==================== ПОИСК ДАНЖЕЙ И СПАВНЕРОВ СПРАВА ====================
-    private static void renderStructureTrackerHud(DrawContext context, TextRenderer tr, MinecraftClient client, int sw, int accent) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.structureTracker || client.player == null) return;
+    private static void renderStructureTrackerHud(DrawContext ctx, TextRenderer tr, MinecraftClient client,
+                                                  int sw, int sh, SnowlessConfig cfg) {
         List<StructureTracker.Entry> list = StructureTracker.getEntries();
         if (list.isEmpty()) return;
 
-        float rowH = 12.5f;
-        float panelW = 148f;
-        float panelH = 19f + list.size() * rowH + 4f;
-        float x = sw - panelW - 8f;
-        float y = 28f;
+        float scale = cfg.getHudGlobalScale();
+        float rowH = 12.0f;
+        float panelW = 144f;
+        float panelH = 17.5f + list.size() * rowH + 4.0f;
+        float x = sw - panelW * scale - 8f;
+        float y = Math.max(58f, sh * 0.36f);
 
-        GlassUi.drawRoundedGradient(context, x, y, panelW, panelH, 6.5f, 0xCC0D1017, 0xDA090B11);
-        GlassUi.drawRoundedOutline(context, x, y, panelW, panelH, 6.5f, 0.85f, 0x55000000 | accent);
+        int accent = cfg.getUiAccent();
+        int bright = GlassUi.brighten(accent, 0.34f);
 
-        GlassUi.drawText(context, tr, "Данжи рядом", x + 7f, y + 5.5f, 0xFFF2F6FC, 0.70f);
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(x, y, 0f);
+        ctx.getMatrices().scale(scale, scale, 1f);
+
+        drawGlassBox(ctx, 0f, 0f, panelW, panelH, 5.5f, accent, 0.92f);
+        GlassUi.drawCircle(ctx, 7.5f, 7.4f, 1.9f, 0xFF000000 | bright);
+        GlassUi.drawText(ctx, tr, Lang.tr("Данжи рядом", "Nearby Dungeons"), 13f, 4.7f, 0xFFF2F6FC, 0.64f);
+
         String cnt = String.valueOf(list.size());
-        float cw = GlassUi.getTextWidth(tr, cnt, 0.62f);
-        GlassUi.drawText(context, tr, cnt, x + panelW - cw - 7f, y + 6.0f, 0xFF94A0B6, 0.62f);
+        float cw = GlassUi.getTextWidth(tr, cnt, 0.58f);
+        GlassUi.drawText(ctx, tr, cnt, panelW - cw - 6.5f, 5.0f, 0xFF94A0B6, 0.58f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14.5f, panelW - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
-        float py = y + 18f;
+        float py = 17.5f;
         for (StructureTracker.Entry e : list) {
-            GlassUi.drawCircle(context, x + 9.5f, py + 4.0f, 2.1f, 0xFF000000 | e.color);
+            GlassUi.drawCircle(ctx, 8.0f, py + 4.0f, 1.9f, 0xFF000000 | e.color);
 
             String label = e.label;
-            if (label.length() > 18) label = label.substring(0, 18);
-            GlassUi.drawText(context, tr, label, x + 15f, py + 1.2f, 0xFFE5ECF7, 0.62f);
+            if (label.length() > 17) label = label.substring(0, 17);
+            GlassUi.drawText(ctx, tr, label, 13.5f, py + 1.3f, 0xFFE5ECF7, 0.59f);
 
             int yDiff = e.pos.getY() - client.player.getBlockY();
             String yArrow = yDiff > 5 ? "▲" : (yDiff < -5 ? "▼" : "•");
             String meta = Math.round(e.distance) + "m " + yArrow + e.pos.getY();
-            float mw = GlassUi.getTextWidth(tr, meta, 0.56f);
-            GlassUi.drawText(context, tr, meta, x + panelW - mw - 6.5f, py + 1.6f, 0xFF9AA6BC, 0.56f);
+            float mw = GlassUi.getTextWidth(tr, meta, 0.55f);
+            GlassUi.drawText(ctx, tr, meta, panelW - mw - 6.0f, py + 1.6f, 0xFF9AA6BC, 0.55f);
 
             py += rowH;
         }
+
+        ctx.getMatrices().pop();
     }
 
-    // ==================== НОВЫЙ TARGET HUD (СЛЕВА ЧУТЬ ВЫШЕ СЕРЕДИНЫ) ====================
-    private static void renderLeftTargetHud(DrawContext context, TextRenderer tr, MinecraftClient client, int sh, float dt, int accent) {
-        LivingEntity active = TargetTracker.getTarget();
-        if (active != null && active.isAlive() && !active.isRemoved()) {
-            if (lastTarget != active) {
-                float initRatio = getHpRatio(active);
-                smoothHp = initRatio;
-                damageLagHp = initRatio;
+    public static float[] drawWidget(DrawContext ctx, TextRenderer tr, MinecraftClient client,
+                                     int id, int sw, int sh, float dt, boolean preview) {
+        SnowlessConfig cfg = SnowlessClient.CONFIG;
+        HudWidgetConfig wc = getWidgetConfig(id);
+        float totalScale = wc.getScale() * cfg.getHudGlobalScale();
+        float[] baseSize = measureBaseSize(tr, client, id, preview);
+        if (baseSize == null) return null;
+
+        float scaledW = baseSize[0] * totalScale;
+        float scaledH = baseSize[1] * totalScale;
+        float x = wc.getXPct() * Math.max(1f, sw - scaledW);
+        float y = wc.getYPct() * Math.max(1f, sh - scaledH);
+
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(x, y, 0f);
+        ctx.getMatrices().scale(totalScale, totalScale, 1f);
+
+        int rgb = wc.getRgb();
+        float op = wc.getOpacity();
+
+        switch (id) {
+            case WIDGET_WATERMARK -> renderWatermarkLocal(ctx, tr, client, rgb, op);
+            case WIDGET_HOTKEYS -> renderHotkeysLocal(ctx, tr, cfg, rgb, op, preview);
+            case WIDGET_COOLDOWNS -> renderCooldownsLocal(ctx, tr, client, rgb, op, preview);
+            case WIDGET_POTIONS -> renderPotionsLocal(ctx, tr, client, rgb, op, preview);
+            case WIDGET_ADVISOR -> renderAdvisorLocal(ctx, tr, dt, rgb, op, preview);
+            case WIDGET_TARGET_CD -> renderTargetCooldownsLocal(ctx, tr, rgb, op, preview);
+            default -> renderTargetLocal(ctx, tr, client, dt, rgb, op, preview);
+        }
+
+        ctx.getMatrices().pop();
+        return new float[]{x, y, scaledW, scaledH};
+    }
+
+    private static float[] measureBaseSize(TextRenderer tr, MinecraftClient client, int id, boolean preview) {
+        return switch (id) {
+            case WIDGET_WATERMARK -> {
+                String nick = client.getSession() != null ? client.getSession().getUsername() : "Snowless";
+                if (nick.length() > 12) nick = nick.substring(0, 12);
+                String line1 = nick + "  •  " + client.getCurrentFps() + " fps  •  " + LocalTime.now().format(TIME_FMT);
+                float w1 = GlassUi.getTextWidth(tr, line1, 0.66f) + 26f;
+                yield new float[]{Math.max(122f, w1), 32.5f};
             }
-            lastTarget = active;
-            targetAlpha = Math.min(1f, targetAlpha + dt * 10.5f);
+            case WIDGET_HOTKEYS -> {
+                int rows = collectHotkeys(SnowlessClient.CONFIG, preview).size();
+                if (rows == 0) yield null;
+                yield new float[]{104f, 14.5f + rows * 11.5f + 4.5f};
+            }
+            case WIDGET_COOLDOWNS -> {
+                int rows = collectCooldownCount(client, preview);
+                if (rows == 0) yield null;
+                yield new float[]{108f, 14.5f + rows * 13.5f + 4f};
+            }
+            case WIDGET_POTIONS -> {
+                int rows = preview ? Math.max(2, client.player.getStatusEffects().size()) : client.player.getStatusEffects().size();
+                if (rows == 0) yield null;
+                yield new float[]{114f, 14.5f + rows * 11.5f + 4.5f};
+            }
+            case WIDGET_ADVISOR -> {
+                int count = preview ? 2
+                        : ((CombatAdvisor.getHealSuggestion() != null ? 1 : 0)
+                        + (CombatAdvisor.getSwapSuggestion() != null ? 1 : 0));
+                if (count == 0 && advisorAlpha <= 0.02f) yield null;
+                int shown = Math.max(1, count);
+                yield new float[]{shown * 32f + (shown - 1) * 5f + 8f, 34f};
+            }
+            case WIDGET_TARGET_CD -> {
+                int rows = preview ? 3 : TargetIntelTracker.getActiveCooldowns(TargetIntelTracker.getInspectTarget()).size();
+                if (rows == 0) yield null;
+                yield new float[]{116f, 15.0f + Math.min(6, rows) * 14.0f + 4.0f};
+            }
+            default -> {
+                LivingEntity active = TargetTracker.getTarget();
+                if (!preview && active == null && (lastTarget == null || targetAlpha <= 0.01f)) yield null;
+                LivingEntity ref = preview ? client.player : (active != null ? active : lastTarget);
+                boolean armorRow = SnowlessClient.CONFIG.targetHudArmorPct && (preview || TargetIntelTracker.hasAnyArmor(ref));
+                yield new float[]{138f, armorRow ? 48f : 36f};
+            }
+        };
+    }
+
+    // ==================== ВИДЖЕТ КД ПРЕДМЕТОВ ТАРГЕТА ====================
+    private static void renderTargetCooldownsLocal(DrawContext ctx, TextRenderer tr, int accent, float op, boolean preview) {
+        List<CooldownEntry> list;
+        if (preview) {
+            list = List.of(
+                    new CooldownEntry("god", "Чарка", "God Apple", new ItemStack(Items.ENCHANTED_GOLDEN_APPLE), 44_000L, 0xFF55E0),
+                    new CooldownEntry("trap", "Трапка", "Trapka", new ItemStack(Items.NETHERITE_SCRAP), 28_000L, 0xFF7744),
+                    new CooldownEntry("pearl", "Пёрл", "Pearl", new ItemStack(Items.ENDER_PEARL), 9_500L, 0x45E5FF)
+            );
         } else {
-            targetAlpha = Math.max(0f, targetAlpha - dt * 6.5f);
-            if (targetAlpha <= 0.01f) {
-                lastTarget = null;
-                return;
+            LivingEntity target = TargetIntelTracker.getInspectTarget();
+            list = TargetIntelTracker.getActiveCooldowns(target);
+        }
+        if (list.isEmpty()) return;
+
+        int rows = Math.min(6, list.size());
+        int bright = GlassUi.brighten(accent, 0.34f);
+        float w = 116f;
+        float h = 15.0f + rows * 14.0f + 4.0f;
+        long now = System.currentTimeMillis();
+
+        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        GlassUi.drawCircle(ctx, 7.5f, 7.4f, 1.9f, 0xFF000000 | bright);
+        GlassUi.drawText(ctx, tr, Lang.tr("КД таргета", "Target CD"), 13f, 4.7f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14.5f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
+
+        float ry = 17.0f;
+        for (int i = 0; i < rows; i++) {
+            CooldownEntry cd = list.get(i);
+            float prog = preview ? (0.75f - i * 0.20f) : cd.getProgress(now);
+            float sec = preview ? (44.0f - i * 16.5f) : cd.getRemainingSeconds(now);
+            int cRgb = cd.accentRgb & 0x00FFFFFF;
+
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(5.5f, ry + 0.6f, 0f);
+            ctx.getMatrices().scale(0.68f, 0.68f, 1f);
+            ctx.drawItem(cd.icon, 0, 0);
+            ctx.getMatrices().pop();
+
+            GlassUi.drawText(ctx, tr, cd.getLabel(), 19.0f, ry + 2.6f, 0xFFE2E9F5, 0.59f);
+            String tStr = String.format(Locale.US, "%.1fs", sec);
+            float tw = GlassUi.getTextWidth(tr, tStr, 0.58f);
+            GlassUi.drawText(ctx, tr, tStr, w - tw - 6.0f, ry + 2.8f, 0xFF000000 | GlassUi.brighten(cRgb, 0.22f), 0.58f);
+
+            float bw = w - 25f;
+            GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, bw, 1.7f, 0.85f, 0x441B202C);
+            GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, Math.max(2f, bw * prog), 1.7f, 0.85f, 0xEE000000 | cRgb);
+            ry += 14.0f;
+        }
+    }
+
+    private static void renderAdvisorLocal(DrawContext ctx, TextRenderer tr, float dt, int accent, float op, boolean preview) {
+        Suggestion heal = preview
+                ? new Suggestion(new ItemStack(Items.GOLDEN_APPLE), Lang.tr("ГЕПЛ", "GAP"), "2", 0xFFD048)
+                : CombatAdvisor.getHealSuggestion();
+        Suggestion swap = preview
+                ? new Suggestion(new ItemStack(Items.TOTEM_OF_UNDYING), Lang.tr("ВПИТ", "TANK"), "3", 0x4A9BFF)
+                : CombatAdvisor.getSwapSuggestion();
+
+        boolean active = heal != null || swap != null;
+        if (preview) {
+            advisorAlpha = 1f;
+        } else {
+            advisorAlpha = active ? Math.min(1f, advisorAlpha + dt * 11f) : Math.max(0f, advisorAlpha - dt * 8f);
+        }
+        if (advisorAlpha <= 0.02f || !active) return;
+
+        float ease = GlassUi.easeOutCubic(advisorAlpha);
+        int count = (heal != null ? 1 : 0) + (swap != null ? 1 : 0);
+        float cardW = count * 32f + (count - 1) * 5f + 8f;
+        float cardH = 34f;
+
+        drawGlassBox(ctx, 0f, 0f, cardW, cardH, 7.5f, accent, op * ease);
+
+        float cx = 4f;
+        if (heal != null) {
+            drawAdvisorSlot(ctx, tr, cx, 4f, heal, ease);
+            cx += 37f;
+        }
+        if (swap != null) {
+            drawAdvisorSlot(ctx, tr, cx, 4f, swap, ease);
+        }
+    }
+
+    private static void drawAdvisorSlot(DrawContext ctx, TextRenderer tr, float x, float y, Suggestion s, float ease) {
+        int col = s.accentRgb & 0x00FFFFFF;
+        GlassUi.drawRoundedRect(ctx, x, y, 32f, 26f, 5.2f, GlassUi.applyAlpha(0x8A141925, ease));
+        GlassUi.drawRoundedOutline(ctx, x, y, 32f, 26f, 5.2f, 0.85f, GlassUi.applyAlpha(0x88000000 | col, ease));
+
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(x + 8.5f, y + 1.5f, 0f);
+        ctx.getMatrices().scale(0.94f, 0.94f, 1f);
+        ctx.drawItem(s.stack, 0, 0);
+        ctx.getMatrices().pop();
+
+        float sw = GlassUi.getTextWidth(tr, s.slotLabel, 0.50f);
+        GlassUi.drawText(ctx, tr, s.slotLabel, x + 30.2f - sw, y + 2.0f, GlassUi.applyAlpha(0xFFC8D4E8, ease), 0.50f);
+
+        float tw = GlassUi.getTextWidth(tr, s.tag, 0.52f);
+        GlassUi.drawText(ctx, tr, s.tag, x + (32f - tw) * 0.5f, y + 18.6f, GlassUi.applyAlpha(0xFF000000 | GlassUi.brighten(col, 0.25f), ease), 0.52f);
+    }
+
+    private static void renderWatermarkLocal(DrawContext ctx, TextRenderer tr, MinecraftClient client, int accent, float op) {
+        int bright = GlassUi.brighten(accent, 0.34f);
+        String nick = client.getSession() != null ? client.getSession().getUsername() : "Snowless";
+        if (nick.length() > 12) nick = nick.substring(0, 12);
+        String line1 = nick + "  •  " + client.getCurrentFps() + " fps  •  " + LocalTime.now().format(TIME_FMT);
+        float w1 = GlassUi.getTextWidth(tr, line1, 0.66f) + 26f;
+
+        drawGlassBox(ctx, 0f, 0f, w1, 15.5f, 5f, accent, op);
+        GlassUi.drawGlowCircle(ctx, 9.5f, 7.75f, 5.5f, GlassUi.applyAlpha(0x55000000 | accent, op));
+        GlassUi.drawCircle(ctx, 9.5f, 7.75f, 2.3f, 0xFF000000 | bright);
+        GlassUi.drawText(ctx, tr, line1, 17f, 4.8f, 0xFFF2F6FC, 0.66f);
+
+        int px = (int) Math.floor(client.player.getX());
+        int py = (int) Math.floor(client.player.getY());
+        int pz = (int) Math.floor(client.player.getZ());
+        int ping = 0;
+        if (client.getNetworkHandler() != null) {
+            PlayerListEntry e = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+            if (e != null) ping = e.getLatency();
+        }
+        String line2 = px + " " + py + " " + pz + "   •   " + ping + " ms";
+        float w2 = GlassUi.getTextWidth(tr, line2, 0.62f) + 16f;
+        drawGlassBox(ctx, 0f, 19f, w2, 13.5f, 4.5f, accent, op * 0.9f);
+        GlassUi.drawText(ctx, tr, line2, 8f, 23.1f, 0xFFB8C3D6, 0.62f);
+    }
+
+    private static List<String[]> collectHotkeys(SnowlessConfig cfg, boolean preview) {
+        List<String[]> list = new ArrayList<>();
+        if (XRayController.isEnabled()) list.add(new String[]{"X-Ray", SnowlessClient.getKeyDisplayName(cfg.keyXray)});
+        if (FlexAuraController.isEnabled()) list.add(new String[]{"FlexAura", SnowlessClient.getKeyDisplayName(cfg.keyFlexAura)});
+        if (ImpactModeController.isEnabled()) list.add(new String[]{"Impact Mode", SnowlessClient.getKeyDisplayName(cfg.keyImpact)});
+        if (CrushAuraController.isEnabled()) list.add(new String[]{"Crush Aura", SnowlessClient.getKeyDisplayName(cfg.keyCrushAura)});
+        if (InspectCamera.isActive()) list.add(new String[]{"Inspect", SnowlessClient.getKeyDisplayName(cfg.keyInspect)});
+        if (ZoomController.isActive()) list.add(new String[]{"Zoom", SnowlessClient.getKeyDisplayName(cfg.keyZoom)});
+        if (list.isEmpty() && preview) {
+            list.add(new String[]{"FlexAura", SnowlessClient.getKeyDisplayName(cfg.keyFlexAura)});
+            list.add(new String[]{"Zoom", SnowlessClient.getKeyDisplayName(cfg.keyZoom)});
+        }
+        return list;
+    }
+
+    private static void renderHotkeysLocal(DrawContext ctx, TextRenderer tr, SnowlessConfig cfg, int accent, float op, boolean preview) {
+        List<String[]> active = collectHotkeys(cfg, preview);
+        if (active.isEmpty()) return;
+        int bright = GlassUi.brighten(accent, 0.34f);
+        float w = 104f, h = 14.5f + active.size() * 11.5f + 4.5f;
+
+        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
+        GlassUi.drawText(ctx, tr, "Hotkeys", 13f, 4.5f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
+
+        float ry = 17f;
+        for (String[] pair : active) {
+            GlassUi.drawText(ctx, tr, pair[0], 6.5f, ry + 1.5f, 0xFFD2DCEC, 0.60f);
+            String tag = "[" + pair[1] + "]";
+            float kw = GlassUi.getTextWidth(tr, tag, 0.58f);
+            GlassUi.drawText(ctx, tr, tag, w - kw - 6.5f, ry + 1.7f, 0xFF000000 | bright, 0.58f);
+            ry += 11.5f;
+        }
+    }
+
+    private static int collectCooldownCount(MinecraftClient client, boolean preview) {
+        Set<Item> seen = new HashSet<>();
+        for (int i = 0; i < 36; i++) {
+            ItemStack st = client.player.getInventory().getStack(i);
+            if (!st.isEmpty() && !seen.contains(st.getItem())
+                    && client.player.getItemCooldownManager().getCooldownProgress(st, 0f) > 0.01f) {
+                seen.add(st.getItem());
             }
         }
+        ItemStack off = client.player.getOffHandStack();
+        if (!off.isEmpty() && !seen.contains(off.getItem())
+                && client.player.getItemCooldownManager().getCooldownProgress(off, 0f) > 0.01f) {
+            seen.add(off.getItem());
+        }
+        return preview ? Math.max(1, seen.size()) : seen.size();
+    }
 
-        if (lastTarget == null) return;
+    private static void renderCooldownsLocal(DrawContext ctx, TextRenderer tr, MinecraftClient client, int accent, float op, boolean preview) {
+        List<ItemStack> stacks = new ArrayList<>();
+        List<Float> progs = new ArrayList<>();
+        Set<Item> seen = new HashSet<>();
+        for (int i = 0; i < 36; i++) {
+            ItemStack st = client.player.getInventory().getStack(i);
+            if (st.isEmpty() || seen.contains(st.getItem())) continue;
+            float p = client.player.getItemCooldownManager().getCooldownProgress(st, 0f);
+            if (p > 0.01f) { seen.add(st.getItem()); stacks.add(st); progs.add(p); }
+        }
+        if (stacks.isEmpty() && preview) {
+            stacks.add(new ItemStack(Items.ENDER_PEARL));
+            progs.add(0.62f);
+        }
+        if (stacks.isEmpty()) return;
 
-        float targetRatio = getHpRatio(lastTarget);
-        smoothHp += (targetRatio - smoothHp) * Math.min(1f, dt * 14.0f);
-        if (damageLagHp < smoothHp) {
-            damageLagHp = smoothHp;
+        int bright = GlassUi.brighten(accent, 0.34f);
+        float w = 108f, h = 14.5f + stacks.size() * 13.5f + 4f;
+        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
+        GlassUi.drawText(ctx, tr, "Cooldowns", 13f, 4.5f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
+
+        float ry = 16.5f;
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack st = stacks.get(i);
+            float p = progs.get(i);
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(5.5f, ry + 0.8f, 0f);
+            ctx.getMatrices().scale(0.66f, 0.66f, 1f);
+            ctx.drawItem(st, 0, 0);
+            ctx.getMatrices().pop();
+
+            String name = st.getName().getString();
+            if (name.length() > 11) name = name.substring(0, 11);
+            GlassUi.drawText(ctx, tr, name, 18.5f, ry + 3.0f, 0xFFD6DFEE, 0.58f);
+            String pct = Math.round(p * 100f) + "%";
+            GlassUi.drawText(ctx, tr, pct, w - GlassUi.getTextWidth(tr, pct, 0.56f) - 6f, ry + 3.2f, 0xFF9EAAC0, 0.56f);
+            float bw = w - 24f;
+            GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, bw, 1.6f, 0.8f, 0x441B202C);
+            GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, Math.max(2f, bw * p), 1.6f, 0.8f, 0xEE000000 | bright);
+            ry += 13.5f;
+        }
+    }
+
+    private static void renderPotionsLocal(DrawContext ctx, TextRenderer tr, MinecraftClient client, int accent, float op, boolean preview) {
+        List<StatusEffectInstance> list = new ArrayList<>(client.player.getStatusEffects());
+        boolean fake = list.isEmpty() && preview;
+        if (list.isEmpty() && !preview) return;
+
+        int rows = fake ? 2 : list.size();
+        int bright = GlassUi.brighten(accent, 0.34f);
+        float w = 114f, h = 14.5f + rows * 11.5f + 4.5f;
+        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
+        GlassUi.drawText(ctx, tr, Lang.tr("Зелья", "Active potions"), 13f, 4.5f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
+
+        float ry = 17f;
+        if (fake) {
+            drawPotionRow(ctx, tr, w, ry, 0xFF55C4FF, "Speed II", "1:45", false);
+            drawPotionRow(ctx, tr, w, ry + 11.5f, 0xFFFF5566, "Strength II", "0:52", false);
+            return;
+        }
+        for (StatusEffectInstance inst : list) {
+            int potRgb = inst.getEffectType().value().getColor() & 0x00FFFFFF;
+            String base = inst.getEffectType().value().getName().getString();
+            String lvl = toRoman(inst.getAmplifier() + 1);
+            String lbl = base + (lvl.isEmpty() ? "" : " " + lvl);
+            if (lbl.length() > 14) lbl = lbl.substring(0, 14);
+            drawPotionRow(ctx, tr, w, ry, 0xFF000000 | potRgb, lbl, formatDuration(inst), !inst.isInfinite() && inst.getDuration() < 100);
+            ry += 11.5f;
+        }
+    }
+
+    private static void drawPotionRow(DrawContext ctx, TextRenderer tr, float w, float ry, int dotCol, String lbl, String dur, boolean low) {
+        GlassUi.drawCircle(ctx, 7.5f, ry + 4.4f, 1.8f, dotCol);
+        GlassUi.drawText(ctx, tr, lbl, 12.5f, ry + 1.5f, 0xFFE2E9F5, 0.59f);
+        GlassUi.drawText(ctx, tr, dur, w - GlassUi.getTextWidth(tr, dur, 0.58f) - 6f, ry + 1.7f, low ? 0xFFFF5566 : 0xFF9EAAC0, 0.58f);
+    }
+
+    // ==================== TARGET HUD + ПРОЧНОСТЬ БРОНИ В ПРОЦЕНТАХ ====================
+    private static void renderTargetLocal(DrawContext ctx, TextRenderer tr, MinecraftClient client,
+                                          float dt, int accent, float op, boolean preview) {
+        LivingEntity shown;
+        float ease;
+        if (preview) {
+            shown = client.player;
+            smoothHp = 0.76f;
+            damageLagHp = 0.86f;
+            smoothAbs = 0.25f;
+            ease = 1.0f;
         } else {
-            damageLagHp += (smoothHp - damageLagHp) * Math.min(1f, dt * 3.8f);
+            LivingEntity active = TargetTracker.getTarget();
+            if (active != null && active.isAlive() && !active.isRemoved()) {
+                if (lastTarget != active) {
+                    smoothHp = getHpRatio(active);
+                    damageLagHp = smoothHp;
+                    smoothAbs = getAbsRatio(active);
+                }
+                lastTarget = active;
+                targetAlpha = Math.min(1f, targetAlpha + dt * 11f);
+            } else {
+                targetAlpha = Math.max(0f, targetAlpha - dt * 7f);
+                if (targetAlpha <= 0.01f) { lastTarget = null; return; }
+            }
+            if (lastTarget == null) return;
+            shown = lastTarget;
+            smoothHp = GlassUi.smooth(smoothHp, getHpRatio(shown), 14f, dt);
+            smoothAbs = GlassUi.smooth(smoothAbs, getAbsRatio(shown), 12f, dt);
+            damageLagHp = damageLagHp < smoothHp ? smoothHp : GlassUi.smooth(damageLagHp, smoothHp, 4.5f, dt);
+            ease = GlassUi.easeOutCubic(targetAlpha);
         }
 
-        float ease = 1f - (float) Math.pow(1f - targetAlpha, 3);
-        int accentBright = GlassUi.brighten(accent, 0.34f);
+        boolean showArmor = SnowlessClient.CONFIG.targetHudArmorPct && (preview || TargetIntelTracker.hasAnyArmor(shown));
+        int bright = GlassUi.brighten(accent, 0.38f);
+        int dark = GlassUi.darken(accent, 0.55f);
+        float cardW = 138f;
+        float cardH = showArmor ? 48f : 36f;
 
-        float cardW = 148f;
-        float cardH = 44f;
-        float x = 10f - (1f - ease) * 14f;
-        float y = Math.max(44f, sh * 0.40f - cardH * 0.5f);
+        drawGlassBox(ctx, 0f, 0f, cardW, cardH, 7.5f, accent, op * ease);
 
-        GlassUi.drawSoftShadow(context, x, y, cardW, cardH, 8.5f, 8f, GlassUi.applyAlpha(0x6E000000, ease));
-        GlassUi.drawRoundedGradient(context, x, y, cardW, cardH, 8.5f,
-                GlassUi.applyAlpha(0xDE0E1119, ease),
-                GlassUi.applyAlpha(0xEA090B11, ease));
-        GlassUi.drawRoundedOutline(context, x, y, cardW, cardH, 8.5f, 0.9f,
-                GlassUi.applyAlpha(0x55000000 | accent, ease));
-        GlassUi.drawTopHighlight(context, x, y, cardW, 8.5f, GlassUi.applyAlpha(0x26FFFFFF, ease));
+        int headSize = 24;
+        float headX = 6f, headY = 6f;
+        GlassUi.drawRoundedRect(ctx, headX - 1f, headY - 1f, headSize + 2f, headSize + 2f, 4f, GlassUi.applyAlpha(0xFF151923, ease));
 
-        GlassUi.drawRoundedRect(context, x + 2.0f, y + 7f, 2.2f, cardH - 14f, 1.1f,
-                GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
+        String rawName = shown.getName().getString();
+        if (rawName.length() > 14) rawName = rawName.substring(0, 14);
 
-        int headSize = 28;
-        float headX = x + 8.5f;
-        float headY = y + (cardH - headSize) * 0.5f;
-        GlassUi.drawRoundedRect(context, headX - 1.2f, headY - 1.2f, headSize + 2.4f, headSize + 2.4f, 4.5f,
-                GlassUi.applyAlpha(0xFF191D28, ease));
-        GlassUi.drawRoundedOutline(context, headX - 1.2f, headY - 1.2f, headSize + 2.4f, headSize + 2.4f, 4.5f, 0.7f,
-                GlassUi.applyAlpha(0x36FFFFFF, ease));
-
-        String rawName = lastTarget.getName().getString();
-        if (rawName.length() > 13) rawName = rawName.substring(0, 13);
-
-        if (lastTarget instanceof AbstractClientPlayerEntity targetPlayer) {
-            PlayerSkinDrawer.draw(context, targetPlayer.getSkinTextures(), Math.round(headX), Math.round(headY), headSize);
-            if (lastTarget.hurtTime > 0) {
-                float hurtAlpha = (lastTarget.hurtTime / 10.0f) * 0.48f * ease;
-                GlassUi.drawRoundedRect(context, headX, headY, headSize, headSize, 3f, GlassUi.applyAlpha(0xFFFF2438, hurtAlpha));
+        if (shown instanceof AbstractClientPlayerEntity tp) {
+            PlayerSkinDrawer.draw(ctx, tp.getSkinTextures(), Math.round(headX), Math.round(headY), headSize);
+            if (shown.hurtTime > 0) {
+                GlassUi.drawRoundedRect(ctx, headX, headY, headSize, headSize, 2.5f,
+                        GlassUi.applyAlpha(0xFFFF2438, (shown.hurtTime / 10f) * 0.48f * ease));
             }
         } else {
-            String initial = rawName.isEmpty() ? "?" : rawName.substring(0, 1).toUpperCase(Locale.ROOT);
-            float iw = GlassUi.getTextWidth(tr, initial, 1.15f);
-            GlassUi.drawText(context, tr, initial, headX + (headSize - iw) * 0.5f, headY + 9f,
-                    GlassUi.applyAlpha(0xFFFFFFFF, ease), 1.15f);
+            String init = rawName.isEmpty() ? "?" : rawName.substring(0, 1).toUpperCase(Locale.ROOT);
+            GlassUi.drawText(ctx, tr, init, headX + (headSize - GlassUi.getTextWidth(tr, init, 1f)) * 0.5f, headY + 7.5f,
+                    GlassUi.applyAlpha(0xFFFFFFFF, ease), 1f);
         }
 
-        float infoX = headX + headSize + 7.5f;
-        float rightEdge = x + cardW - 8f;
-        float barW = rightEdge - infoX;
+        float infoX = headX + headSize + 7f;
+        float barW = cardW - infoX - 7.5f;
+        GlassUi.drawText(ctx, tr, rawName, infoX, 6.0f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.74f);
+        String dist = preview ? "2.4m" : String.format(Locale.US, "%.1fm", client.player.distanceTo(shown));
+        GlassUi.drawText(ctx, tr, dist, cardW - GlassUi.getTextWidth(tr, dist, 0.56f) - 7.5f, 6.8f,
+                GlassUi.applyAlpha(0xFF8B97AD, ease), 0.56f);
 
-        GlassUi.drawText(context, tr, rawName, infoX, y + 7.5f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.78f);
-
-        if (client.player != null) {
-            String distStr = String.format(Locale.US, "%.1fm", client.player.distanceTo(lastTarget));
-            float dw = GlassUi.getTextWidth(tr, distStr, 0.58f);
-            GlassUi.drawRoundedRect(context, rightEdge - dw - 6f, y + 6.5f, dw + 6f, 9.5f, 3f,
-                    GlassUi.applyAlpha(0x601A202E, ease));
-            GlassUi.drawText(context, tr, distStr, rightEdge - dw - 3f, y + 8.5f,
-                    GlassUi.applyAlpha(0xFFA8B5CC, ease), 0.58f);
-        }
-
-        float hp = Math.max(0f, lastTarget.getHealth());
-        float maxHp = Math.max(1f, lastTarget.getMaxHealth());
-        float abs = Math.max(0f, lastTarget.getAbsorptionAmount());
-
-        String hpStr = String.format(Locale.US, "%.1f", hp);
-        GlassUi.drawText(context, tr, hpStr + " HP", infoX, y + 19.0f,
-                GlassUi.applyAlpha(0xFFD5DFEE, ease), 0.66f);
-
+        float hp = preview ? 15.2f : Math.max(0f, shown.getHealth());
+        float abs = preview ? 4.0f : Math.max(0f, shown.getAbsorptionAmount());
+        String hpStr = String.format(Locale.US, "HP: %.1f", hp);
+        GlassUi.drawText(ctx, tr, hpStr, infoX, 15.6f, GlassUi.applyAlpha(0xFFC5D0E2, ease), 0.63f);
         if (abs > 0.1f) {
-            float hpW = GlassUi.getTextWidth(tr, hpStr + " HP", 0.66f);
-            String absStr = String.format(Locale.US, " +%.1f", abs);
-            GlassUi.drawText(context, tr, absStr, infoX + hpW + 1f, y + 19.0f,
-                    GlassUi.applyAlpha(0xFFFFD85A, ease), 0.64f);
+            GlassUi.drawText(ctx, tr, String.format(Locale.US, " (%.1f)", abs),
+                    infoX + GlassUi.getTextWidth(tr, hpStr, 0.63f), 15.6f, GlassUi.applyAlpha(0xFFFFD452, ease), 0.63f);
         }
 
-        String pctStr = Math.round(targetRatio * 100f) + "%";
-        float pw = GlassUi.getTextWidth(tr, pctStr, 0.60f);
-        GlassUi.drawText(context, tr, pctStr, rightEdge - pw, y + 19.5f,
-                GlassUi.applyAlpha(0xFF8F9CB2, ease), 0.60f);
-
-        float barY = y + 30.5f;
-        float barH = 5.5f;
-        GlassUi.drawRoundedRect(context, infoX, barY, barW, barH, 2.75f, GlassUi.applyAlpha(0xFF171B26, ease));
-
+        float barY = 25.5f, barH = 4.8f;
+        GlassUi.drawRoundedRect(ctx, infoX, barY, barW, barH, 2.4f, GlassUi.applyAlpha(0xFF171B26, ease));
         if (damageLagHp > 0.01f) {
-            float lagW = Math.max(barH, barW * Math.min(1f, damageLagHp));
-            GlassUi.drawRoundedRect(context, infoX, barY, lagW, barH, 2.75f,
-                    GlassUi.applyAlpha(0x55FFFFFF, ease));
+            GlassUi.drawRoundedRect(ctx, infoX, barY, Math.max(barH, barW * Math.min(1f, damageLagHp)), barH, 2.4f, GlassUi.applyAlpha(0x55FFFFFF, ease));
         }
-
         if (smoothHp > 0.005f) {
             float fillW = Math.max(barH, barW * Math.min(1f, smoothHp));
-            int hpStart = (smoothHp < 0.30f) ? 0xFFFF2E46 : accent;
-            int hpEnd = GlassUi.brighten(hpStart, 0.36f);
-            GlassUi.drawRoundedHorizontalGradient(context, infoX, barY, fillW, barH, 2.75f,
-                    GlassUi.applyAlpha(0xFF000000 | hpStart, ease),
-                    GlassUi.applyAlpha(0xFF000000 | hpEnd, ease));
+            GlassUi.drawSoftShadow(ctx, infoX, barY, fillW, barH, 2.4f, 3f, GlassUi.applyAlpha(0x45000000 | accent, ease));
+            GlassUi.drawRoundedHorizontalGradient(ctx, infoX, barY, fillW, barH, 2.4f,
+                    GlassUi.applyAlpha(0xFF000000 | dark, ease), GlassUi.applyAlpha(0xFF000000 | bright, ease));
+        }
+        if (smoothAbs > 0.005f) {
+            GlassUi.drawRoundedHorizontalGradient(ctx, infoX, barY + barH - 1.5f, Math.max(3f, barW * Math.min(1f, smoothAbs)), 1.5f, 0.75f,
+                    GlassUi.applyAlpha(0xFFE5A924, ease), GlassUi.applyAlpha(0xFFFFE57A, ease));
         }
 
-        if (abs > 0.1f) {
-            float absRatio = Math.min(1f, abs / maxHp);
-            float absW = Math.max(3f, barW * absRatio);
-            GlassUi.drawRoundedHorizontalGradient(context, infoX, barY + barH + 1.5f, absW, 1.6f, 0.8f,
-                    GlassUi.applyAlpha(0xFFFFB22E, ease),
-                    GlassUi.applyAlpha(0xFFFFEA70, ease));
+        if (showArmor) {
+            GlassUi.drawRoundedHorizontalGradient(ctx, 6f, 33.2f, cardW - 12f, 0.55f, 0f,
+                    GlassUi.applyAlpha(0x22FFFFFF, ease), GlassUi.applyAlpha(0x05FFFFFF, ease));
+            ItemStack[] fakeArmor = preview ? new ItemStack[]{
+                    new ItemStack(Items.NETHERITE_HELMET),
+                    new ItemStack(Items.NETHERITE_CHESTPLATE),
+                    new ItemStack(Items.NETHERITE_LEGGINGS),
+                    new ItemStack(Items.NETHERITE_BOOTS)
+            } : null;
+            int[] fakePcts = {96, 84, 58, 24};
+
+            float slotW = (cardW - 12f) / 4.0f;
+            for (int i = 0; i < 4; i++) {
+                float ax = 6f + i * slotW;
+                ItemStack piece = preview ? fakeArmor[i] : shown.getEquippedStack(ARMOR_SLOTS[i]);
+                if (piece.isEmpty()) {
+                    GlassUi.drawText(ctx, tr, "—", ax + 11f, 37.5f, GlassUi.applyAlpha(0xFF566075, ease), 0.55f);
+                    continue;
+                }
+                ctx.getMatrices().push();
+                ctx.getMatrices().translate(ax + 1f, 35.4f, 0f);
+                ctx.getMatrices().scale(0.58f, 0.58f, 1f);
+                ctx.drawItem(piece, 0, 0);
+                ctx.getMatrices().pop();
+
+                int pct = preview ? fakePcts[i] : TargetIntelTracker.getDurabilityPercent(piece);
+                String pTxt = pct >= 0 ? (pct + "%") : "—";
+                int pCol = pct >= 0 ? TargetIntelTracker.getDurabilityColor(pct) : 0x9EAAC0;
+                GlassUi.drawText(ctx, tr, pTxt, ax + 11.5f, 37.8f, GlassUi.applyAlpha(0xFF000000 | pCol, ease), 0.53f);
+            }
         }
     }
 
-    private static float getHpRatio(LivingEntity entity) {
-        float max = Math.max(1f, entity.getMaxHealth());
-        return Math.max(0f, Math.min(1f, entity.getHealth() / max));
+    private static void drawGlassBox(DrawContext ctx, float x, float y, float w, float h, float r, int accent, float opacity) {
+        float bgOp = Math.max(0.12f, Math.min(1f, opacity));
+        GlassUi.drawSoftShadow(ctx, x, y, w, h, r, 4.5f, GlassUi.applyAlpha(0x58000000, bgOp));
+        GlassUi.drawRoundedGradient(ctx, x, y, w, h, r,
+                GlassUi.applyAlpha(0xD80D1017, bgOp),
+                GlassUi.applyAlpha(0xE4090B11, bgOp));
+        GlassUi.drawRoundedOutline(ctx, x, y, w, h, r, 0.78f, GlassUi.applyAlpha(0x48000000 | accent, Math.min(1f, bgOp + 0.15f)));
+        GlassUi.drawTopHighlight(ctx, x, y, w, r, GlassUi.applyAlpha(0x28FFFFFF, bgOp));
+    }
+
+    private static float getHpRatio(LivingEntity e) { return Math.max(0f, Math.min(1f, e.getHealth() / Math.max(1f, e.getMaxHealth()))); }
+    private static float getAbsRatio(LivingEntity e) { return Math.max(0f, Math.min(1f, e.getAbsorptionAmount() / Math.max(1f, e.getMaxHealth()))); }
+
+    private static String formatDuration(StatusEffectInstance inst) {
+        if (inst.isInfinite()) return "∞";
+        int sec = Math.max(0, inst.getDuration() / 20);
+        return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60);
+    }
+
+    private static String toRoman(int lvl) {
+        return switch (lvl) { case 1 -> ""; case 2 -> "II"; case 3 -> "III"; case 4 -> "IV"; case 5 -> "V"; default -> String.valueOf(lvl); };
     }
 }
