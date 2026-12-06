@@ -3,6 +3,7 @@ package com.snowless.visual.mixin;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.CrushAuraController;
 import com.snowless.visual.util.FlexAuraController;
+import com.snowless.visual.util.ImpactModeController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.input.Input;
 import net.minecraft.client.input.KeyboardInput;
@@ -21,20 +22,30 @@ public abstract class KeyboardInputMixin extends Input {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) return;
 
-        // 1. Чистый сброс спринта на пике прыжка (работает всегда, даже когда смотришь прямо на врага)
-        boolean dropSprint = FlexAuraController.shouldDropSprint();
+        // 1. Легальный 1-тиковый W-tap для 1.21.4 (синхронный PlayerInputC2SPacket + STOP_SPRINTING)
+        boolean dropSprint = FlexAuraController.shouldDropSprint() || ImpactModeController.shouldDropSprint();
+        boolean wTapActive = false;
         if (dropSprint) {
             PlayerInput cur = this.playerInput;
-            this.playerInput = new PlayerInput(
-                    cur.forward(), cur.backward(), cur.left(), cur.right(),
-                    cur.jump(), cur.sneak(), false
-            );
             if (client.player.isSprinting()) {
-                client.player.setSprinting(false);
+                this.playerInput = new PlayerInput(
+                        false, cur.backward(), cur.left(), cur.right(),
+                        cur.jump(), cur.sneak(), false
+                );
+                this.movementForward = cur.backward() ? -1.0f : 0.0f;
+                wTapActive = true;
+            } else if (cur.sprint()) {
+                this.playerInput = new PlayerInput(
+                        cur.forward(), cur.backward(), cur.left(), cur.right(),
+                        cur.jump(), cur.sneak(), false
+                );
             }
         }
 
-        // 2. Синхронизация WASD под серверный угол поворота
+        // На тике W-tap не перезаписываем forward обратно через MoveFix
+        if (wTapActive) return;
+
+        // 2. Синхронизация WASD под серверный угол поворота (для FlexAura / CrushAura)
         boolean useFlex = FlexAuraController.isMotionSyncActive();
         boolean useCrush = !useFlex
                 && SnowlessClient.CONFIG != null
@@ -92,8 +103,5 @@ public abstract class KeyboardInputMixin extends Input {
         );
         this.movementForward = bestFwd;
         this.movementSideways = bestSide;
-        if (!allowSprint && client.player.isSprinting()) {
-            client.player.setSprinting(false);
-        }
     }
 }

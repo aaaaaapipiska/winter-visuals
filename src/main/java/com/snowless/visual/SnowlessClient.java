@@ -187,7 +187,8 @@ public class SnowlessClient implements ClientModInitializer {
 
     private static void handleAutoSprint(MinecraftClient client) {
         if (!CONFIG.autoSprint || client.player == null || client.currentScreen != null) return;
-        if (FlexAuraController.shouldBlockAutoSprint(client.player)) return;
+        if (FlexAuraController.shouldBlockAutoSprint(client.player)
+                || ImpactModeController.shouldBlockAutoSprint(client.player)) return;
         if (client.options.forwardKey.isPressed()
                 && !client.player.isSneaking()
                 && !client.player.horizontalCollision

@@ -60,6 +60,6 @@ public class ClientPlayerEntityMixin {
         }
         FlexAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch, self.isSprinting());
         CrushAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
-        ImpactModeController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
+        ImpactModeController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch, self.isSprinting());
     }
 }

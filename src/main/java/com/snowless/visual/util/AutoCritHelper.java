@@ -18,6 +18,7 @@ public final class AutoCritHelper {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.autoCritHold) return;
         if (client == null || client.player == null || client.interactionManager == null) return;
         if (client.currentScreen != null) return;
+        if (ImpactModeController.isManagingCrit()) return;
 
         ClientPlayerEntity player = client.player;
         if (!client.options.attackKey.isPressed() || player.isUsingItem() || player.isSpectator()) return;

@@ -454,27 +454,55 @@ public class ClickGuiScreen extends Screen {
 
         items.add(Item.toggle("Impact Mode", "Impact Mode", Category.PROGRAMS, ImpactModeController::isEnabled,
                 v -> { if (v != ImpactModeController.isEnabled()) ImpactModeController.toggle(MinecraftClient.getInstance()); }));
-                items.add(Item.toggle("ОФЛАЙН", "OFFLINE", Category.PROGRAMS,
-                () -> c.impactOfflineMode, v -> { c.impactOfflineMode = v; c.save(); }));
-        items.add(Item.toggle("Impact: цели мобы", "Impact: Target Mobs", Category.PROGRAMS,
-                () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
+        items.add(Item.expand("Шаблон Impact Mode", "Impact Preset", Category.PROGRAMS, null, null,
+                d -> c.applyImpactPreset(c.impactPreset + d), c::getImpactPresetName, null, null));
+        items.add(Item.action("Быстрая панель Impact", "Quick Impact Panel", Category.PROGRAMS,
+                () -> Lang.tr("Открыть", "Open"),
+                () -> MinecraftClient.getInstance().setScreen(new ImpactOverlayScreen())));
         items.add(Item.toggle("Impact: автокомбо", "Impact: Auto-Combo", Category.PROGRAMS,
                 () -> c.impactAutoAttack, v -> { c.impactAutoAttack = v; c.save(); }));
-        items.add(Item.toggle("Impact: автокрит", "Impact: Auto-Crit", Category.PROGRAMS,
+        items.add(Item.toggle("Impact: автокрит (посадка)", "Impact: Auto-Crit (Landing)", Category.PROGRAMS,
                 () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
-        items.add(Item.toggle("Impact: перекрит", "Impact: Recrit", Category.PROGRAMS,
+        items.add(Item.toggle("Impact: перекрит (откид.)", "Impact: Recrit (Knockback)", Category.PROGRAMS,
                 () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
-        items.add(Item.expand("Пресет Impact Mode", "Impact Preset", Category.PROGRAMS, null, null,
-                d -> c.applyImpactPreset(c.impactPreset + d), c::getImpactPresetName, null, null));
-        items.add(Item.slider("Скорость доводки", "Aim Smooth", Category.PROGRAMS,
+        items.add(Item.toggle("Impact: сброс спринта (крит)", "Impact: Crit Sprint Reset", Category.PROGRAMS,
+                () -> c.impactSprintReset, v -> { c.impactSprintReset = v; c.save(); }));
+        items.add(Item.slider("Impact: мин. КД крита", "Impact: Min Crit CD", Category.PROGRAMS,
+                () -> (c.getImpactCritMinCd() - 0.90f) / 0.10f,
+                t -> c.impactCritMinCd = 0.90f + (float) t * 0.10f,
+                () -> Math.round(c.getImpactCritMinCd() * 100f) + "%"));
+        items.add(Item.slider("Impact: скорость доводки", "Impact: Aim Smooth", Category.PROGRAMS,
                 () -> (c.getImpactSmooth() - 0.20f) / 0.80f, t -> c.impactSmooth = 0.20f + (float) t * 0.80f,
                 () -> Math.round(c.getImpactSmooth() * 100f) + "%"));
-        items.add(Item.slider("Сенса / резкость", "Aim Sharpness", Category.PROGRAMS,
+        items.add(Item.slider("Impact: сенса / резкость", "Impact: Aim Sharpness", Category.PROGRAMS,
                 () -> (c.getImpactSens() - 0.50f) / 2.0f, t -> c.impactSens = 0.50f + (float) t * 2.0f,
                 () -> String.format(Locale.US, "%.2fx", c.getImpactSens())));
-        items.add(Item.slider("Реакция (мс)", "Reaction (ms)", Category.PROGRAMS,
+        items.add(Item.slider("Impact: реакция (мс)", "Impact: Reaction (ms)", Category.PROGRAMS,
                 () -> c.getImpactReactionMs() / 250.0, t -> c.impactReactionMs = (int) Math.round(t * 250.0),
                 () -> c.getImpactReactionMs() + "ms"));
+        items.add(Item.slider("Impact: дистанция захвата", "Impact: Scan Range", Category.PROGRAMS,
+                () -> (c.getImpactRange() - 3.0f) / 3.0f, t -> c.impactRange = 3.0f + (float) t * 3.0f,
+                () -> String.format(Locale.US, "%.1f", c.getImpactRange())));
+        items.add(Item.slider("Impact: сектор FOV", "Impact: Sector FOV", Category.PROGRAMS,
+                () -> (c.getImpactFov() - 30.0f) / 150.0f, t -> c.impactFov = 30.0f + (float) t * 150.0f,
+                () -> Math.round(c.getImpactFov()) + "°"));
+        items.add(Item.slider("Impact: срыв мышью", "Impact: Mouse Override", Category.PROGRAMS,
+                () -> (c.getImpactOverrideThreshold() - 15.0f) / 105.0f,
+                t -> c.impactOverrideThreshold = 15.0f + (float) t * 105.0f,
+                () -> String.valueOf(Math.round(c.getImpactOverrideThreshold()))));
+        items.add(Item.toggle("Impact: цели мобы", "Impact: Target Mobs", Category.PROGRAMS,
+                () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
+        items.add(Item.toggle("Impact: анти-бот (Tab)", "Impact: Anti-Bot (Tab)", Category.PROGRAMS,
+                () -> c.impactAntiBot, v -> { c.impactAntiBot = v; c.save(); }));
+        items.add(Item.toggle("Impact: живой шум", "Impact: Organic Noise", Category.PROGRAMS,
+                () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
+        items.add(Item.toggle("Impact: проверка стен", "Impact: Wall Check", Category.PROGRAMS,
+                () -> c.impactWallCheck, v -> { c.impactWallCheck = v; c.save(); }));
+        items.add(Item.toggle("Impact: пауза еда/щит", "Impact: Pause on Use", Category.PROGRAMS,
+                () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
+        items.add(Item.toggle("Impact: окно нокбэка", "Impact: Knockback Window", Category.PROGRAMS,
+                () -> c.impactKnockbackPause, v -> { c.impactKnockbackPause = v; c.save(); }));
+
         items.add(Item.toggle("Crush Aura", "Crush Aura", Category.PROGRAMS, CrushAuraController::isEnabled,
                 v -> { if (v != CrushAuraController.isEnabled()) CrushAuraController.toggle(MinecraftClient.getInstance()); }));
         items.add(Item.slider("Crush FOV", "Crush FOV", Category.PROGRAMS,

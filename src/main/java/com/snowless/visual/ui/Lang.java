@@ -29,7 +29,7 @@ public final class Lang {
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
     public static final String[] PARTICLE_STYLE_EN = {"Crystals", "Spheres", "Cubes", "Snowflakes", "Atom", "Stars", "Rings"};
     public static final String[] OPT_PRESET_EN = {"Potato", "Low", "Medium", "Ultra"};
-    public static final String[] IMPACT_PRESET_EN = {"Balanced", "Legit", "Aggressive"};
+    public static final String[] IMPACT_PRESET_EN = {"Balanced", "Legit", "Aggressive", "Offline"};
     public static final String[] VANILLA_PARTICLES_EN = {"Off", "Minimal", "All"};
     public static final String[] VISUAL_QUALITY_EN = {"Low", "Medium", "High"};
     public static final String[] TIME_MODE_EN = {"Server", "Day", "Night", "Sunset", "Dawn"};

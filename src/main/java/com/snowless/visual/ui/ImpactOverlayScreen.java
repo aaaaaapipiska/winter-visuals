@@ -20,32 +20,35 @@ import java.util.function.Supplier;
 
 public class ImpactOverlayScreen extends Screen {
 
-    private enum RowType { TOGGLE, SLIDER, PRESET }
+    private enum RowType { HEADER, TOGGLE, SLIDER }
 
     private static class Row {
-        final String name;
+        final String ru, en;
         final RowType type;
         BooleanSupplier boolGet;
         Consumer<Boolean> boolSet;
         DoubleSupplier sliderGet;
         DoubleConsumer sliderSet;
-        Runnable onClick;
         Supplier<String> label;
 
         float anim;
         float hover;
         float trackX, trackW;
 
-        static Row toggle(String name, BooleanSupplier g, Consumer<Boolean> s) {
-            Row r = new Row(name, RowType.TOGGLE);
+        static Row header(String ru, String en) {
+            return new Row(ru, en, RowType.HEADER);
+        }
+
+        static Row toggle(String ru, String en, BooleanSupplier g, Consumer<Boolean> s) {
+            Row r = new Row(ru, en, RowType.TOGGLE);
             r.boolGet = g;
             r.boolSet = s;
             r.anim = g.getAsBoolean() ? 1f : 0f;
             return r;
         }
 
-        static Row slider(String name, DoubleSupplier g, DoubleConsumer s, Supplier<String> lbl) {
-            Row r = new Row(name, RowType.SLIDER);
+        static Row slider(String ru, String en, DoubleSupplier g, DoubleConsumer s, Supplier<String> lbl) {
+            Row r = new Row(ru, en, RowType.SLIDER);
             r.sliderGet = g;
             r.sliderSet = s;
             r.label = lbl;
@@ -53,25 +56,25 @@ public class ImpactOverlayScreen extends Screen {
             return r;
         }
 
-        static Row preset(String name, Runnable onClick, Supplier<String> lbl) {
-            Row r = new Row(name, RowType.PRESET);
-            r.onClick = onClick;
-            r.label = lbl;
-            return r;
+        private Row(String ru, String en, RowType type) {
+            this.ru = ru;
+            this.en = en;
+            this.type = type;
         }
 
-        private Row(String name, RowType type) {
-            this.name = name;
-            this.type = type;
+        String title() {
+            return Lang.tr(ru, en);
         }
     }
 
     private static final float PANEL_X = 8f;
     private static final float PANEL_Y = 8f;
-    private static final float PANEL_W = 212f;
-    private static final float HEADER_H = 21f;
-    private static final float ROW_H = 19.5f;
-    private static final float ROW_GAP = 3.0f;
+    private static final float PANEL_W = 224f;
+    private static final float HEADER_H = 22f;
+    private static final float PRESET_BAR_H = 19f;
+    private static final float ROW_H = 19.0f;
+    private static final float SECTION_H = 13.5f;
+    private static final float ROW_GAP = 2.8f;
 
     private final List<Row> rows = new ArrayList<>();
     private Row dragging = null;
@@ -86,61 +89,82 @@ public class ImpactOverlayScreen extends Screen {
         initRows();
     }
 
-private void initRows() {
+    private void initRows() {
         SnowlessConfig c = SnowlessClient.CONFIG;
-        rows.add(Row.toggle("Активен (" + SnowlessClient.getKeyDisplayName(c.keyImpact) + ")",
+        String bind = SnowlessClient.getKeyDisplayName(c.keyImpact);
+
+        rows.add(Row.toggle("Активен (" + bind + ")", "Enabled (" + bind + ")",
                 ImpactModeController::isEnabled,
                 v -> {
                     if (v != ImpactModeController.isEnabled()) {
                         ImpactModeController.toggle(MinecraftClient.getInstance());
                     }
                 }));
-        rows.add(Row.toggle("ОФЛАЙН", () -> c.impactOfflineMode, v -> { c.impactOfflineMode = v; c.save(); }));
-        rows.add(Row.toggle("Цели: мобы", () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
-        rows.add(Row.preset("Настройки",
-                () -> c.applyImpactPreset((c.impactPreset + 1) % SnowlessConfig.IMPACT_PRESET_NAMES.length),
-                c::getImpactPresetName));
-        rows.add(Row.slider("Скорость",
+
+        rows.add(Row.header("Бой и криты", "Combat & Crits"));
+        rows.add(Row.toggle("Автоудар (комбо)", "Auto-Attack (Combo)", () -> c.impactAutoAttack, v -> { c.impactAutoAttack = v; c.save(); }));
+        rows.add(Row.toggle("Автокрит (посадка)", "Auto-Crit (Landing)", () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
+        rows.add(Row.toggle("Перекрит (откид.)", "Recrit (Knockback)", () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
+        rows.add(Row.toggle("Сброс спринта (крит)", "Crit Sprint Reset", () -> c.impactSprintReset, v -> { c.impactSprintReset = v; c.save(); }));
+        rows.add(Row.slider("Мин. КД крита", "Min Crit CD",
+                () -> (c.getImpactCritMinCd() - 0.90f) / 0.10f,
+                t -> c.impactCritMinCd = 0.90f + (float) t * 0.10f,
+                () -> Math.round(c.getImpactCritMinCd() * 100f) + "%"));
+
+        rows.add(Row.header("Наведение", "Aiming"));
+        rows.add(Row.slider("Скорость", "Smoothness",
                 () -> (c.getImpactSmooth() - 0.20f) / 0.80f,
                 t -> c.impactSmooth = 0.20f + (float) t * 0.80f,
                 () -> Math.round(c.getImpactSmooth() * 100f) + "%"));
-        rows.add(Row.slider("Сенса / резк.",
+        rows.add(Row.slider("Сенса / резк.", "Sharpness",
                 () -> (c.getImpactSens() - 0.50f) / 2.00f,
                 t -> c.impactSens = 0.50f + (float) t * 2.00f,
                 () -> String.format(Locale.US, "%.2fx", c.getImpactSens())));
-        rows.add(Row.slider("Реакция",
+        rows.add(Row.slider("Реакция", "Reaction",
                 () -> c.getImpactReactionMs() / 250.0,
                 t -> c.impactReactionMs = (int) Math.round(t * 250.0),
-                () -> c.getImpactReactionMs() == 0 ? "0 мс" : c.getImpactReactionMs() + " мс"));
-        rows.add(Row.slider("Дистанция",
+                () -> c.getImpactReactionMs() == 0 ? "0 ms" : c.getImpactReactionMs() + " ms"));
+        rows.add(Row.slider("Дистанция", "Scan Range",
                 () -> (c.getImpactRange() - 3.0f) / 3.0f,
                 t -> c.impactRange = 3.0f + (float) t * 3.0f,
-                () -> String.format(Locale.US, "%.1f бл", c.getImpactRange())));
-        rows.add(Row.slider("Сектор FOV",
+                () -> String.format(Locale.US, "%.1f", c.getImpactRange())));
+        rows.add(Row.slider("Сектор FOV", "Sector FOV",
                 () -> (c.getImpactFov() - 30.0f) / 150.0f,
                 t -> c.impactFov = 30.0f + (float) t * 150.0f,
                 () -> Math.round(c.getImpactFov()) + "°"));
-        rows.add(Row.slider("Срыв мышью",
+        rows.add(Row.slider("Срыв мышью", "Mouse Override",
                 () -> (c.getImpactOverrideThreshold() - 15.0f) / 105.0f,
                 t -> c.impactOverrideThreshold = 15.0f + (float) t * 105.0f,
                 () -> String.valueOf(Math.round(c.getImpactOverrideThreshold()))));
-        rows.add(Row.toggle("Автоудар (комбо)", () -> c.impactAutoAttack, v -> { c.impactAutoAttack = v; c.save(); }));
-        rows.add(Row.toggle("Автокрит (прыжок)", () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
-        rows.add(Row.toggle("Перекрит (нокбэк)", () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
-        rows.add(Row.toggle("Анти-бот (Tab)", () -> c.impactAntiBot, v -> { c.impactAntiBot = v; c.save(); }));
-        rows.add(Row.toggle("Живой шум", () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
-        rows.add(Row.toggle("Проверка стен", () -> c.impactWallCheck, v -> { c.impactWallCheck = v; c.save(); }));
-        rows.add(Row.toggle("Пауза еда/щит", () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
-        rows.add(Row.toggle("Окно нокбэка", () -> c.impactKnockbackPause, v -> { c.impactKnockbackPause = v; c.save(); }));
+
+        rows.add(Row.header("FunTime и фильтры", "FunTime & Filters"));
+        rows.add(Row.toggle("Цели: мобы", "Target Mobs", () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
+        rows.add(Row.toggle("Анти-бот (Tab)", "Anti-Bot (Tab)", () -> c.impactAntiBot, v -> { c.impactAntiBot = v; c.save(); }));
+        rows.add(Row.toggle("Живой шум", "Organic Noise", () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
+        rows.add(Row.toggle("Проверка стен", "Wall Check", () -> c.impactWallCheck, v -> { c.impactWallCheck = v; c.save(); }));
+        rows.add(Row.toggle("Пауза еда/щит", "Pause on Use", () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));
+        rows.add(Row.toggle("Окно нокбэка", "Knockback Window", () -> c.impactKnockbackPause, v -> { c.impactKnockbackPause = v; c.save(); }));
+    }
+
+    private static float rowHeight(Row r) {
+        return r.type == RowType.HEADER ? SECTION_H : ROW_H;
     }
 
     private float getContentHeight() {
-        return rows.size() * ROW_H + Math.max(0, rows.size() - 1) * ROW_GAP + 6f;
+        float h = 4f;
+        for (Row r : rows) {
+            h += rowHeight(r) + ROW_GAP;
+        }
+        return h;
+    }
+
+    private float getViewportTop() {
+        return PANEL_Y + HEADER_H + PRESET_BAR_H + 8f;
     }
 
     private float getPanelHeight() {
-        float full = HEADER_H + 6f + getContentHeight() + 6f;
-        return Math.min(full, Math.max(120f, this.height - 16f));
+        float full = HEADER_H + PRESET_BAR_H + 14f + getContentHeight();
+        return Math.min(full, Math.max(140f, this.height - 16f));
     }
 
     private void requestClose() {
@@ -180,8 +204,8 @@ private void initRows() {
 
         float panelH = getPanelHeight();
         float animH = HEADER_H + (panelH - HEADER_H) * ease;
-        float viewportY = PANEL_Y + HEADER_H + 4f;
-        float viewportH = Math.max(20f, panelH - HEADER_H - 9f);
+        float viewportY = getViewportTop();
+        float viewportH = Math.max(20f, panelH - (viewportY - PANEL_Y) - 5f);
 
         float maxScroll = Math.max(0f, getContentHeight() - viewportH);
         targetScrollY = Math.max(0f, Math.min(maxScroll, targetScrollY));
@@ -189,35 +213,49 @@ private void initRows() {
 
         GlassUi.drawSoftShadow(context, PANEL_X, PANEL_Y, PANEL_W, animH, 9f, 8f, GlassUi.applyAlpha(0x70000000, ease));
         GlassUi.drawRoundedGradient(context, PANEL_X, PANEL_Y, PANEL_W, animH, 9f,
-                GlassUi.applyAlpha(0xE20C0F16, ease),
-                GlassUi.applyAlpha(0xEC080A10, ease));
+                GlassUi.applyAlpha(0xE40C0F16, ease),
+                GlassUi.applyAlpha(0xEE080A10, ease));
         GlassUi.drawRoundedOutline(context, PANEL_X, PANEL_Y, PANEL_W, animH, 9f, 0.9f,
                 GlassUi.applyAlpha(0x66000000 | accent, ease));
         GlassUi.drawTopHighlight(context, PANEL_X, PANEL_Y, PANEL_W, 9f, GlassUi.applyAlpha(0x28FFFFFF, ease));
 
+        // Заголовок + статус
         boolean active = ImpactModeController.isEnabled();
+        String tag = ImpactModeController.getStatusTag();
         int dotCol = active ? (0xFF000000 | accentBright) : 0xFF5D6678;
         if (active) {
-            GlassUi.drawGlowCircle(context, PANEL_X + 12f, PANEL_Y + 11.0f, 6.5f, GlassUi.applyAlpha(0x4A000000 | accent, ease));
+            GlassUi.drawGlowCircle(context, PANEL_X + 12f, PANEL_Y + 11.2f, 6.5f, GlassUi.applyAlpha(0x4A000000 | accent, ease));
         }
-        GlassUi.drawCircle(context, PANEL_X + 12f, PANEL_Y + 11.0f, 2.5f, GlassUi.applyAlpha(dotCol, ease));
-        GlassUi.drawText(context, this.textRenderer, "Impact Mode", PANEL_X + 19f, PANEL_Y + 7.5f,
+        GlassUi.drawCircle(context, PANEL_X + 12f, PANEL_Y + 11.2f, 2.5f, GlassUi.applyAlpha(dotCol, ease));
+        GlassUi.drawText(context, this.textRenderer, "Impact Mode", PANEL_X + 19f, PANEL_Y + 7.8f,
                 GlassUi.applyAlpha(0xFFF4F7FC, ease), 0.76f);
 
-        String closeHint = "[" + SnowlessClient.getKeyDisplayName(SnowlessClient.CONFIG.keyCursor) + "] скрыть";
+        // Живой бейдж состояния (LOCK / CRIT / RECRIT)
+        float tagW = GlassUi.getTextWidth(this.textRenderer, tag, 0.54f) + 9f;
+        float tagX = PANEL_X + 78f;
+        int tagRgb = "RECRIT".equals(tag) ? 0xFF5277 : ("CRIT".equals(tag) ? 0xFFCC44 : accentBright);
+        GlassUi.drawRoundedRect(context, tagX, PANEL_Y + 6.4f, tagW, 10.5f, 3.4f,
+                GlassUi.applyAlpha(active ? (0x36000000 | tagRgb) : 0x441B202E, ease));
+        GlassUi.drawText(context, this.textRenderer, tag, tagX + 4.5f, PANEL_Y + 8.6f,
+                GlassUi.applyAlpha(active ? (0xFF000000 | tagRgb) : 0xFF7D879B, ease), 0.54f);
+
+        String closeHint = "[" + SnowlessClient.getKeyDisplayName(SnowlessClient.CONFIG.keyCursor) + "]";
         float hw = GlassUi.getTextWidth(this.textRenderer, closeHint, 0.58f);
-        GlassUi.drawText(context, this.textRenderer, closeHint, PANEL_X + PANEL_W - hw - 8f, PANEL_Y + 8.4f,
+        GlassUi.drawText(context, this.textRenderer, closeHint, PANEL_X + PANEL_W - hw - 8f, PANEL_Y + 8.5f,
                 GlassUi.applyAlpha(0xFF8C97AB, ease), 0.58f);
 
-        GlassUi.drawRoundedHorizontalGradient(context, PANEL_X + 7f, PANEL_Y + HEADER_H, PANEL_W - 14f, 0.7f, 0f,
-                GlassUi.applyAlpha(0x26FFFFFF, ease), GlassUi.applyAlpha(0x06FFFFFF, ease));
-
         if (ease < 0.25f) return;
-
         float rowAlpha = Math.min(1f, (ease - 0.25f) / 0.75f);
+
+        // Быстрая панель шаблонов (4 кнопки в 1 клик)
+        renderPresetBar(context, mouseX, mouseY, rowAlpha, accent, accentBright, accentDark);
+
+        GlassUi.drawRoundedHorizontalGradient(context, PANEL_X + 7f, viewportY - 3f, PANEL_W - 14f, 0.7f, 0f,
+                GlassUi.applyAlpha(0x26FFFFFF, rowAlpha), GlassUi.applyAlpha(0x06FFFFFF, rowAlpha));
+
         float rx = PANEL_X + 7f;
         float rw = PANEL_W - (maxScroll > 1f ? 17f : 14f);
-        float startY = viewportY + 1f - scrollY;
+        float ry = viewportY + 1f - scrollY;
         boolean inViewport = !closing && isInside(mouseX, mouseY, PANEL_X, viewportY, PANEL_W, viewportH);
 
         context.enableScissor(
@@ -227,76 +265,67 @@ private void initRows() {
                 (int) (PANEL_Y + animH - 4f)
         );
 
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            float ry = startY + i * (ROW_H + ROW_GAP);
-            if (ry + ROW_H < viewportY - 4f || ry > PANEL_Y + animH + 4f) continue;
+        for (Row r : rows) {
+            float h = rowHeight(r);
+            if (ry + h >= viewportY - 4f && ry <= PANEL_Y + animH + 4f) {
+                if (r.type == RowType.HEADER) {
+                    GlassUi.drawText(context, this.textRenderer, r.title().toUpperCase(Locale.ROOT),
+                            rx + 3f, ry + 4.2f, GlassUi.applyAlpha(0xFF7E8BA3, rowAlpha), 0.54f);
+                } else {
+                    boolean hov = inViewport && (dragging == r || isInside(mouseX, mouseY, rx, ry, rw, h));
+                    r.hover = GlassUi.smooth(r.hover, hov ? 1f : 0f, 15f, dt);
 
-            boolean hov = inViewport && (dragging == r || isInside(mouseX, mouseY, rx, ry, rw, ROW_H));
-            r.hover = GlassUi.smooth(r.hover, hov ? 1f : 0f, 15f, dt);
+                    int bg = GlassUi.lerpColor(0x8A131722, 0xBE1C2232, r.hover);
+                    GlassUi.drawRoundedRect(context, rx, ry, rw, h, 5.0f, GlassUi.applyAlpha(bg, rowAlpha));
+                    GlassUi.drawRoundedOutline(context, rx, ry, rw, h, 5.0f, 0.65f,
+                            GlassUi.applyAlpha(GlassUi.lerpColor(0x14FFFFFF, 0x48000000 | accent, r.hover), rowAlpha));
 
-            int bg = GlassUi.lerpColor(0x8A131722, 0xBE1C2232, r.hover);
-            GlassUi.drawRoundedRect(context, rx, ry, rw, ROW_H, 5.0f, GlassUi.applyAlpha(bg, rowAlpha));
-            GlassUi.drawRoundedOutline(context, rx, ry, rw, ROW_H, 5.0f, 0.65f,
-                    GlassUi.applyAlpha(GlassUi.lerpColor(0x14FFFFFF, 0x48000000 | accent, r.hover), rowAlpha));
+                    GlassUi.drawText(context, this.textRenderer, r.title(), rx + 7f, ry + 6.4f,
+                            GlassUi.applyAlpha(0xFFE4EAF5, rowAlpha), 0.62f);
 
-            GlassUi.drawText(context, this.textRenderer, r.name, rx + 7f, ry + 6.6f,
-                    GlassUi.applyAlpha(0xFFE4EAF5, rowAlpha), 0.63f);
+                    if (r.type == RowType.TOGGLE) {
+                        boolean on = r.boolGet.getAsBoolean();
+                        r.anim = GlassUi.smooth(r.anim, on ? 1f : 0f, 16f, dt);
 
-            if (r.type == RowType.TOGGLE) {
-                boolean on = r.boolGet.getAsBoolean();
-                r.anim = GlassUi.smooth(r.anim, on ? 1f : 0f, 16f, dt);
+                        float swW = 20.5f, swH = 10.0f;
+                        float swX = rx + rw - swW - 6.5f;
+                        float swY = ry + (h - swH) * 0.5f;
+                        int trL = GlassUi.lerpColor(0xFF1E2330, 0xFF000000 | accentDark, r.anim);
+                        int trR = GlassUi.lerpColor(0xFF282E3F, 0xFF000000 | accentBright, r.anim);
+                        GlassUi.drawRoundedHorizontalGradient(context, swX, swY, swW, swH, swH * 0.5f,
+                                GlassUi.applyAlpha(trL, rowAlpha), GlassUi.applyAlpha(trR, rowAlpha));
 
-                float swW = 20.5f, swH = 10.0f;
-                float swX = rx + rw - swW - 6.5f;
-                float swY = ry + (ROW_H - swH) * 0.5f;
-                int trL = GlassUi.lerpColor(0xFF1E2330, 0xFF000000 | accentDark, r.anim);
-                int trR = GlassUi.lerpColor(0xFF282E3F, 0xFF000000 | accentBright, r.anim);
-                GlassUi.drawRoundedHorizontalGradient(context, swX, swY, swW, swH, swH * 0.5f,
-                        GlassUi.applyAlpha(trL, rowAlpha), GlassUi.applyAlpha(trR, rowAlpha));
+                        float kd = 6.6f;
+                        float kx = swX + 1.7f + (swW - kd - 3.4f) * r.anim;
+                        float ky = swY + (swH - kd) * 0.5f;
+                        GlassUi.drawRoundedRect(context, kx, ky, kd, kd, kd * 0.5f, GlassUi.applyAlpha(0xFFF7FAFF, rowAlpha));
+                    } else {
+                        float target = (float) Math.max(0.0, Math.min(1.0, r.sliderGet.getAsDouble()));
+                        r.anim = GlassUi.smooth(r.anim, target, 22f, dt);
 
-                float kd = 6.6f;
-                float kx = swX + 1.7f + (swW - kd - 3.4f) * r.anim;
-                float ky = swY + (swH - kd) * 0.5f;
-                GlassUi.drawRoundedRect(context, kx, ky, kd, kd, kd * 0.5f, GlassUi.applyAlpha(0xFFF7FAFF, rowAlpha));
-            } else if (r.type == RowType.PRESET) {
-                String lbl = r.label.get();
-                float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.60f);
-                float pw = Math.max(48f, tw + 12f);
-                float ph = 13.0f;
-                float px = rx + rw - pw - 6.5f;
-                float py = ry + (ROW_H - ph) * 0.5f;
-                GlassUi.drawRoundedHorizontalGradient(context, px, py, pw, ph, 4.0f,
-                        GlassUi.applyAlpha(0x30000000 | accentDark, rowAlpha),
-                        GlassUi.applyAlpha(0x52000000 | accent, rowAlpha));
-                GlassUi.drawRoundedOutline(context, px, py, pw, ph, 4.0f, 0.7f,
-                        GlassUi.applyAlpha(0x88000000 | accentBright, rowAlpha));
-                GlassUi.drawText(context, this.textRenderer, lbl, px + (pw - tw) * 0.5f, py + 3.6f,
-                        GlassUi.applyAlpha(0xFFFFFFFF, rowAlpha), 0.60f);
-            } else {
-                float target = (float) Math.max(0.0, Math.min(1.0, r.sliderGet.getAsDouble()));
-                r.anim = GlassUi.smooth(r.anim, target, 22f, dt);
+                        String val = r.label.get();
+                        float vw = GlassUi.getTextWidth(this.textRenderer, val, 0.57f);
+                        float trackW = 54f;
+                        float trackH = 3.5f;
+                        float trackX = rx + rw - trackW - 7f;
+                        float trackY = ry + (h - trackH) * 0.5f;
+                        r.trackX = trackX;
+                        r.trackW = trackW;
 
-                String val = r.label.get();
-                float vw = GlassUi.getTextWidth(this.textRenderer, val, 0.58f);
-                float trackW = 52f;
-                float trackH = 3.5f;
-                float trackX = rx + rw - trackW - 7f;
-                float trackY = ry + (ROW_H - trackH) * 0.5f;
-                r.trackX = trackX;
-                r.trackW = trackW;
-
-                GlassUi.drawText(context, this.textRenderer, val, trackX - vw - 5f, ry + 6.8f,
-                        GlassUi.applyAlpha(0xFF9EA9BC, rowAlpha), 0.58f);
-                GlassUi.drawRoundedRect(context, trackX, trackY, trackW, trackH, 1.75f, GlassUi.applyAlpha(0xFF181C28, rowAlpha));
-                if (r.anim > 0.005f) {
-                    GlassUi.drawRoundedHorizontalGradient(context, trackX, trackY, Math.max(trackH, trackW * r.anim), trackH, 1.75f,
-                            GlassUi.applyAlpha(0xFF000000 | accentDark, rowAlpha),
-                            GlassUi.applyAlpha(0xFF000000 | accentBright, rowAlpha));
+                        GlassUi.drawText(context, this.textRenderer, val, trackX - vw - 5f, ry + 6.6f,
+                                GlassUi.applyAlpha(0xFF9EA9BC, rowAlpha), 0.57f);
+                        GlassUi.drawRoundedRect(context, trackX, trackY, trackW, trackH, 1.75f, GlassUi.applyAlpha(0xFF181C28, rowAlpha));
+                        if (r.anim > 0.005f) {
+                            GlassUi.drawRoundedHorizontalGradient(context, trackX, trackY, Math.max(trackH, trackW * r.anim), trackH, 1.75f,
+                                    GlassUi.applyAlpha(0xFF000000 | accentDark, rowAlpha),
+                                    GlassUi.applyAlpha(0xFF000000 | accentBright, rowAlpha));
+                        }
+                        GlassUi.drawCircle(context, trackX + trackW * r.anim, trackY + trackH * 0.5f, 3.0f,
+                                GlassUi.applyAlpha(0xFFFFFFFF, rowAlpha));
+                    }
                 }
-                GlassUi.drawCircle(context, trackX + trackW * r.anim, trackY + trackH * 0.5f, 3.0f,
-                        GlassUi.applyAlpha(0xFFFFFFFF, rowAlpha));
             }
+            ry += h + ROW_GAP;
         }
 
         context.disableScissor();
@@ -308,6 +337,42 @@ private void initRows() {
             float thumbY = viewportY + (scrollY / maxScroll) * (viewportH - thumbH);
             GlassUi.drawRoundedRect(context, sbX, viewportY, 2.0f, viewportH, 1f, GlassUi.applyAlpha(0x18FFFFFF, rowAlpha));
             GlassUi.drawRoundedRect(context, sbX, thumbY, 2.0f, thumbH, 1f, GlassUi.applyAlpha(0xCC000000 | accentBright, rowAlpha));
+        }
+    }
+
+    private void renderPresetBar(DrawContext ctx, int mx, int my, float alpha, int accent, int accentBright, int accentDark) {
+        int count = SnowlessConfig.IMPACT_PRESET_NAMES.length;
+        int cur = Math.floorMod(SnowlessClient.CONFIG.impactPreset, count);
+        float barX = PANEL_X + 7f;
+        float barY = PANEL_Y + HEADER_H + 2f;
+        float totalW = PANEL_W - 14f;
+        float gap = 3.0f;
+        float btnW = (totalW - gap * (count - 1)) / count;
+        float btnH = PRESET_BAR_H - 3f;
+
+        for (int i = 0; i < count; i++) {
+            float bx = barX + i * (btnW + gap);
+            boolean active = (i == cur);
+            boolean hov = !closing && isInside(mx, my, bx, barY, btnW, btnH);
+
+            if (active) {
+                GlassUi.drawRoundedHorizontalGradient(ctx, bx, barY, btnW, btnH, 4.2f,
+                        GlassUi.applyAlpha(0x52000000 | accentDark, alpha),
+                        GlassUi.applyAlpha(0x78000000 | accent, alpha));
+                GlassUi.drawRoundedOutline(ctx, bx, barY, btnW, btnH, 4.2f, 0.75f,
+                        GlassUi.applyAlpha(0xCC000000 | accentBright, alpha));
+            } else {
+                GlassUi.drawRoundedRect(ctx, bx, barY, btnW, btnH, 4.2f,
+                        GlassUi.applyAlpha(hov ? 0xB81D2436 : 0x80131722, alpha));
+                GlassUi.drawRoundedOutline(ctx, bx, barY, btnW, btnH, 4.2f, 0.6f,
+                        GlassUi.applyAlpha(hov ? 0x36FFFFFF : 0x16FFFFFF, alpha));
+            }
+
+            String lbl = Lang.pick(SnowlessConfig.IMPACT_PRESET_NAMES, Lang.IMPACT_PRESET_EN, i);
+            if (lbl.length() > 8) lbl = lbl.substring(0, 7) + ".";
+            float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.54f);
+            GlassUi.drawText(ctx, this.textRenderer, lbl, bx + (btnW - tw) * 0.5f, barY + 5.1f,
+                    GlassUi.applyAlpha(active ? 0xFFFFFFFF : 0xFF9EAAC0, alpha), 0.54f);
         }
     }
 
@@ -334,29 +399,45 @@ private void initRows() {
             return true;
         }
 
-        float viewportY = PANEL_Y + HEADER_H + 4f;
-        float viewportH = Math.max(20f, panelH - HEADER_H - 9f);
+        // Клик по панели быстрых шаблонов
+        int count = SnowlessConfig.IMPACT_PRESET_NAMES.length;
+        float barX = PANEL_X + 7f;
+        float barY = PANEL_Y + HEADER_H + 2f;
+        float totalW = PANEL_W - 14f;
+        float gap = 3.0f;
+        float btnW = (totalW - gap * (count - 1)) / count;
+        float btnH = PRESET_BAR_H - 3f;
+        if (isInside(mouseX, mouseY, barX, barY, totalW, btnH)) {
+            for (int i = 0; i < count; i++) {
+                float bx = barX + i * (btnW + gap);
+                if (isInside(mouseX, mouseY, bx, barY, btnW, btnH)) {
+                    SnowlessClient.CONFIG.applyImpactPreset(i);
+                    return true;
+                }
+            }
+        }
+
+        float viewportY = getViewportTop();
+        float viewportH = Math.max(20f, panelH - (viewportY - PANEL_Y) - 5f);
         if (!isInside(mouseX, mouseY, PANEL_X, viewportY, PANEL_W, viewportH)) return true;
 
         float maxScroll = Math.max(0f, getContentHeight() - viewportH);
         float rx = PANEL_X + 7f;
         float rw = PANEL_W - (maxScroll > 1f ? 17f : 14f);
-        float startY = viewportY + 1f - scrollY;
+        float ry = viewportY + 1f - scrollY;
 
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            float ry = startY + i * (ROW_H + ROW_GAP);
-            if (isInside(mouseX, mouseY, rx, ry, rw, ROW_H)) {
+        for (Row r : rows) {
+            float h = rowHeight(r);
+            if (r.type != RowType.HEADER && isInside(mouseX, mouseY, rx, ry, rw, h)) {
                 if (r.type == RowType.TOGGLE) {
                     r.boolSet.accept(!r.boolGet.getAsBoolean());
-                } else if (r.type == RowType.PRESET && r.onClick != null) {
-                    r.onClick.run();
                 } else if (r.type == RowType.SLIDER) {
                     dragging = r;
                     updateSlider(r, mouseX);
                 }
                 return true;
             }
+            ry += h + ROW_GAP;
         }
         return true;
     }
