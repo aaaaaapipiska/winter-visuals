@@ -196,6 +196,8 @@ public class SnowlessConfig {
 
     // Программы: Impact Mode
     public int impactPreset = 0;
+    public boolean impactOfflineMode = false;
+    public boolean impactTargetMobs = true;
     public boolean impactOverlayHud = true;
     public float impactSmooth = 0.72f;
     public float impactSens = 1.15f;

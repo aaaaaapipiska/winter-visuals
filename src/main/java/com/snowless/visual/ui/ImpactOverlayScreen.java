@@ -86,7 +86,7 @@ public class ImpactOverlayScreen extends Screen {
         initRows();
     }
 
-    private void initRows() {
+private void initRows() {
         SnowlessConfig c = SnowlessClient.CONFIG;
         rows.add(Row.toggle("Активен (" + SnowlessClient.getKeyDisplayName(c.keyImpact) + ")",
                 ImpactModeController::isEnabled,
@@ -95,6 +95,8 @@ public class ImpactOverlayScreen extends Screen {
                         ImpactModeController.toggle(MinecraftClient.getInstance());
                     }
                 }));
+        rows.add(Row.toggle("ОФЛАЙН", () -> c.impactOfflineMode, v -> { c.impactOfflineMode = v; c.save(); }));
+        rows.add(Row.toggle("Цели: мобы", () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
         rows.add(Row.preset("Настройки",
                 () -> c.applyImpactPreset((c.impactPreset + 1) % SnowlessConfig.IMPACT_PRESET_NAMES.length),
                 c::getImpactPresetName));

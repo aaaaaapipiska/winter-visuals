@@ -454,6 +454,16 @@ public class ClickGuiScreen extends Screen {
 
         items.add(Item.toggle("Impact Mode", "Impact Mode", Category.PROGRAMS, ImpactModeController::isEnabled,
                 v -> { if (v != ImpactModeController.isEnabled()) ImpactModeController.toggle(MinecraftClient.getInstance()); }));
+                items.add(Item.toggle("ОФЛАЙН", "OFFLINE", Category.PROGRAMS,
+                () -> c.impactOfflineMode, v -> { c.impactOfflineMode = v; c.save(); }));
+        items.add(Item.toggle("Impact: цели мобы", "Impact: Target Mobs", Category.PROGRAMS,
+                () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
+        items.add(Item.toggle("Impact: автокомбо", "Impact: Auto-Combo", Category.PROGRAMS,
+                () -> c.impactAutoAttack, v -> { c.impactAutoAttack = v; c.save(); }));
+        items.add(Item.toggle("Impact: автокрит", "Impact: Auto-Crit", Category.PROGRAMS,
+                () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
+        items.add(Item.toggle("Impact: перекрит", "Impact: Recrit", Category.PROGRAMS,
+                () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
         items.add(Item.expand("Пресет Impact Mode", "Impact Preset", Category.PROGRAMS, null, null,
                 d -> c.applyImpactPreset(c.impactPreset + d), c::getImpactPresetName, null, null));
         items.add(Item.slider("Скорость доводки", "Aim Smooth", Category.PROGRAMS,
