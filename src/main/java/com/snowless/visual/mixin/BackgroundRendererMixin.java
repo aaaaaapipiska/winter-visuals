@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.util.XRayController;
 import net.minecraft.block.enums.CameraSubmersionType;
 import net.minecraft.client.render.BackgroundRenderer;
 import net.minecraft.client.render.Camera;
@@ -21,6 +22,7 @@ public class BackgroundRendererMixin {
             Camera camera, float tickDelta, ClientWorld world, int clampedViewDistance, float skyDarkness,
             CallbackInfoReturnable<Vector4f> cir
     ) {
+        if (XRayController.isEnabled()) return;
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customFog) return;
         if (camera.getSubmersionType() != CameraSubmersionType.NONE) return;
 
@@ -37,8 +39,23 @@ public class BackgroundRendererMixin {
             float viewDistance, boolean thickFog, float tickDelta,
             CallbackInfoReturnable<Fog> cir
     ) {
+        CameraSubmersionType submersion = camera.getSubmersionType();
+
+        // Убираем туман при включённом X-Ray
+        if (XRayController.isEnabled()) {
+            cir.setReturnValue(new Fog(viewDistance * 4.0f, viewDistance * 8.0f, FogShape.SPHERE, color.x, color.y, color.z, 0.0f));
+            return;
+        }
+
+        // Убираем туман в воде и в лаве
+        if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.clearLiquidFog
+                && (submersion == CameraSubmersionType.WATER || submersion == CameraSubmersionType.LAVA)) {
+            cir.setReturnValue(new Fog(viewDistance * 4.0f, viewDistance * 8.0f, FogShape.SPHERE, color.x, color.y, color.z, 0.0f));
+            return;
+        }
+
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customFog) return;
-        if (camera.getSubmersionType() != CameraSubmersionType.NONE) return;
+        if (submersion != CameraSubmersionType.NONE) return;
 
         int rgb = SnowlessClient.CONFIG.getFogColor();
         float r = ((rgb >> 16) & 0xFF) / 255.0f;

@@ -2,7 +2,6 @@ package com.snowless.visual.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.snowless.visual.ui.Lang;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.CloudRenderMode;
@@ -18,52 +17,145 @@ public class SnowlessConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("snowless.json");
 
-    public static class HudWidgetConfig {
-        public boolean enabled = true;
-        public float xPct = 0.015f;
-        public float yPct = 0.015f;
-        public float scale = 1.0f;
-        public int color = 0xCC33C8FF;
+    public static final String[] UI_ACCENT_NAMES = {
+            "Красный", "Голубой", "Синий", "Фиолет", "Розовый", "Мята", "Оранж", "Белый"
+    };
+    public static final int[] UI_ACCENT_COLORS = {
+            0xFF334B, 0x33C8FF, 0x3B7BFF, 0xA855FF, 0xFF54B0, 0x35F5BE, 0xFF8C33, 0xEBF2FA
+    };
 
-        public HudWidgetConfig() {}
+    public static final String[] INV_COLOR_NAMES = {
+            "Чёрный", "Графит", "Красный", "Синий", "Фиолет", "Голубой", "Мята"
+    };
+    public static final int[] INV_COLORS = {
+            0x0E1015, 0x1D2028, 0x2B1117, 0x101B30, 0x1F1230, 0x102530, 0x102922
+    };
 
-        public HudWidgetConfig(boolean enabled, float xPct, float yPct, float scale, int color) {
-            this.enabled = enabled;
-            this.xPct = xPct;
-            this.yPct = yPct;
-            this.scale = scale;
-            this.color = color;
-        }
+    public static final String[] CROSSHAIR_COLOR_NAMES = {
+            "Белый", "Красный", "Голубой", "Синий", "Фиолет", "Мята", "Жёлтый", "Чёрный"
+    };
+    public static final int[] CROSSHAIR_COLORS = {
+            0xFFFFFF, 0xFF2E46, 0x33D4FF, 0x3B7BFF, 0xB466FF, 0x38FFBE, 0xFFE44D, 0x101218
+    };
 
-        public float getScale() { return Math.max(0.55f, Math.min(1.55f, scale)); }
-        public float getXPct() { return Math.max(0.0f, Math.min(1.0f, xPct)); }
-        public float getYPct() { return Math.max(0.0f, Math.min(1.0f, yPct)); }
-        public int getRgb() { return color & 0x00FFFFFF; }
-        public float getOpacity() { return Math.max(0.10f, ((color >>> 24) & 0xFF) / 255.0f); }
-    }
+    public static final String[] COSMETIC_COLOR_NAMES = {
+            "Лёд", "Белый", "Золото", "Рубин", "Аметист", "Сапфир", "Мята", "Неон", "Закат", "Тьма"
+    };
+    public static final int[] COSMETIC_COLORS = {
+            0x52D0FF, 0xF4F8FF, 0xFFD452, 0xFF3352, 0xB466FF, 0x3370FF, 0x38FFBE, 0xFF54C8, 0xFF7A33, 0x1A1E2B
+    };
 
-    public static final String[] WINGS_STYLE_NAMES = {"Без крыльев", "Ангел", "Демон", "Кристалл", "Феникс"};
-    public static final String[] HAT_STYLE_NAMES = {"Без шляпы", "China Hat", "Нимб", "Корона", "Рога"};
-    public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
-    public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Катана", "Клеймор", "Кинжал", "Коса"};
-    public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Кристалл", "Рубин", "Изумруд", "Космос"};
-    public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки"};
-    public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад"};
-    public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "HMI"};
-    public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
-    public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
-    public static final String[] PARTICLE_STYLE_NAMES = {"Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"};
-    public static final String[] OPT_PRESET_NAMES = {"Картошка", "Низкие", "Средние", "Супер"};
-    public static final String[] IMPACT_PRESET_NAMES = {"Рекоменд.", "Легит", "Агрессив"};
-    public static final String[] VANILLA_PARTICLES_NAMES = {"Выкл", "Минимум", "Все"};
-    public static final String[] VISUAL_QUALITY_NAMES = {"Низкое", "Среднее", "Высокое"};
-    public static final String[] TIME_MODE_NAMES = {"Сервер", "День", "Ночь", "Закат", "Рассвет"};
-    public static final String[] SHADER_PRESET_NAMES = {"Выкл", "Яркий PvP", "Закат", "Лёд", "Кино"};
-    public static final String[] HIT_SOUND_NAMES = {"Выкл", "Кристалл", "Колокол", "Щелчок", "Басс"};
-    public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
-    public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom"};
+    public static final String[] WINGS_STYLE_NAMES = {
+            "Без крыльев", "Ангел", "Демон", "Кристалл", "Феникс"
+    };
+    public static final String[] HAT_STYLE_NAMES = {
+            "Без шляпы", "China Hat", "Нимб", "Корона", "Рога"
+    };
+    public static final String[] CAPE_STYLE_NAMES = {
+            "Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"
+    };
+    public static final String[] SWORD_STYLE_NAMES = {
+            "Стандарт", "Катана", "Клеймор", "Кинжал", "Коса"
+    };
+    public static final String[] APPLE_STYLE_NAMES = {
+            "Стандарт", "Кристалл", "Рубин", "Изумруд", "Космос"
+    };
 
-    public boolean english = false;
+    public static final String[] TARGET_ESP_STYLE_NAMES = {
+            "Сферы", "Молнии", "Кристаллы", "Звезда"
+    };
+
+    public static final String[] KILL_EFFECT_STYLE_NAMES = {
+            "Молния", "Луч света", "Распад"
+    };
+
+    public static final String[] SWING_STYLE_NAMES = {
+            "Default", "Mode 1", "Mode 2", "HMI"
+    };
+
+    public static final String[] TRAIL_MODE_NAMES = {
+            "Полоса", "Голограммы", "Частицы"
+    };
+
+    public static final String[] TRAIL_PARTICLE_NAMES = {
+            "Снежинки", "Звёзды", "Цветочки"
+    };
+
+    public static final String[] OPT_PRESET_NAMES = {
+            "Картошка", "Низкие", "Средние", "Супер"
+    };
+
+    public static final String[] IMPACT_PRESET_NAMES = {
+            "Рекоменд.", "Легит", "Агрессив"
+    };
+
+    public static final String[] VANILLA_PARTICLES_NAMES = {
+            "Выкл", "Минимум", "Все"
+    };
+
+    public static final String[] VISUAL_QUALITY_NAMES = {
+            "Низкое", "Среднее", "Высокое"
+    };
+
+    public static final String[] FOG_COLOR_NAMES = {
+            "Буря", "Лёд", "Сумрак", "Пепел", "Багровый", "Бездна"
+    };
+    public static final int[] FOG_COLORS = {
+            0x1C283B, 0x304D6B, 0x261B3B, 0x292E36, 0x3A1925, 0x0D121E
+    };
+
+    public static final String[] TIME_MODE_NAMES = {
+            "Сервер", "День", "Ночь"
+    };
+
+    public static final String[] PALETTE_NAMES = {
+            "Голубо-белый", "Красно-чёрный", "Мятно-жёлтый", "Неон", "Закат", "Север"
+    };
+    public static final int[] PALETTE_START = {
+            0x38C6FF, 0xFF1F3D, 0x38FFBE, 0x8A3DFF, 0xFF551A, 0x00F0FF
+    };
+    public static final int[] PALETTE_END = {
+            0xF2FAFF, 0x160910, 0xFFE84D, 0xFF4DC4, 0xFFD24D, 0x6B4DFF
+    };
+
+    public static final String[] HIT_COLOR_NAMES = {
+            "Красный", "Чёрный", "Синий", "Белый", "Фиолет", "Мята"
+    };
+    public static final int[] HIT_COLORS = {
+            0xFF2438, 0x0A0C12, 0x2E7BFF, 0xFFFFFF, 0xA855FF, 0x38FFBE
+    };
+
+    public static final String[] PARTICLE_STYLE_NAMES = {
+            "Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"
+    };
+
+    public static final String[] PARTICLE_COLOR_NAMES = {
+            "Голубой", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир", "Розовый", "Лайм"
+    };
+    public static final int[] PARTICLE_COLORS = {
+            0x45D6FF, 0xFFFFFF, 0xB87AFF, 0xFF4567, 0x42FFD0, 0xFFD452, 0x3B7BFF, 0xFF70C8, 0x8BFF4D
+    };
+
+    public static final String[] TRAIL_COLOR_NAMES = {
+            "Голубой", "Белый", "Аметист", "Рубин", "Мята", "Золото", "Сапфир"
+    };
+    public static final int[] TRAIL_COLORS = {
+            0x45D6FF, 0xF2F7FF, 0xA86BFF, 0xFF3D5E, 0x3BFFBE, 0xFFCA4A, 0x3370FF
+    };
+
+    public static final String[] HEART_COLOR_NAMES = {
+            "Красный", "Малина", "Голубой", "Фиолет", "Мята", "Розовый", "Золото", "Белый"
+    };
+    public static final int[] HEART_COLORS = {
+            0xFF3044, 0xE61C5D, 0x36D0FF, 0xA855FF, 0x35F5BE, 0xFF66B8, 0xFFD452, 0xF2F6FF
+    };
+
+    public static final String[] HUNGER_COLOR_NAMES = {
+            "Янтарь", "Оранж", "Золото", "Голубой", "Красный", "Фиолет", "Мята", "Белый"
+    };
+    public static final int[] HUNGER_COLORS = {
+            0xD9822B, 0xFF7A33, 0xFFD24A, 0x38C6FF, 0xFF3D5E, 0xA855FF, 0x38FFBE, 0xEDF4FF
+    };
 
     // Бинды клавиш
     public int keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
@@ -72,123 +164,17 @@ public class SnowlessConfig {
     public int keyInspect = GLFW.GLFW_KEY_V;
     public int keySwap = GLFW.GLFW_KEY_R;
     public int keyZoom = GLFW.GLFW_KEY_C;
-    public int keyCrushAura = GLFW.GLFW_KEY_X;
-    public int keyFlexAura = GLFW.GLFW_KEY_Z;
-    public int keyTargetCd = GLFW.GLFW_KEY_LEFT_ALT;
-    public int keyTargetInv = GLFW.GLFW_KEY_B;
-    public int keyAdvisor = GLFW.GLFW_KEY_GRAVE_ACCENT;
+    public int keyXray = GLFW.GLFW_KEY_X;
 
-    // Палитры ARGB
-    public int uiAccentColor = 0xFF3B82FF;
-    public int menuGlassColor = 0xDC0C0F16;
-    public int inventoryColor = 0xEA0E1015;
-    public int crosshairColor = 0xFFFFFFFF;
-    public int heartColor = 0xFFFF2B4A;
-    public int hungerColor = 0xFFFF9C38;
-
-    public int trailColor = 0xFF45D6FF;
-    public int targetEspColor = 0xFF45D6FF;
-    public int landingWaveColor = 0xFF45D6FF;
-    public int particleColor = 0xFF45D6FF;
-    public int arrowSmokeColor = 0xFFFFFFFF;
-    public int fogColor = 0xFF1C283B;
-    public int blockColorStart = 0xFF38C6FF;
-    public int blockColorEnd = 0xFFF2FAFF;
-    public int hitColorArgb = 0xFFFF2438;
-
-    public int wingsColor = 0xFF52D0FF;
-    public int hatColor = 0xFF52D0FF;
-    public int capeColor = 0xFF52D0FF;
-    public int swordColor = 0xFF52D0FF;
-    public int appleColor = 0xFFFFD452;
-
-    // Погода и своё небо
-    public boolean weatherEnabled = true;
-    public int weatherMode = 0;
-    public float weatherIntensity = 0.85f;
-    public boolean weatherScreenEffects = true;
-    public boolean snowFootprints = true;
-    public boolean weatherSounds = true;
-
-    public boolean customSky = true;
-    public int skyMode = 0;
-    public int skySolidColor = 0xFF1A2847;
-    public int skyGradColor1 = 0xFF6BCBFF;
-    public int skyGradColor2 = 0xFF4A6BFF;
-    public int skyGradColor3 = 0xFF111833;
-
-    // Неоновая обводка руки
-    public boolean handOutline = false;
-    public int handOutlineColor = 0xFF52D0FF;
-    public float handOutlineWidth = 1.6f;
-
-    // Интерфейс, HUD, советник и инвентарь
-    public boolean hud = true;
-    public float hudGlobalScale = 1.0f;
-    public boolean hudWatermark = true;
-    public boolean hudHotkeys = true;
-    public boolean hudCooldowns = true;
-    public boolean hudPotions = true;
-    public boolean hudAdvisor = true;
-    public boolean hudTargetCooldowns = true;
-    public boolean targetHudArmorPct = true;
-    public boolean ctrlQuickMove = true;
-    public boolean shulkerPreview = true;
-
-    public HudWidgetConfig widgetWatermark = new HudWidgetConfig(true, 0.012f, 0.015f, 1.0f, 0xCC3B82FF);
-    public HudWidgetConfig widgetHotkeys = new HudWidgetConfig(true, 0.012f, 0.135f, 1.0f, 0xCC3B82FF);
-    public HudWidgetConfig widgetCooldowns = new HudWidgetConfig(true, 0.340f, 0.015f, 1.0f, 0xCC3B82FF);
-    public HudWidgetConfig widgetPotions = new HudWidgetConfig(true, 0.985f, 0.015f, 1.0f, 0xCC3B82FF);
-    public HudWidgetConfig widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
-    public HudWidgetConfig widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
-    public HudWidgetConfig widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
-
-    public boolean customCrosshair = true;
-    public boolean customInventory = true;
-    public boolean customHearts = true;
-    public boolean customHunger = true;
-    public boolean showSaturation = true;
-    public float zoomFovFactor = 0.25f;
-
-    // Видео
-    public boolean aspect43 = false;
-    public float videoSaturation = 1.35f;
-    public float videoContrast = 1.04f;
-    public float videoBrightness = 1.02f;
-    public int videoShaderPreset = 0;
-    public boolean videoVignette = false;
-    public int timeMode = 0;
-    public boolean stormMood = false;
-
-    // Звук
-    public boolean snowSteps = true;
-    public float snowStepVolume = 0.24f;
-    public int hitSoundStyle = 0;
-    public float hitSoundVolume = 0.45f;
-    public boolean uiClickSounds = true;
-
-    // Программы: FlexAura
-    public boolean flexAura = false;
-    public float flexRange = 2.90f;
-    public float flexScanRange = 4.2f;
-    public float flexFov = 110.0f;
-    public float flexSmooth = 0.72f;
-    public boolean flexSmartTiming = true;
-    public boolean flexMotionSync = true;
-    public boolean flexLineCheck = true;
-    public boolean flexEntityFilter = true;
-    public boolean flexPauseOnUse = true;
-    public boolean flexTargetMobs = false;
-
-    // Программы: Impact Mode
+    // Impact Mode
     public int impactPreset = 0;
     public boolean impactOverlayHud = true;
-    public float impactSmooth = 0.72f;
-    public float impactSens = 1.15f;
-    public int impactReactionMs = 55;
-    public float impactRange = 4.2f;
-    public float impactFov = 115.0f;
-    public float impactOverrideThreshold = 50.0f;
+    public float impactSmooth = 0.84f;            // 0.20 .. 1.00
+    public float impactSens = 1.45f;              // 0.50 .. 2.50
+    public int impactReactionMs = 25;             // 0 .. 250 мс
+    public float impactRange = 4.5f;              // 3.0 .. 6.0 блоков
+    public float impactFov = 145.0f;              // 30 .. 180 градусов
+    public float impactOverrideThreshold = 60.0f; // 15 .. 120 импульс мыши
     public boolean impactAutoAttack = true;
     public boolean impactAutoCrit = true;
     public boolean impactRecrit = true;
@@ -198,63 +184,93 @@ public class SnowlessConfig {
     public boolean impactPauseOnUse = true;
     public boolean impactKnockbackPause = true;
 
-    // Программы: Crush Aura и помощники
-    public boolean crushAura = false;
-    public float crushAuraFov = 32.0f;
-    public float crushAuraRange = 2.90f;
-    public float crushAuraMinCd = 0.88f;
-    public boolean crushAuraMoveFix = true;
-    public boolean crushAuraWallCheck = true;
-    public boolean crushAuraSmartCrit = true;
+    // Меню и экран
+    public int uiAccentIndex = 0;
+    public boolean aspect43 = false;
+    public boolean menuCameraTurn = true;
 
+    // Помощь новичкам и FunTime
     public boolean autoCritHold = true;
     public boolean smartCrits = true;
     public boolean bowTrajectory = true;
     public boolean arrowSmokeTrail = true;
+    public int arrowSmokeColorIndex = 1;
     public boolean potionTrajectory = true;
     public boolean funtimeHelpers = true;
+
+    // Свап-колесо и Авто-тотем
     public boolean autoTotem = true;
     public float autoTotemHealth = 7.0f;
     public boolean autoTotemOnFall = true;
     public String preferredTotemName = "";
-    public boolean autoSprint = true;
 
-    // Камера и визуалы
-    public boolean menuCameraTurn = false;
+    // Интерфейс, статус-бары и зум
+    public boolean hud = true;
+    public boolean customCrosshair = true;
+    public int crosshairColorIndex = 0;
+    public boolean customInventory = true;
+    public int inventoryColorIndex = 0;
+    public boolean customStatusBars = true;
+    public int heartColorIndex = 0;
+    public int hungerColorIndex = 0;
+    public boolean showSaturation = true;
+    public float zoomFovFactor = 0.25f; // 0.12 (8x) .. 0.50 (2x)
+
+    // Камера осмотра
     public boolean inspectCamera = true;
     public float inspectDistance = 3.5f;
 
+    // Волна при приземлении
     public boolean landingWave = true;
     public float landingWaveRadius = 3.0f;
     public float landingWaveOpacity = 0.75f;
+    public int landingWaveColorIndex = 0;
 
+    // Косметика
     public int wingsStyle = 0;
+    public int wingsColorIndex = 0;
     public float wingsScale = 1.0f;
-    public int hatStyle = 1;
-    public float hatOpacity = 0.85f;
-    public int capeStyle = 0;
-    public int swordStyle = 0;
-    public int appleStyle = 0;
 
+    public int hatStyle = 1;
+    public int hatColorIndex = 0;
+    public float hatOpacity = 0.85f;
+
+    public int capeStyle = 0;
+    public int capeColorIndex = 0;
+
+    public int swordStyle = 0;
+    public int swordColorIndex = 0;
+
+    public int appleStyle = 0;
+    public int appleColorIndex = 2;
+
+    // Тропа за игроком
     public boolean playerTrail = true;
     public int trailMode = 0;
+    public int trailColorIndex = 0;
     public float trailHologramInterval = 0.35f;
     public int trailParticleShape = 0;
 
+    // Таргет и убийства
     public boolean targetEsp = true;
-    public int targetEspStyle = 4;
+    public int targetEspStyle = 0;
+    public int targetEspColorIndex = 0;
     public boolean killEffect = true;
     public int killEffectStyle = 0;
 
+    // Пёрлы, удары, бег
     public boolean pearlTrajectory = true;
     public boolean pearlTrails = true;
     public int hitCrystalCount = 5;
+    public boolean autoSprint = true;
 
+    // Руки, анимации меча и Small-режимы
     public boolean viewModel = true;
     public float handDistance = 0.28f;
     public float handScale = 0.80f;
     public boolean customSwing = true;
     public int swingStyle = 0;
+
     public boolean noFireOverlay = false;
     public boolean smallFire = true;
     public boolean renderShield = true;
@@ -262,15 +278,39 @@ public class SnowlessConfig {
     public boolean renderTotem = true;
     public boolean smallTotem = true;
 
+    // Мир, туман, пещеры, X-Ray и данжи
+    public boolean fullbright = true;
+    public boolean clearLiquidFog = true;
+    public boolean structureTracker = true;
+    public boolean xrayShowDungeons = true;
+    public boolean xrayHideCoal = false;
+    public boolean xrayHideCopper = true;
+    public boolean xrayHideIron = false;
+    public boolean xrayHideGold = false;
+    public boolean xrayHideRedstone = false;
+    public boolean xrayHideLapis = false;
+    public boolean xrayHideQuartz = false;
+
+    public boolean customSky = true;
     public boolean customFog = true;
     public float fogStartPct = 0.42f;
     public float fogEndPct = 0.92f;
+    public boolean stormMood = true;
+    public int fogColorIndex = 0;
+    public int timeMode = 0;
     public boolean whiteCrystals = true;
     public int particleStyle = 0;
+    public int particleColorIndex = 0;
     public int ambientParticleCount = 32;
-    public boolean blockOverlay = true;
-    public boolean hitColor = true;
+    public boolean snowSteps = true;
 
+    // Рендер
+    public boolean blockOverlay = true;
+    public int blockPaletteIndex = 0;
+    public boolean hitColor = true;
+    public int hitColorIndex = 0;
+
+    // Оптимизация и FPS
     public int optPreset = 2;
     public boolean fogCulling = true;
     public boolean frustumCulling = true;
@@ -282,79 +322,143 @@ public class SnowlessConfig {
     public boolean vanillaClouds = false;
     public int biomeBlend = 1;
 
-    // Пресеты
-    public String getImpactPresetName() { return Lang.pick(IMPACT_PRESET_NAMES, Lang.IMPACT_PRESET_EN, impactPreset); }
+    public String getImpactPresetName() {
+        return IMPACT_PRESET_NAMES[Math.floorMod(impactPreset, IMPACT_PRESET_NAMES.length)];
+    }
 
     public void applyImpactPreset(int preset) {
         this.impactPreset = Math.floorMod(preset, IMPACT_PRESET_NAMES.length);
         switch (this.impactPreset) {
             case 0 -> {
-                this.impactSmooth = 0.72f; this.impactSens = 1.15f; this.impactReactionMs = 55;
-                this.impactRange = 4.2f; this.impactFov = 115.0f; this.impactOverrideThreshold = 50.0f;
-                this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
-                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
-                this.impactPauseOnUse = true; this.impactKnockbackPause = true;
+                this.impactSmooth = 0.84f;
+                this.impactSens = 1.45f;
+                this.impactReactionMs = 25;
+                this.impactRange = 4.5f;
+                this.impactFov = 145.0f;
+                this.impactOverrideThreshold = 60.0f;
+                this.impactAutoAttack = true;
+                this.impactAutoCrit = true;
+                this.impactRecrit = true;
+                this.impactAntiBot = true;
+                this.impactOrganicNoise = true;
+                this.impactWallCheck = true;
+                this.impactPauseOnUse = true;
+                this.impactKnockbackPause = true;
             }
             case 1 -> {
-                this.impactSmooth = 0.62f; this.impactSens = 1.00f; this.impactReactionMs = 75;
-                this.impactRange = 3.8f; this.impactFov = 95.0f; this.impactOverrideThreshold = 42.0f;
-                this.impactAutoAttack = false; this.impactAutoCrit = true; this.impactRecrit = true;
-                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
-                this.impactPauseOnUse = true; this.impactKnockbackPause = true;
+                this.impactSmooth = 0.66f;
+                this.impactSens = 1.05f;
+                this.impactReactionMs = 70;
+                this.impactRange = 4.0f;
+                this.impactFov = 110.0f;
+                this.impactOverrideThreshold = 42.0f;
+                this.impactAutoAttack = false;
+                this.impactAutoCrit = true;
+                this.impactRecrit = true;
+                this.impactAntiBot = true;
+                this.impactOrganicNoise = true;
+                this.impactWallCheck = true;
+                this.impactPauseOnUse = true;
+                this.impactKnockbackPause = true;
             }
             case 2 -> {
-                this.impactSmooth = 0.90f; this.impactSens = 1.65f; this.impactReactionMs = 45;
-                this.impactRange = 4.8f; this.impactFov = 150.0f; this.impactOverrideThreshold = 75.0f;
-                this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
-                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
-                this.impactPauseOnUse = true; this.impactKnockbackPause = false;
+                this.impactSmooth = 0.96f;
+                this.impactSens = 2.05f;
+                this.impactReactionMs = 0;
+                this.impactRange = 5.2f;
+                this.impactFov = 180.0f;
+                this.impactOverrideThreshold = 85.0f;
+                this.impactAutoAttack = true;
+                this.impactAutoCrit = true;
+                this.impactRecrit = true;
+                this.impactAntiBot = true;
+                this.impactOrganicNoise = true;
+                this.impactWallCheck = true;
+                this.impactPauseOnUse = true;
+                this.impactKnockbackPause = false;
             }
         }
         save();
     }
+
+    public float getImpactSmooth() { return Math.max(0.20f, Math.min(1.00f, impactSmooth)); }
+    public float getImpactSens() { return Math.max(0.50f, Math.min(2.50f, impactSens)); }
+    public int getImpactReactionMs() { return Math.max(0, Math.min(250, impactReactionMs)); }
+    public float getImpactRange() { return Math.max(3.0f, Math.min(6.0f, impactRange)); }
+    public float getImpactFov() { return Math.max(30.0f, Math.min(180.0f, impactFov)); }
+    public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
+
+    public int getTrailMode() { return Math.floorMod(trailMode, TRAIL_MODE_NAMES.length); }
+    public String getTrailModeName() { return TRAIL_MODE_NAMES[getTrailMode()]; }
+    public float getTrailHologramInterval() { return Math.max(0.15f, Math.min(1.50f, trailHologramInterval)); }
+    public int getTrailParticleShape() { return Math.floorMod(trailParticleShape, TRAIL_PARTICLE_NAMES.length); }
+    public String getTrailParticleShapeName() { return TRAIL_PARTICLE_NAMES[getTrailParticleShape()]; }
 
     public void applyOptimizationPreset(int preset) {
         this.optPreset = Math.floorMod(preset, OPT_PRESET_NAMES.length);
         switch (this.optPreset) {
             case 0 -> {
-                this.fogCulling = true; this.frustumCulling = true; this.occlusionCulling = true;
-                this.fogStartPct = 0.32f; this.fogEndPct = 0.84f; this.entityDistancePct = 0.45f;
-                this.visualQuality = 0; this.ambientParticleCount = 14; this.hitCrystalCount = 3;
-                this.vanillaParticlesMode = 0; this.entityShadows = false; this.vanillaClouds = false; this.biomeBlend = 0;
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = true;
+                this.fogStartPct = 0.32f;
+                this.fogEndPct = 0.84f;
+                this.entityDistancePct = 0.45f;
+                this.visualQuality = 0;
+                this.ambientParticleCount = 14;
+                this.hitCrystalCount = 3;
+                this.vanillaParticlesMode = 0;
+                this.entityShadows = false;
+                this.vanillaClouds = false;
+                this.biomeBlend = 0;
             }
             case 1 -> {
-                this.fogCulling = true; this.frustumCulling = true; this.occlusionCulling = true;
-                this.fogStartPct = 0.38f; this.fogEndPct = 0.88f; this.entityDistancePct = 0.65f;
-                this.visualQuality = 0; this.ambientParticleCount = 24; this.hitCrystalCount = 4;
-                this.vanillaParticlesMode = 1; this.entityShadows = false; this.vanillaClouds = false; this.biomeBlend = 1;
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = true;
+                this.fogStartPct = 0.38f;
+                this.fogEndPct = 0.88f;
+                this.entityDistancePct = 0.65f;
+                this.visualQuality = 0;
+                this.ambientParticleCount = 24;
+                this.hitCrystalCount = 4;
+                this.vanillaParticlesMode = 1;
+                this.entityShadows = false;
+                this.vanillaClouds = false;
+                this.biomeBlend = 1;
             }
             case 2 -> {
-                this.fogCulling = true; this.frustumCulling = true; this.occlusionCulling = true;
-                this.fogStartPct = 0.45f; this.fogEndPct = 0.93f; this.entityDistancePct = 0.85f;
-                this.visualQuality = 1; this.ambientParticleCount = 38; this.hitCrystalCount = 5;
-                this.vanillaParticlesMode = 1; this.entityShadows = true; this.vanillaClouds = false; this.biomeBlend = 2;
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = true;
+                this.fogStartPct = 0.45f;
+                this.fogEndPct = 0.93f;
+                this.entityDistancePct = 0.85f;
+                this.visualQuality = 1;
+                this.ambientParticleCount = 38;
+                this.hitCrystalCount = 5;
+                this.vanillaParticlesMode = 1;
+                this.entityShadows = true;
+                this.vanillaClouds = false;
+                this.biomeBlend = 2;
             }
             case 3 -> {
-                this.fogCulling = true; this.frustumCulling = true; this.occlusionCulling = false;
-                this.fogStartPct = 0.55f; this.fogEndPct = 0.98f; this.entityDistancePct = 1.00f;
-                this.visualQuality = 2; this.ambientParticleCount = 65; this.hitCrystalCount = 8;
-                this.vanillaParticlesMode = 2; this.entityShadows = true; this.vanillaClouds = true; this.biomeBlend = 3;
+                this.fogCulling = true;
+                this.frustumCulling = true;
+                this.occlusionCulling = false;
+                this.fogStartPct = 0.55f;
+                this.fogEndPct = 0.98f;
+                this.entityDistancePct = 1.00f;
+                this.visualQuality = 2;
+                this.ambientParticleCount = 65;
+                this.hitCrystalCount = 8;
+                this.vanillaParticlesMode = 2;
+                this.entityShadows = true;
+                this.vanillaClouds = true;
+                this.biomeBlend = 3;
             }
         }
         syncMinecraftVideoOptions();
-        save();
-    }
-
-    public void resetHudLayout() {
-        int acc = (uiAccentColor & 0x00FFFFFF) | 0xCC000000;
-        widgetWatermark = new HudWidgetConfig(true, 0.012f, 0.015f, 1.0f, acc);
-        widgetHotkeys = new HudWidgetConfig(true, 0.012f, 0.135f, 1.0f, acc);
-        widgetCooldowns = new HudWidgetConfig(true, 0.340f, 0.015f, 1.0f, acc);
-        widgetPotions = new HudWidgetConfig(true, 0.985f, 0.015f, 1.0f, acc);
-        widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, acc);
-        widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, acc);
-        widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, acc);
-        hudGlobalScale = 1.0f;
         save();
     }
 
@@ -373,51 +477,9 @@ public class SnowlessConfig {
                 default -> ParticlesMode.ALL;
             };
             opts.getParticles().setValue(pm);
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        }
     }
-
-    // Геттеры FlexAura
-    public float getFlexRange() { return Math.max(2.50f, Math.min(2.95f, flexRange)); }
-    public float getFlexScanRange() { return Math.max(3.0f, Math.min(5.5f, flexScanRange)); }
-    public float getFlexFov() { return Math.max(30.0f, Math.min(180.0f, flexFov)); }
-    public float getFlexSmooth() { return Math.max(0.35f, Math.min(1.00f, flexSmooth)); }
-
-    // Геттеры погоды, неба и обводки руки
-    public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
-    public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
-    public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
-    public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
-    public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
-    public float getHandOutlineWidth() { return Math.max(0.8f, Math.min(4.0f, handOutlineWidth)); }
-
-    // Геттеры видео, HUD, звука
-    public float getHudGlobalScale() { return Math.max(0.55f, Math.min(1.35f, hudGlobalScale)); }
-    public float getVideoSaturation() { return Math.max(0.0f, Math.min(2.20f, videoSaturation)); }
-    public float getVideoContrast() { return Math.max(0.60f, Math.min(1.50f, videoContrast)); }
-    public float getVideoBrightness() { return Math.max(0.65f, Math.min(1.45f, videoBrightness)); }
-    public int getVideoShaderPreset() { return Math.floorMod(videoShaderPreset, SHADER_PRESET_NAMES.length); }
-    public String getVideoShaderPresetName() { return Lang.pick(SHADER_PRESET_NAMES, Lang.SHADER_PRESET_EN, videoShaderPreset); }
-    public float getSnowStepVolume() { return Math.max(0.05f, Math.min(1.0f, snowStepVolume)); }
-    public int getHitSoundStyle() { return Math.floorMod(hitSoundStyle, HIT_SOUND_NAMES.length); }
-    public String getHitSoundStyleName() { return Lang.pick(HIT_SOUND_NAMES, Lang.HIT_SOUND_EN, hitSoundStyle); }
-    public float getHitSoundVolume() { return Math.max(0.05f, Math.min(1.0f, hitSoundVolume)); }
-
-    public float getImpactSmooth() { return Math.max(0.20f, Math.min(1.00f, impactSmooth)); }
-    public float getImpactSens() { return Math.max(0.50f, Math.min(2.50f, impactSens)); }
-    public int getImpactReactionMs() { return Math.max(0, Math.min(250, impactReactionMs)); }
-    public float getImpactRange() { return Math.max(3.0f, Math.min(6.0f, impactRange)); }
-    public float getImpactFov() { return Math.max(30.0f, Math.min(180.0f, impactFov)); }
-    public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
-
-    public float getCrushAuraFov() { return Math.max(15.0f, Math.min(75.0f, crushAuraFov)); }
-    public float getCrushAuraRange() { return Math.max(2.50f, Math.min(3.00f, crushAuraRange)); }
-    public float getCrushAuraMinCd() { return Math.max(0.0f, Math.min(1.0f, crushAuraMinCd)); }
-
-    public int getTrailMode() { return Math.floorMod(trailMode, TRAIL_MODE_NAMES.length); }
-    public String getTrailModeName() { return Lang.pick(TRAIL_MODE_NAMES, Lang.TRAIL_MODE_EN, trailMode); }
-    public float getTrailHologramInterval() { return Math.max(0.15f, Math.min(1.50f, trailHologramInterval)); }
-    public int getTrailParticleShape() { return Math.floorMod(trailParticleShape, TRAIL_PARTICLE_NAMES.length); }
-    public String getTrailParticleShapeName() { return Lang.pick(TRAIL_PARTICLE_NAMES, Lang.TRAIL_PARTICLE_EN, trailParticleShape); }
 
     public float getFogCutoffDistance() {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -434,40 +496,54 @@ public class SnowlessConfig {
     }
 
     public float getAutoTotemHealth() { return Math.max(2.0f, Math.min(16.0f, autoTotemHealth)); }
-    public int getArrowSmokeColor() { return arrowSmokeColor & 0x00FFFFFF; }
-    public int getUiAccent() { return uiAccentColor & 0x00FFFFFF; }
-    public int getInventoryColor() { return inventoryColor & 0x00FFFFFF; }
-    public int getCrosshairColor() { return crosshairColor & 0x00FFFFFF; }
-    public int getHeartColor() { return heartColor & 0x00FFFFFF; }
-    public int getHungerColor() { return hungerColor & 0x00FFFFFF; }
-    public float getZoomFovFactor() { return Math.max(0.12f, Math.min(0.60f, zoomFovFactor)); }
+    public int getArrowSmokeColor() { return PARTICLE_COLORS[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLORS.length)]; }
+    public String getArrowSmokeColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(arrowSmokeColorIndex, PARTICLE_COLOR_NAMES.length)]; }
+
+    public int getUiAccent() { return UI_ACCENT_COLORS[Math.floorMod(uiAccentIndex, UI_ACCENT_COLORS.length)]; }
+    public String getUiAccentName() { return UI_ACCENT_NAMES[Math.floorMod(uiAccentIndex, UI_ACCENT_NAMES.length)]; }
+    public int getInventoryColor() { return INV_COLORS[Math.floorMod(inventoryColorIndex, INV_COLORS.length)]; }
+    public String getInventoryColorName() { return INV_COLOR_NAMES[Math.floorMod(inventoryColorIndex, INV_COLOR_NAMES.length)]; }
+    public int getCrosshairColor() { return CROSSHAIR_COLORS[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLORS.length)]; }
+    public String getCrosshairColorName() { return CROSSHAIR_COLOR_NAMES[Math.floorMod(crosshairColorIndex, CROSSHAIR_COLOR_NAMES.length)]; }
+
+    public int getHeartColor() { return HEART_COLORS[Math.floorMod(heartColorIndex, HEART_COLORS.length)]; }
+    public String getHeartColorName() { return HEART_COLOR_NAMES[Math.floorMod(heartColorIndex, HEART_COLOR_NAMES.length)]; }
+    public int getHungerColor() { return HUNGER_COLORS[Math.floorMod(hungerColorIndex, HUNGER_COLORS.length)]; }
+    public String getHungerColorName() { return HUNGER_COLOR_NAMES[Math.floorMod(hungerColorIndex, HUNGER_COLOR_NAMES.length)]; }
+    public float getZoomFovFactor() { return Math.max(0.12f, Math.min(0.50f, zoomFovFactor)); }
 
     public float getInspectDistance() { return Math.max(2.0f, Math.min(6.0f, inspectDistance)); }
     public float getLandingWaveRadius() { return Math.max(1.0f, Math.min(6.0f, landingWaveRadius)); }
     public float getLandingWaveOpacity() { return Math.max(0.15f, Math.min(1.0f, landingWaveOpacity)); }
-    public int getLandingWaveColor() { return landingWaveColor & 0x00FFFFFF; }
+    public int getLandingWaveColor() { return PARTICLE_COLORS[Math.floorMod(landingWaveColorIndex, PARTICLE_COLORS.length)]; }
+    public String getLandingWaveColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(landingWaveColorIndex, PARTICLE_COLOR_NAMES.length)]; }
 
     public int getWingsStyle() { return Math.floorMod(wingsStyle, WINGS_STYLE_NAMES.length); }
-    public String getWingsStyleName() { return Lang.pick(WINGS_STYLE_NAMES, Lang.WINGS_EN, wingsStyle); }
-    public int getWingsColor() { return wingsColor & 0x00FFFFFF; }
+    public String getWingsStyleName() { return WINGS_STYLE_NAMES[getWingsStyle()]; }
+    public int getWingsColor() { return COSMETIC_COLORS[Math.floorMod(wingsColorIndex, COSMETIC_COLORS.length)]; }
+    public String getWingsColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(wingsColorIndex, COSMETIC_COLOR_NAMES.length)]; }
     public float getWingsScale() { return Math.max(0.60f, Math.min(1.45f, wingsScale)); }
 
     public int getHatStyle() { return Math.floorMod(hatStyle, HAT_STYLE_NAMES.length); }
-    public String getHatStyleName() { return Lang.pick(HAT_STYLE_NAMES, Lang.HAT_EN, hatStyle); }
-    public int getHatColor() { return hatColor & 0x00FFFFFF; }
+    public String getHatStyleName() { return HAT_STYLE_NAMES[getHatStyle()]; }
+    public int getHatColor() { return COSMETIC_COLORS[Math.floorMod(hatColorIndex, COSMETIC_COLORS.length)]; }
+    public String getHatColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(hatColorIndex, COSMETIC_COLOR_NAMES.length)]; }
     public float getHatOpacity() { return Math.max(0.15f, Math.min(1.0f, hatOpacity)); }
 
     public int getCapeStyle() { return Math.floorMod(capeStyle, CAPE_STYLE_NAMES.length); }
-    public String getCapeStyleName() { return Lang.pick(CAPE_STYLE_NAMES, Lang.CAPE_EN, capeStyle); }
-    public int getCapeColor() { return capeColor & 0x00FFFFFF; }
+    public String getCapeStyleName() { return CAPE_STYLE_NAMES[getCapeStyle()]; }
+    public int getCapeColor() { return COSMETIC_COLORS[Math.floorMod(capeColorIndex, COSMETIC_COLORS.length)]; }
+    public String getCapeColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(capeColorIndex, COSMETIC_COLOR_NAMES.length)]; }
 
     public int getSwordStyle() { return Math.floorMod(swordStyle, SWORD_STYLE_NAMES.length); }
-    public String getSwordStyleName() { return Lang.pick(SWORD_STYLE_NAMES, Lang.SWORD_EN, swordStyle); }
-    public int getSwordColor() { return swordColor & 0x00FFFFFF; }
+    public String getSwordStyleName() { return SWORD_STYLE_NAMES[getSwordStyle()]; }
+    public int getSwordColor() { return COSMETIC_COLORS[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
+    public String getSwordColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(swordColorIndex, COSMETIC_COLORS.length)]; }
 
     public int getAppleStyle() { return Math.floorMod(appleStyle, APPLE_STYLE_NAMES.length); }
-    public String getAppleStyleName() { return Lang.pick(APPLE_STYLE_NAMES, Lang.APPLE_EN, appleStyle); }
-    public int getAppleColor() { return appleColor & 0x00FFFFFF; }
+    public String getAppleStyleName() { return APPLE_STYLE_NAMES[getAppleStyle()]; }
+    public int getAppleColor() { return COSMETIC_COLORS[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
+    public String getAppleColorName() { return COSMETIC_COLOR_NAMES[Math.floorMod(appleColorIndex, COSMETIC_COLORS.length)]; }
 
     public int getSwingStyle() { return Math.floorMod(swingStyle, SWING_STYLE_NAMES.length); }
     public String getSwingStyleName() { return SWING_STYLE_NAMES[getSwingStyle()]; }
@@ -476,26 +552,32 @@ public class SnowlessConfig {
     public int getAmbientParticleCount() { return Math.max(0, Math.min(100, ambientParticleCount)); }
 
     public int getTargetEspStyle() { return Math.floorMod(targetEspStyle, TARGET_ESP_STYLE_NAMES.length); }
-    public String getTargetEspStyleName() { return Lang.pick(TARGET_ESP_STYLE_NAMES, Lang.TARGET_ESP_EN, targetEspStyle); }
+    public String getTargetEspStyleName() { return TARGET_ESP_STYLE_NAMES[getTargetEspStyle()]; }
     public int getKillEffectStyle() { return Math.floorMod(killEffectStyle, KILL_EFFECT_STYLE_NAMES.length); }
-    public String getKillEffectStyleName() { return Lang.pick(KILL_EFFECT_STYLE_NAMES, Lang.KILL_EFFECT_EN, killEffectStyle); }
+    public String getKillEffectStyleName() { return KILL_EFFECT_STYLE_NAMES[getKillEffectStyle()]; }
 
-    public int getFogColor() { return fogColor & 0x00FFFFFF; }
-    public String getTimeModeName() { return Lang.pick(TIME_MODE_NAMES, Lang.TIME_MODE_EN, timeMode); }
-    public int getPaletteStart() { return blockColorStart & 0x00FFFFFF; }
-    public int getPaletteEnd() { return blockColorEnd & 0x00FFFFFF; }
-    public int getHitColor() { return hitColorArgb & 0x00FFFFFF; }
+    public int getFogColor() { return FOG_COLORS[Math.floorMod(fogColorIndex, FOG_COLORS.length)]; }
+    public String getFogColorName() { return FOG_COLOR_NAMES[Math.floorMod(fogColorIndex, FOG_COLOR_NAMES.length)]; }
+    public String getTimeModeName() { return TIME_MODE_NAMES[Math.floorMod(timeMode, TIME_MODE_NAMES.length)]; }
+    public int getPaletteStart() { return PALETTE_START[Math.floorMod(blockPaletteIndex, PALETTE_START.length)]; }
+    public int getPaletteEnd() { return PALETTE_END[Math.floorMod(blockPaletteIndex, PALETTE_END.length)]; }
+    public String getPaletteName() { return PALETTE_NAMES[Math.floorMod(blockPaletteIndex, PALETTE_NAMES.length)]; }
+    public int getHitColor() { return HIT_COLORS[Math.floorMod(hitColorIndex, HIT_COLORS.length)]; }
+    public String getHitColorName() { return HIT_COLOR_NAMES[Math.floorMod(hitColorIndex, HIT_COLOR_NAMES.length)]; }
 
     public int getParticleStyle() { return Math.floorMod(particleStyle, PARTICLE_STYLE_NAMES.length); }
-    public String getParticleStyleName() { return Lang.pick(PARTICLE_STYLE_NAMES, Lang.PARTICLE_STYLE_EN, particleStyle); }
-    public int getParticleColor() { return particleColor & 0x00FFFFFF; }
-    public int getTargetEspColor() { return targetEspColor & 0x00FFFFFF; }
-    public int getTrailColor() { return trailColor & 0x00FFFFFF; }
+    public String getParticleStyleName() { return PARTICLE_STYLE_NAMES[getParticleStyle()]; }
+    public int getParticleColor() { return PARTICLE_COLORS[Math.floorMod(particleColorIndex, PARTICLE_COLORS.length)]; }
+    public String getParticleColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(particleColorIndex, PARTICLE_COLOR_NAMES.length)]; }
+    public int getTargetEspColor() { return PARTICLE_COLORS[Math.floorMod(targetEspColorIndex, PARTICLE_COLORS.length)]; }
+    public String getTargetEspColorName() { return PARTICLE_COLOR_NAMES[Math.floorMod(targetEspColorIndex, PARTICLE_COLOR_NAMES.length)]; }
+    public int getTrailColor() { return TRAIL_COLORS[Math.floorMod(trailColorIndex, TRAIL_COLORS.length)]; }
+    public String getTrailColorName() { return TRAIL_COLOR_NAMES[Math.floorMod(trailColorIndex, TRAIL_COLORS.length)]; }
     public int getHitCrystalCount() { return Math.max(0, Math.min(20, hitCrystalCount)); }
 
-    public String getOptPresetName() { return Lang.pick(OPT_PRESET_NAMES, Lang.OPT_PRESET_EN, optPreset); }
-    public String getVanillaParticlesName() { return Lang.pick(VANILLA_PARTICLES_NAMES, Lang.VANILLA_PARTICLES_EN, vanillaParticlesMode); }
-    public String getVisualQualityName() { return Lang.pick(VISUAL_QUALITY_NAMES, Lang.VISUAL_QUALITY_EN, visualQuality); }
+    public String getOptPresetName() { return OPT_PRESET_NAMES[Math.floorMod(optPreset, OPT_PRESET_NAMES.length)]; }
+    public String getVanillaParticlesName() { return VANILLA_PARTICLES_NAMES[Math.floorMod(vanillaParticlesMode, VANILLA_PARTICLES_NAMES.length)]; }
+    public String getVisualQualityName() { return VISUAL_QUALITY_NAMES[Math.floorMod(visualQuality, VISUAL_QUALITY_NAMES.length)]; }
 
     public static SnowlessConfig load() {
         if (Files.exists(FILE)) {
@@ -509,49 +591,14 @@ public class SnowlessConfig {
                     if (cfg.keyInspect <= 0) cfg.keyInspect = GLFW.GLFW_KEY_V;
                     if (cfg.keySwap <= 0) cfg.keySwap = GLFW.GLFW_KEY_R;
                     if (cfg.keyZoom <= 0) cfg.keyZoom = GLFW.GLFW_KEY_C;
-                    if (cfg.keyCrushAura <= 0) cfg.keyCrushAura = GLFW.GLFW_KEY_X;
-                    if (cfg.keyFlexAura <= 0) cfg.keyFlexAura = GLFW.GLFW_KEY_Z;
-                    if (cfg.keyTargetCd <= 0) cfg.keyTargetCd = GLFW.GLFW_KEY_LEFT_ALT;
-                    if (cfg.keyTargetInv <= 0) cfg.keyTargetInv = GLFW.GLFW_KEY_B;
-                    if (cfg.keyAdvisor <= 0) cfg.keyAdvisor = GLFW.GLFW_KEY_GRAVE_ACCENT;
-
-                    if (cfg.flexRange < 2.50f || cfg.flexRange > 2.95f) cfg.flexRange = 2.90f;
-                    if (cfg.flexScanRange < 3.0f || cfg.flexScanRange > 5.5f) cfg.flexScanRange = 4.2f;
-                    if (cfg.flexFov < 30.0f || cfg.flexFov > 180.0f) cfg.flexFov = 110.0f;
-                    if (cfg.flexSmooth < 0.35f || cfg.flexSmooth > 1.00f) cfg.flexSmooth = 0.72f;
-
-                    if ((cfg.uiAccentColor & 0x00FFFFFF) == 0) cfg.uiAccentColor = 0xFF3B82FF;
-                    if (cfg.menuGlassColor == 0) cfg.menuGlassColor = 0xDC0C0F16;
-                    if (cfg.skySolidColor == 0) cfg.skySolidColor = 0xFF1A2847;
-                    if (cfg.skyGradColor1 == 0) cfg.skyGradColor1 = 0xFF6BCBFF;
-                    if (cfg.skyGradColor2 == 0) cfg.skyGradColor2 = 0xFF4A6BFF;
-                    if (cfg.skyGradColor3 == 0) cfg.skyGradColor3 = 0xFF111833;
-                    if (cfg.handOutlineColor == 0) cfg.handOutlineColor = 0xFF52D0FF;
-                    if (cfg.handOutlineWidth < 0.8f || cfg.handOutlineWidth > 4.0f) cfg.handOutlineWidth = 1.6f;
-                    if (cfg.weatherIntensity < 0.25f || cfg.weatherIntensity > 1.50f) cfg.weatherIntensity = 0.85f;
-                    if (cfg.hudGlobalScale < 0.55f || cfg.hudGlobalScale > 1.35f) cfg.hudGlobalScale = 1.0f;
-                    if (cfg.videoSaturation < 0.0f || cfg.videoSaturation > 2.20f) cfg.videoSaturation = 1.35f;
-                    if (cfg.videoContrast < 0.60f || cfg.videoContrast > 1.50f) cfg.videoContrast = 1.04f;
-                    if (cfg.videoBrightness < 0.65f || cfg.videoBrightness > 1.45f) cfg.videoBrightness = 1.02f;
-
-                    if (cfg.widgetWatermark == null) cfg.widgetWatermark = new HudWidgetConfig(true, 0.012f, 0.015f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetHotkeys == null) cfg.widgetHotkeys = new HudWidgetConfig(true, 0.012f, 0.135f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetCooldowns == null) cfg.widgetCooldowns = new HudWidgetConfig(true, 0.340f, 0.015f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetPotions == null) cfg.widgetPotions = new HudWidgetConfig(true, 0.985f, 0.015f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetTargetHud == null) cfg.widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetAdvisor == null) cfg.widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetTargetCooldowns == null) cfg.widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
-
-                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.72f;
-                    if (cfg.impactSens < 0.50f) cfg.impactSens = 1.15f;
+                    if (cfg.keyXray <= 0) cfg.keyXray = GLFW.GLFW_KEY_X;
+                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.84f;
+                    if (cfg.impactSens < 0.50f) cfg.impactSens = 1.45f;
                     cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
-                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.2f;
-                    if (cfg.impactFov < 30.0f) cfg.impactFov = 115.0f;
-                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 50.0f;
-                    if (cfg.crushAuraFov < 15.0f || cfg.crushAuraFov > 75.0f) cfg.crushAuraFov = 32.0f;
-                    if (cfg.crushAuraRange < 2.50f || cfg.crushAuraRange > 3.00f) cfg.crushAuraRange = 2.90f;
-                    cfg.crushAuraMinCd = Math.max(0.0f, Math.min(1.0f, cfg.crushAuraMinCd));
-                    if (cfg.zoomFovFactor < 0.12f || cfg.zoomFovFactor > 0.60f) cfg.zoomFovFactor = 0.25f;
+                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.5f;
+                    if (cfg.impactFov < 30.0f) cfg.impactFov = 145.0f;
+                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 60.0f;
+                    if (cfg.zoomFovFactor < 0.12f || cfg.zoomFovFactor > 0.50f) cfg.zoomFovFactor = 0.25f;
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
                     if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
@@ -562,14 +609,13 @@ public class SnowlessConfig {
                     if (cfg.entityDistancePct < 0.25f) cfg.entityDistancePct = 0.85f;
                     if (cfg.autoTotemHealth < 2.0f) cfg.autoTotemHealth = 7.0f;
                     if (cfg.trailHologramInterval < 0.15f) cfg.trailHologramInterval = 0.35f;
-                    if (cfg.snowStepVolume < 0.05f) cfg.snowStepVolume = 0.24f;
-                    if (cfg.hitSoundVolume < 0.05f) cfg.hitSoundVolume = 0.45f;
                     if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
                     return cfg;
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         SnowlessConfig cfg = new SnowlessConfig();
         cfg.save();
@@ -580,6 +626,7 @@ public class SnowlessConfig {
         try {
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, GSON.toJson(this));
-        } catch (IOException ignored) {}
+        } catch (IOException ignored) {
+        }
     }
 }

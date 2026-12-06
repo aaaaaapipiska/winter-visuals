@@ -22,7 +22,11 @@
     "EntityRenderDispatcherMixin",
     "ClientPlayNetworkHandlerMixin",
     "MinecraftClientMixin",
-    "ClientPlayerEntityMixin"
+    "ClientPlayerEntityMixin",
+    "LightmapTextureManagerMixin",
+    "BlockMixin",
+    "AbstractBlockStateMixin",
+    "ChunkOcclusionDataBuilderMixin"
   ],
   "injectors": {
     "defaultRequire": 1
