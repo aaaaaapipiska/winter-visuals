@@ -96,7 +96,13 @@ public class InGameHudMixin {
 
         int totalMaxHearts = MathHelper.ceil((double) maxHealth / 2.0);
         int totalHearts = totalMaxHearts + MathHelper.ceil((double) absorption / 2.0);
-        int outlineCol = blinking ? 0xFFF2F6FF : 0xE60A0C12;
+        // Контур тонируется цветом сердца: форму пустого слота видно при любом перекрасе
+        int outlineCol = blinking ? 0xFFF2F6FF : (0xE6000000 | GlassUi.darken(baseRgb, 0.42f));
+        int socketCol = 0xE00D1018;
+        // Пульс на низком ХП: заполненные сердца «дышат», урон сразу бросается в глаза
+        float pulse = (health <= 6 && health > 0)
+                ? (0.78f + 0.22f * (float) Math.sin(player.age * 0.30))
+                : 1.0f;
 
         for (int i = totalHearts - 1; i >= 0; i--) {
             int hx = x + (i % 10) * 8;
@@ -106,11 +112,12 @@ public class InGameHudMixin {
 
             if (i >= totalMaxHearts) {
                 int av = absorption - (i - totalMaxHearts) * 2;
-                snowless$drawPixelHeart(context, hx, hy, av >= 2 ? 2 : (av == 1 ? 1 : 0), 0xFFD452, outlineCol, 0xC4161A24, false);
+                snowless$drawPixelHeart(context, hx, hy, av >= 2 ? 2 : (av == 1 ? 1 : 0), 0xFFD452, outlineCol, socketCol, false, 1.0f);
             } else {
                 int hv = health - i * 2;
                 int mode = hv >= 2 ? 2 : (hv == 1 ? 1 : 0);
-                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, 0xC4161A24, blinking && mode < 2 && (lastHealth - i * 2) > hv);
+                boolean ghost = blinking && mode < 2 && (lastHealth - i * 2) > hv;
+                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol, ghost, pulse);
             }
         }
     }
@@ -149,9 +156,14 @@ public class InGameHudMixin {
     }
 
     @Unique
-    private static void snowless$drawPixelHeart(DrawContext ctx, int x, int y, int mode, int rgb, int outline, int empty, boolean ghost) {
-        int main = 0xFF000000 | rgb, dark = 0xFF000000 | GlassUi.darken(rgb, 0.72f), shine = 0xFF000000 | GlassUi.brighten(rgb, 0.62f);
-        int bg = ghost ? (0x99000000 | GlassUi.brighten(rgb, 0.35f)) : empty;
+    private static void snowless$drawPixelHeart(DrawContext ctx, int x, int y, int mode, int rgb,
+                                                int outline, int socket, boolean ghost, float pulse) {
+        // Вертикальный градиент: светлый верх -> основной цвет -> тёмный низ
+        int top = 0xFF000000 | GlassUi.darken(GlassUi.brighten(rgb, 0.55f), pulse);
+        int main = 0xFF000000 | GlassUi.darken(rgb, pulse);
+        int bottom = 0xFF000000 | GlassUi.darken(GlassUi.darken(rgb, 0.68f), pulse);
+        int shine = 0xFF000000 | GlassUi.brighten(rgb, 0.9f);
+        int bg = ghost ? (0x99000000 | GlassUi.brighten(rgb, 0.35f)) : socket;
 
         ctx.fill(x + 1, y, x + 3, y + 1, outline); ctx.fill(x + 6, y, x + 8, y + 1, outline);
         ctx.fill(x, y + 1, x + 1, y + 5, outline); ctx.fill(x + 3, y + 1, x + 4, y + 2, outline);
@@ -161,20 +173,23 @@ public class InGameHudMixin {
         ctx.fill(x + 6, y + 6, x + 7, y + 7, outline); ctx.fill(x + 3, y + 7, x + 4, y + 8, outline);
         ctx.fill(x + 5, y + 7, x + 6, y + 8, outline); ctx.fill(x + 4, y + 8, x + 5, y + 9, outline);
 
+        // Пустой слот — тёмная гильза, читаемая при любом цвете сердца
         ctx.fill(x + 1, y + 1, x + 3, y + 2, bg); ctx.fill(x + 6, y + 1, x + 8, y + 2, bg);
         ctx.fill(x + 1, y + 2, x + 4, y + 3, bg); ctx.fill(x + 5, y + 2, x + 8, y + 3, bg);
         ctx.fill(x + 1, y + 3, x + 8, y + 5, bg); ctx.fill(x + 2, y + 5, x + 7, y + 6, bg);
         ctx.fill(x + 3, y + 6, x + 6, y + 7, bg); ctx.fill(x + 4, y + 7, x + 5, y + 8, bg);
         if (mode <= 0) return;
 
-        ctx.fill(x + 1, y + 1, x + 3, y + 2, main); ctx.fill(x + 1, y + 2, x + 4, y + 3, main);
-        ctx.fill(x + 1, y + 3, x + 5, y + 5, main); ctx.fill(x + 2, y + 5, x + 5, y + 6, dark);
-        ctx.fill(x + 3, y + 6, x + 5, y + 7, dark); ctx.fill(x + 4, y + 7, x + 5, y + 8, dark);
+        // Левая половина сердца
+        ctx.fill(x + 1, y + 1, x + 3, y + 2, top); ctx.fill(x + 1, y + 2, x + 4, y + 3, top);
+        ctx.fill(x + 1, y + 3, x + 5, y + 5, main); ctx.fill(x + 2, y + 5, x + 5, y + 6, bottom);
+        ctx.fill(x + 3, y + 6, x + 5, y + 7, bottom); ctx.fill(x + 4, y + 7, x + 5, y + 8, bottom);
         ctx.fill(x + 2, y + 2, x + 3, y + 3, shine);
         if (mode >= 2) {
-            ctx.fill(x + 6, y + 1, x + 8, y + 2, main); ctx.fill(x + 5, y + 2, x + 8, y + 3, main);
-            ctx.fill(x + 5, y + 3, x + 8, y + 5, main); ctx.fill(x + 5, y + 5, x + 7, y + 6, dark);
-            ctx.fill(x + 5, y + 6, x + 6, y + 7, dark);
+            // Правая половина
+            ctx.fill(x + 6, y + 1, x + 8, y + 2, top); ctx.fill(x + 5, y + 2, x + 8, y + 3, top);
+            ctx.fill(x + 5, y + 3, x + 8, y + 5, main); ctx.fill(x + 5, y + 5, x + 7, y + 6, bottom);
+            ctx.fill(x + 5, y + 6, x + 6, y + 7, bottom);
         }
     }
 

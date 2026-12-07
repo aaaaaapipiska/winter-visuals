@@ -83,7 +83,7 @@ public final class KillEffectRenderer {
 
     private static class ActiveKill {
         final double x, y, z;
-        final int style; // 0 = Молния, 1 = Sun Strike, 2 = Распад модельки
+        final int style; // 0 = Молния, 1 = Sun Strike, 2 = Распад модельки, 3 = Нова
         final long startMs;
         final long durationMs;
         final int colorRgb;
@@ -109,6 +109,9 @@ public final class KillEffectRenderer {
             } else if (style == 1) {
                 this.durationMs = 1380L;
                 initSunStrikeEmbers();
+            } else if (style == 3) {
+                this.durationMs = 1650L;
+                initNovaSparks();
             } else {
                 this.durationMs = 1950L;
                 initModelDisintegration(bodyYaw, entW, entH, humanoid, armorRgb);
@@ -147,6 +150,25 @@ public final class KillEffectRenderer {
                 s.vz = (float) (Math.sin(ang) * spd);
                 s.size = 0.05f + RANDOM.nextFloat() * 0.065f;
                 s.maxLife = 0.50f + RANDOM.nextFloat() * 0.48f;
+                s.phase = RANDOM.nextFloat() * 6.283f;
+                sparks.add(s);
+            }
+        }
+
+        private void initNovaSparks() {
+            for (int i = 0; i < 56; i++) {
+                SparkParticle s = new SparkParticle();
+                double ang = RANDOM.nextDouble() * Math.PI * 2.0;
+                double spd = 2.2 + RANDOM.nextDouble() * 5.4;
+                float pitch = 0.15f + RANDOM.nextFloat() * 0.85f;
+                s.x = 0.0f;
+                s.y = 0.55f + RANDOM.nextFloat() * 0.5f;
+                s.z = 0.0f;
+                s.vx = (float) (Math.cos(ang) * spd);
+                s.vy = (float) (pitch * spd * 0.55);
+                s.vz = (float) (Math.sin(ang) * spd);
+                s.size = 0.05f + RANDOM.nextFloat() * 0.06f;
+                s.maxLife = 0.55f + RANDOM.nextFloat() * 0.55f;
                 s.phase = RANDOM.nextFloat() * 6.283f;
                 sparks.add(s);
             }
@@ -408,6 +430,14 @@ public final class KillEffectRenderer {
                     Matrix4f m = matrices.peek().getPositionMatrix();
                     BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
                     renderSunStrikeFlash(buf, m, camRight, camUp, kill, bx, by, bz, t, elapsedSec);
+                    BuiltBuffer built = buf.endNullable();
+                    if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+                } else if (kill.style == 3) {
+                    RenderSystem.depthMask(false);
+                    RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+                    Matrix4f m = matrices.peek().getPositionMatrix();
+                    BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                    renderNovaBurst(buf, m, camRight, camUp, kill, bx, by, bz, t, elapsedSec);
                     BuiltBuffer built = buf.endNullable();
                     if (built != null) BufferRenderer.drawWithGlobalProgram(built);
                 } else {
@@ -727,6 +757,118 @@ public final class KillEffectRenderer {
 
                 drawGlowDisc(buf, m, right, up, px, py, pz, s.size * 2.5f * fade, fireR, fireG, fireB, Math.round(155f * fade));
                 drawGlowDisc(buf, m, right, up, px, py, pz, s.size * 1.0f * fade, coreR, coreG, coreB, Math.round(240f * fade));
+            }
+        }
+    }
+
+    // ==================== 3. НОВА (имплозия -> взрыв + взлетающие души) ====================
+    private static void renderNovaBurst(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
+                                         ActiveKill kill, float bx, float by, float bz, float t, float sec) {
+        int cr = (kill.colorRgb >> 16) & 0xFF;
+        int cg = (kill.colorRgb >> 8) & 0xFF;
+        int cb = kill.colorRgb & 0xFF;
+        int wr = Math.min(255, cr + (255 - cr) * 3 / 4);
+        int wg = Math.min(255, cg + (255 - cg) * 3 / 4);
+        int wb = Math.min(255, cb + (255 - cb) * 3 / 4);
+
+        final float blastT = 0.24f;
+
+        if (t < blastT) {
+            // ФАЗА 1: имплозия — кольцо сходится к центру, ядро заряжается
+            float it = t / blastT;
+            float ease = (float) Math.pow(it, 1.6);
+            float ringR = 3.2f * (1.0f - ease) + 0.22f;
+            float chargeA = (float) Math.pow(it, 1.4);
+
+            drawFlatRing(buf, m, bx, by + 0.05f, bz, Math.max(0.05f, ringR - 0.16f), ringR + 0.10f,
+                    cr, cg, cb, Math.round(190f * chargeA), 36);
+            drawFlatRing(buf, m, bx, by + 0.06f, bz, Math.max(0.04f, ringR - 0.04f), ringR + 0.04f,
+                    255, 255, 255, Math.round(235f * chargeA), 36);
+
+            // Энергетическая спираль, засасываемая внутрь
+            for (int i = 0; i < 14; i++) {
+                float seed = i * 1.6180339f;
+                float p = (it + seed) % 1.0f;
+                float ang = seed * 6.283f + p * 5.5f;
+                float r = 3.0f * (1.0f - p);
+                float px = bx + (float) Math.cos(ang) * r;
+                float pz = bz + (float) Math.sin(ang) * r;
+                float py = by + 0.3f + p * 0.5f;
+                drawGlowDisc(buf, m, right, up, px, py, pz, 0.09f * (1.0f - p * 0.5f), cr, cg, cb, Math.round(150f * p));
+                drawGlowDisc(buf, m, right, up, px, py, pz, 0.035f, 255, 255, 255, Math.round(230f * p));
+            }
+
+            float coreR = 0.25f + chargeA * 1.05f;
+            drawGlowDisc(buf, m, right, up, bx, by + 0.65f, bz, coreR * 2.0f, cr, cg, cb, Math.round(140f * chargeA));
+            drawGlowDisc(buf, m, right, up, bx, by + 0.65f, bz, coreR, wr, wg, wb, Math.round(230f * chargeA));
+        } else {
+            // ФАЗА 2: детонация новы
+            float bt = (t - blastT) / (1.0f - blastT);
+            float flashPop = bt < 0.08f ? (bt / 0.08f) : (float) Math.pow(1.0f - (bt - 0.08f) / 0.92f, 1.7);
+            float fade = (float) Math.pow(1.0f - bt, 1.25);
+
+            // 1. Вспышка-ядро
+            if (flashPop > 0.02f) {
+                drawGlowDisc(buf, m, right, up, bx, by + 0.7f, bz, 4.6f * flashPop, cr, cg, cb, Math.round(150f * flashPop));
+                drawGlowDisc(buf, m, right, up, bx, by + 0.7f, bz, 2.8f * flashPop, wr, wg, wb, Math.round(225f * flashPop));
+                drawGlowDisc(buf, m, right, up, bx, by + 0.7f, bz, 1.5f * flashPop, 255, 255, 255, Math.round(255f * flashPop));
+            }
+
+            // 2. Расходящаяся ударная волна (двойное кольцо)
+            float waveEase = 1.0f - (float) Math.pow(1.0f - bt, 2.6);
+            float waveR = 0.4f + waveEase * 4.3f;
+            drawFlatRing(buf, m, bx, by + 0.045f, bz, Math.max(0.06f, waveR - 0.42f), waveR + 0.16f,
+                    cr, cg, cb, Math.round(175f * fade), 40);
+            drawFlatRing(buf, m, bx, by + 0.055f, bz, Math.max(0.05f, waveR - 0.08f), waveR + 0.08f,
+                    255, 255, 255, Math.min(255, Math.round(240f * flashPop + 60f * fade)), 40);
+
+            // 3. Расходящийся полусферический купол
+            float domeR = 0.6f + waveEase * 2.6f;
+            drawHalfDome(buf, m, bx, by + 0.02f, bz, domeR, cr, cg, cb, Math.round(105f * fade), 20, 7);
+            drawHalfDome(buf, m, bx, by + 0.02f, bz, domeR * 0.62f, wr, wg, wb, Math.round(165f * fade), 18, 6);
+
+            // 4. Короткий столб света
+            float colFade = (float) Math.pow(1.0f - bt, 2.0);
+            drawVerticalColumn(buf, m, bx, by, bz, 16.0f, 0.55f + bt * 0.5f, 0.2f, wr, wg, wb, Math.round(120f * colFade));
+            drawVerticalColumn(buf, m, bx, by, bz, 16.0f, 0.22f, 0.08f, 255, 255, 255, Math.round(200f * colFade));
+
+            // 5. Взлетающие души-огни
+            for (int i = 0; i < 7; i++) {
+                float seed = i * 1.6180339f;
+                float rise = MathHelper.clamp(bt * 1.25f - seed * 0.06f, 0.0f, 1.0f);
+                if (rise <= 0.01f) continue;
+                float wob = (float) Math.sin(sec * 3.2f + seed * 6.0f) * 0.22f * rise;
+                float px = bx + (float) Math.cos(seed * 6.283f) * (0.5f + seed * 0.12f) + wob;
+                float pz = bz + (float) Math.sin(seed * 6.283f) * (0.5f + seed * 0.12f) - wob * 0.6f;
+                float py = by + 0.35f + rise * 3.1f;
+                float soulA = (rise < 0.15f ? rise / 0.15f : 1.0f - rise * 0.75f) * fade;
+                float soulR = 0.16f - rise * 0.05f;
+                drawGlowDisc(buf, m, right, up, px, py, pz, soulR * 2.4f, cr, cg, cb, Math.round(140f * soulA));
+                drawGlowDisc(buf, m, right, up, px, py, pz, soulR, wr, wg, wb, Math.round(235f * soulA));
+                drawGlowDisc(buf, m, right, up, px, py, pz, soulR * 0.45f, 255, 255, 255, Math.round(250f * soulA));
+            }
+
+            // 6. Разлетающиеся искры
+            float blastSec = bt * (kill.durationMs / 1000.0f);
+            for (SparkParticle s : kill.sparks) {
+                float st = bt / s.maxLife;
+                if (st >= 1.0f) continue;
+                float sparkFade = (float) Math.pow(1.0f - st, 1.3);
+                float drag = 1.0f - 0.30f * st;
+                float px = bx + s.x + s.vx * blastSec * drag;
+                float py = by + s.y + s.vy * blastSec * drag - 2.2f * blastSec * blastSec;
+                float pz = bz + s.z + s.vz * blastSec * drag;
+                if (py < by + 0.03f) py = by + 0.03f;
+                drawGlowDisc(buf, m, right, up, px, py, pz, s.size * 2.4f * sparkFade, cr, cg, cb, Math.round(150f * sparkFade));
+                drawGlowDisc(buf, m, right, up, px, py, pz, s.size * 0.9f * sparkFade, 255, 255, 255, Math.round(240f * sparkFade));
+            }
+
+            // 7. Тлеющее кольцо на земле
+            if (bt > 0.25f) {
+                float emberT = (bt - 0.25f) / 0.75f;
+                float emberR = 1.6f + emberT * 1.2f;
+                drawFlatRing(buf, m, bx, by + 0.035f, bz, Math.max(0.05f, emberR - 0.1f), emberR + 0.1f,
+                        cr, cg, cb, Math.round(90f * (1.0f - emberT)), 32);
             }
         }
     }

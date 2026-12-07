@@ -77,8 +77,14 @@ public final class CrystalParticleRenderer {
                 if (style == 3) {
                     p.vy = -0.015;
                     p.x += Math.sin(p.age * 0.06f + p.phase) * 0.006;
+                    p.z += Math.cos(p.age * 0.05f + p.phase) * 0.004;
                 } else if (style == 1 || style == 4) {
                     p.vy = Math.sin(p.age * 0.09f + p.phase) * 0.014;
+                    p.x += Math.sin(p.age * 0.045f + p.phase * 1.7f) * 0.005;
+                } else if (style == 5 || style == 6) {
+                    p.vy = Math.sin(p.age * 0.06f + p.phase) * 0.011;
+                    p.x += Math.cos(p.age * 0.05f + p.phase) * 0.006;
+                    p.z += Math.sin(p.age * 0.04f + p.phase * 0.6f) * 0.006;
                 } else {
                     p.vy = Math.sin(p.age * 0.07f + p.phase) * 0.009;
                 }
@@ -179,13 +185,20 @@ public final class CrystalParticleRenderer {
             if (cullBehind && (rx * camLook.x + ry * camLook.y + rz * camLook.z) < -0.35) {
                 continue;
             }
-            if (cullFog && (rx * rx + ry * ry + rz * rz) > fogCutSq) {
+            double distSq = rx * rx + ry * ry + rz * rz;
+            if (cullFog && distSq > fogCutSq) {
                 continue;
             }
 
-            float fade = life < 0.18f ? (life / 0.18f) : (life > 0.72f ? (1f - (life - 0.72f) / 0.28f) : 1f);
-            float scale = p.size * (p.burst ? (1.15f - life * 0.55f) : (0.80f + 0.20f * fade));
             float animTime = (p.age + tickDelta) * 0.14f + p.phase;
+            float fade = life < 0.18f ? (life / 0.18f) : (life > 0.72f ? (1f - (life - 0.72f) / 0.28f) : 1f);
+            // Мягкое затухание по дистанции + мерцание: частицы «дышат», сцена оживает
+            if (!p.burst) {
+                float dist = (float) Math.sqrt(distSq);
+                if (dist > 8.0f) fade *= Math.max(0.2f, 1.0f - (dist - 8.0f) / 8.0f);
+                fade *= 0.80f + 0.20f * (float) Math.sin(animTime * 1.5 + p.phase * 3.0);
+            }
+            float scale = p.size * (p.burst ? (1.15f - life * 0.55f) : (0.80f + 0.20f * fade));
 
             matrices.push();
             matrices.translate(rx, ry, rz);

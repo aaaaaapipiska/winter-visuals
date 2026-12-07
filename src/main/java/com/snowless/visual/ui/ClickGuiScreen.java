@@ -31,6 +31,7 @@ public class ClickGuiScreen extends Screen {
     private static Category lastCategory = Category.INTERFACE;
 
     private enum Category {
+        THEMES("Оформление", "Style"),
         INTERFACE("Интерфейс", "Interface"),
         ESP("ESP", "ESP"),
         COSMETICS("Косметика", "Cosmetics"),
@@ -47,7 +48,7 @@ public class ClickGuiScreen extends Screen {
         String title() { return Lang.tr(ru, en); }
     }
 
-    private enum Kind { TOGGLE, SLIDER, BIND, ACTION, EXPAND }
+    private enum Kind { TOGGLE, SLIDER, BIND, ACTION, EXPAND, THEME }
 
     private static class Item {
         final String ru, en;
@@ -62,6 +63,7 @@ public class ClickGuiScreen extends Screen {
         IntSupplier keyGet;
         IntConsumer keySet;
         Runnable action;
+        IntSupplier themeIdx;
 
         IntConsumer modeStep;
         Supplier<String> modeLbl;
@@ -97,6 +99,9 @@ public class ClickGuiScreen extends Screen {
         static Item action(String ru, String en, Category c, Supplier<String> btnLbl, Runnable r) {
             Item i = new Item(ru, en, c, Kind.ACTION); i.valLbl = btnLbl; i.action = r; return i;
         }
+        static Item theme(String ru, String en, Category c, int idx, Runnable apply) {
+            Item i = new Item(ru, en, c, Kind.THEME); i.themeIdx = () -> idx; i.action = apply; return i;
+        }
         static Item expand(String ru, String en, Category c, BooleanSupplier bg, Consumer<Boolean> bs,
                            IntConsumer step, Supplier<String> ml, IntSupplier cg, IntConsumer cs) {
             Item i = new Item(ru, en, c, Kind.EXPAND);
@@ -122,8 +127,8 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    private static final float CARD_H = 26f;
-    private static final float GAP = 5f;
+    private static final float CARD_H = 23f;
+    private static final float GAP = 4f;
 
     private final List<Item> items = new ArrayList<>();
     private final float[] catHover = new float[Category.values().length];
@@ -159,6 +164,13 @@ public class ClickGuiScreen extends Screen {
 
     private void buildItems() {
         SnowlessConfig c = SnowlessClient.CONFIG;
+
+        // 0. ОФОРМЛЕНИЕ — готовые палитры «перекрас всего» одним кликом
+        for (int t = 0; t < SnowlessConfig.THEME_NAMES.length; t++) {
+            final int ti = t;
+            items.add(Item.theme(SnowlessConfig.THEME_NAMES[t], Lang.THEME_EN[t], Category.THEMES, ti,
+                    () -> c.applyTheme(ti)));
+        }
 
         // 1. ИНТЕРФЕЙС
         items.add(Item.action("Редактор HUD (перетаскивание)", "HUD Layout Editor", Category.INTERFACE,
@@ -756,10 +768,23 @@ public class ClickGuiScreen extends Screen {
                 int titleCol = hasBool
                         ? GlassUi.lerpColor(0xFF9EA8BC, 0xFFF7FAFF, Math.max(it.toggleAnim, it.hoverAnim * 0.55f))
                         : GlassUi.lerpColor(0xFFD8E0EE, 0xFFFFFFFF, it.hoverAnim);
-                GlassUi.drawText(ctx, this.textRenderer, it.label(), x + 9f, cy + 9.2f, GlassUi.applyAlpha(titleCol, alpha), 0.71f);
+                GlassUi.drawText(ctx, this.textRenderer, it.label(), x + 9f, cy + 8.0f, GlassUi.applyAlpha(titleCol, alpha), 0.71f);
 
                 if (it.kind == Kind.TOGGLE) {
-                    drawSwitch(ctx, x + cardW - 31f, cy + 7.2f, it.toggleAnim, alpha, accentDark, accentBright);
+                    drawSwitch(ctx, x + cardW - 31f, cy + 5.7f, it.toggleAnim, alpha, accentDark, accentBright);
+                } else if (it.kind == Kind.THEME) {
+                    // Превью темы: три цвета палитры + отметка активной
+                    if (SnowlessClient.CONFIG.lastTheme == it.themeIdx.getAsInt()) {
+                        GlassUi.drawRoundedOutline(ctx, x + 0.5f, cy + 0.5f, cardW - 1f, fullH - 1f, 7f, 1.1f,
+                                GlassUi.applyAlpha(0xBB000000 | accentBright, alpha));
+                    }
+                    int[] prev = SnowlessClient.CONFIG.getThemePreview(it.themeIdx.getAsInt());
+                    float dx = x + cardW - 13f;
+                    for (int k = 2; k >= 0; k--) {
+                        GlassUi.drawCircle(ctx, dx, cy + CARD_H * 0.5f, 3.1f, GlassUi.applyAlpha(0xFF000000 | prev[k], alpha));
+                        GlassUi.drawRing(ctx, dx, cy + CARD_H * 0.5f, 3.9f, 0.6f, GlassUi.applyAlpha(0x55FFFFFF, alpha));
+                        dx -= 10f;
+                    }
                 } else if (it.kind == Kind.SLIDER) {
                     float tv = (float) Math.max(0.0, Math.min(1.0, it.slideGet.getAsDouble()));
                     it.slideDisp = GlassUi.smooth(it.slideDisp, tv, 22f, dt);
@@ -768,7 +793,7 @@ public class ClickGuiScreen extends Screen {
                     float trW = Math.max(52f, Math.min(82f, cardW * 0.32f));
                     float trX = x + cardW - trW - 8.5f, trY = cy + (CARD_H - 4f) * 0.5f;
                     if (upd) { it.trackX = trX; it.trackW = trW; }
-                    GlassUi.drawText(ctx, this.textRenderer, vl, trX - tw - 6f, cy + 9.3f, GlassUi.applyAlpha(0xFF9CA8BC, alpha), 0.62f);
+                    GlassUi.drawText(ctx, this.textRenderer, vl, trX - tw - 6f, cy + 8.1f, GlassUi.applyAlpha(0xFF9CA8BC, alpha), 0.62f);
                     GlassUi.drawRoundedRect(ctx, trX, trY, trW, 4f, 2f, GlassUi.applyAlpha(0xFF181C28, alpha));
                     if (it.slideDisp > 0.005f) {
                         GlassUi.drawRoundedHorizontalGradient(ctx, trX, trY, Math.max(4f, trW * it.slideDisp), 4f, 2f,
@@ -781,7 +806,7 @@ public class ClickGuiScreen extends Screen {
                             : (lis ? Lang.tr("Нажми...", "Press...") : SnowlessClient.getKeyDisplayName(it.keyGet.getAsInt()));
                     float tw = GlassUi.getTextWidth(this.textRenderer, lbl, 0.63f);
                     float pw = Math.max(46f, tw + 14f);
-                    float bx = x + cardW - pw - 8f, by = cy + 5.5f;
+                    float bx = x + cardW - pw - 8f, by = cy + 4.0f;
                     GlassUi.drawRoundedHorizontalGradient(ctx, bx, by, pw, 15f, 4.5f,
                             GlassUi.applyAlpha(lis ? (0x55000000 | accent) : (0x2A000000 | accentDark), alpha),
                             GlassUi.applyAlpha(lis ? (0x78000000 | accentBright) : (0x46000000 | accent), alpha));
@@ -791,7 +816,7 @@ public class ClickGuiScreen extends Screen {
                     float rx = x + cardW - 9f;
                     if (hasBool) {
                         rx -= 23f;
-                        drawSwitch(ctx, rx, cy + 7.2f, it.toggleAnim, alpha, accentDark, accentBright);
+                        drawSwitch(ctx, rx, cy + 5.7f, it.toggleAnim, alpha, accentDark, accentBright);
                         rx -= 7f;
                     }
                     if (it.colorGet != null) {
@@ -804,7 +829,7 @@ public class ClickGuiScreen extends Screen {
                     if (it.modeLbl != null) {
                         String ml = it.modeLbl.get();
                         float mw = GlassUi.getTextWidth(this.textRenderer, ml, 0.61f);
-                        GlassUi.drawText(ctx, this.textRenderer, ml, rx - mw, cy + 9.4f, GlassUi.applyAlpha(0xFFA6B2C8, alpha), 0.61f);
+                        GlassUi.drawText(ctx, this.textRenderer, ml, rx - mw, cy + 8.2f, GlassUi.applyAlpha(0xFFA6B2C8, alpha), 0.61f);
                     }
                 }
 
@@ -975,7 +1000,7 @@ public class ClickGuiScreen extends Screen {
                 } else if (it.kind == Kind.SLIDER && button == 0) {
                     dragSlider = it;
                     it.slideSet.accept(Math.max(0.0, Math.min(1.0, (mx - it.trackX) / Math.max(1f, it.trackW))));
-                } else if (it.kind == Kind.ACTION && button == 0 && it.action != null) {
+                } else if ((it.kind == Kind.ACTION || it.kind == Kind.THEME) && button == 0 && it.action != null) {
                     playClick();
                     it.action.run();
                 } else if (it.kind == Kind.EXPAND) {

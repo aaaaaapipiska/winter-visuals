@@ -105,8 +105,10 @@ public final class TargetEspRenderer {
                     renderLightningAura(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
                 } else if (style == 2) {
                     renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, alphaAnim);
-                } else {
+                } else if (style == 3) {
                     renderStarAndAsh(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
+                } else {
+                    renderVoidVortex(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, alphaAnim);
                 }
                 BuiltBuffer built = buf.endNullable();
                 if (built != null) BufferRenderer.drawWithGlobalProgram(built);
@@ -610,6 +612,100 @@ public final class TargetEspRenderer {
                 cy + u.y * lx + v.y * ly,
                 cz + u.z * lx + v.z * ly
         ).color(r, g, b, a);
+    }
+
+    // ==================== 5. ВИХРЬ БЕЗДЫ (гироскопические кольца + засасывающая спираль) ====================
+    private static void renderVoidVortex(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
+                                          float fx, float fy, float fz, float h, float radius, float timeSec,
+                                          int cr, int cg, int cb, float alpha) {
+        int wr = Math.min(255, cr + (255 - cr) * 2 / 3);
+        int wg = Math.min(255, cg + (255 - cg) * 2 / 3);
+        int wb = Math.min(255, cb + (255 - cb) * 2 / 3);
+
+        // 1. Два гироскопических кольца под разными углами наклона
+        drawTiltedRing(buf, m, fx, fy + h * 0.5f, fz, radius + 0.42f, timeSec * 1.6f, 0.9f, 0.0f, cr, cg, cb, alpha);
+        drawTiltedRing(buf, m, fx, fy + h * 0.5f, fz, radius + 0.30f, -timeSec * 2.1f, -0.7f, 1.2f, wr, wg, wb, alpha * 0.9f);
+
+        // 2. Вращающиеся пунктирные дуги у ног
+        float spin = timeSec * 2.6f;
+        for (int k = 0; k < 3; k++) {
+            float a0 = spin + (float) (k * Math.PI * 2.0 / 3.0);
+            drawArcRibbon(buf, m, fx, fy + 0.06f, fz, radius + 0.24f, a0, 1.35f, cr, cg, cb, alpha);
+        }
+
+        // 3. Спираль, засасывающая энергию вверх к ядру
+        int spiralCount = 26;
+        for (int i = 0; i < spiralCount; i++) {
+            float seed = i * 1.6180339f;
+            float speed = 0.55f + (i % 4) * 0.09f;
+            float progress = (timeSec * speed + seed) % 1.0f;
+
+            float ang = seed * 6.283f + progress * 5.2f + timeSec * 1.3f;
+            float r = (radius + 0.55f) * (1.0f - progress * 0.92f);
+            float py = fy + 0.08f + progress * (h + 0.25f);
+            float px = fx + (float) Math.cos(ang) * r;
+            float pz = fz + (float) Math.sin(ang) * r;
+
+            float fade = progress < 0.15f ? (progress / 0.15f) : (1.0f - progress * 0.55f);
+            float size = (0.05f + (i % 3) * 0.02f) * (1.0f - progress * 0.45f);
+            drawGlowDisc(buf, m, right, up, px, py, pz, size * 2.1f, cr, cg, cb, Math.round(105f * fade * alpha));
+            drawGlowDisc(buf, m, right, up, px, py, pz, size * 0.8f, 255, 255, 255, Math.round(200f * fade * alpha));
+        }
+
+        // 4. Пульсирующее ядро на высоте груди
+        float pulse = 0.82f + 0.18f * (float) Math.sin(timeSec * 5.2f);
+        float coreY = fy + h * 0.55f;
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.30f) * pulse, cr, cg, cb, Math.round(120f * alpha));
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.10f) * pulse, wr, wg, wb, Math.round(210f * alpha));
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, 0.14f * pulse, 255, 255, 255, Math.round(245f * alpha));
+    }
+
+    // Кольцо в наклонной плоскости (как гироскоп), с бегущей волной яркости
+    private static void drawTiltedRing(BufferBuilder buf, Matrix4f m, float cx, float cy, float cz,
+                                        float r, float spin, float tiltX, float tiltZ,
+                                        int cr, int cg, int cb, float alpha) {
+        int segs = 30;
+        Vector3f prev = null;
+        for (int i = 0; i <= segs; i++) {
+            float a = spin + (float) (i * Math.PI * 2.0 / segs);
+            Vector3f p = vortexRingPoint(cx, cy, cz, r, a, tiltX, tiltZ);
+            if (prev != null) {
+                float wave = 0.65f + 0.35f * (float) Math.sin(a * 3.0 + spin * 2.0);
+                drawBeamSegment(buf, m, prev, p, 0.035f * wave, cr, cg, cb, Math.round(190f * alpha * wave));
+                drawBeamSegment(buf, m, prev, p, 0.012f * wave, 255, 255, 255, Math.round(225f * alpha * wave));
+            }
+            prev = p;
+        }
+    }
+
+    private static Vector3f vortexRingPoint(float cx, float cy, float cz, float r, float a, float tiltX, float tiltZ) {
+        float lx = (float) Math.cos(a) * r;
+        float lz = (float) Math.sin(a) * r;
+        float cosX = (float) Math.cos(tiltX), sinX = (float) Math.sin(tiltX);
+        float y1 = -lz * sinX;
+        float z1 = lz * cosX;
+        float cosZ = (float) Math.cos(tiltZ), sinZ = (float) Math.sin(tiltZ);
+        float x2 = lx * cosZ - y1 * sinZ;
+        float y2 = lx * sinZ + y1 * cosZ;
+        return new Vector3f(cx + x2, cy + y2, cz + z1);
+    }
+
+    // Дуга-ribbon на земле с затуханием к концам
+    private static void drawArcRibbon(BufferBuilder buf, Matrix4f m, float cx, float cy, float cz,
+                                       float r, float startA, float sweep,
+                                       int cr, int cg, int cb, float alpha) {
+        int segs = 10;
+        Vector3f prev = null;
+        for (int i = 0; i <= segs; i++) {
+            float a = startA + sweep * ((float) i / segs);
+            Vector3f p = new Vector3f(cx + (float) Math.cos(a) * r, cy, cz + (float) Math.sin(a) * r);
+            if (prev != null) {
+                float edge = (float) Math.sin((float) i / segs * Math.PI);
+                drawBeamSegment(buf, m, prev, p, 0.045f, cr, cg, cb, Math.round(160f * alpha * edge));
+                drawBeamSegment(buf, m, prev, p, 0.015f, 255, 255, 255, Math.round(220f * alpha * edge));
+            }
+            prev = p;
+        }
     }
 
     // ==================== ОБЩИЕ ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ====================

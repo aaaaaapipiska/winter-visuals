@@ -88,11 +88,18 @@ public final class WeatherRenderer {
         long createdMs, lifeMs;
     }
 
+    private static class Splash {
+        double x, y, z;
+        float size;
+        long createdMs;
+    }
+
     private static final List<PrecipDrop> DROPS = new ArrayList<>();
     private static final List<SnowFootprint> FOOTPRINTS = new ArrayList<>();
     private static final List<DistantBolt> BOLTS = new ArrayList<>();
     private static final List<ScreenDrop> SCREEN_DROPS = new ArrayList<>();
     private static final List<ScreenFlake> SCREEN_FLAKES = new ArrayList<>();
+    private static final List<Splash> SPLASHES = new ArrayList<>();
 
     private static Object lastWorldRef = null;
     private static double lastStepX = Double.NaN, lastStepZ = Double.NaN;
@@ -128,6 +135,7 @@ public final class WeatherRenderer {
         FOOTPRINTS.removeIf(f -> now - f.createdMs >= 7500L);
         SCREEN_DROPS.removeIf(d -> now - d.createdMs >= d.lifeMs);
         SCREEN_FLAKES.removeIf(f -> now - f.createdMs >= f.lifeMs);
+        SPLASHES.removeIf(s -> now - s.createdMs >= 380L);
 
         if (!enabled || mode == 0) {
             DROPS.clear();
@@ -164,6 +172,16 @@ public final class WeatherRenderer {
             }
             BlockPos bp = BlockPos.ofFloored(d.x, d.y, d.z);
             if (!client.world.getBlockState(bp).isAir()) {
+                // Брызги от удара каплю о землю
+                if (!isSnow && SPLASHES.size() < 42 && RANDOM.nextFloat() < 0.30f) {
+                    Splash sp = new Splash();
+                    sp.x = d.x;
+                    sp.y = d.y + 0.06;
+                    sp.z = d.z;
+                    sp.size = 0.16f + RANDOM.nextFloat() * 0.14f;
+                    sp.createdMs = now;
+                    SPLASHES.add(sp);
+                }
                 it.remove();
             }
         }
@@ -318,6 +336,28 @@ public final class WeatherRenderer {
                 BuiltBuffer built = lines.endNullable();
                 if (built != null) BufferRenderer.drawWithGlobalProgram(built);
                 RenderSystem.lineWidth(1.0f);
+            }
+
+            // 1.5. Кольца-брызги от капель, ударяющихся о землю
+            if (!SPLASHES.isEmpty()) {
+                BufferBuilder splashBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                boolean anySplash = false;
+                for (Splash sp : SPLASHES) {
+                    float st = (float) (now - sp.createdMs) / 380.0f;
+                    if (st >= 1.0f) continue;
+                    float r = 0.04f + st * sp.size * 2.2f;
+                    int a = Math.round(150f * (1.0f - st) * (1.0f - st));
+                    if (a <= 2) continue;
+                    drawFlatRing(splashBuf, m,
+                            (float) (sp.x - cam.x), (float) (sp.y - cam.y), (float) (sp.z - cam.z),
+                            Math.max(0.02f, r - 0.035f), r + 0.02f, 195, 222, 255, a, 18);
+                    anySplash = true;
+                }
+                BuiltBuffer sb = splashBuf.endNullable();
+                if (sb != null) {
+                    if (anySplash) BufferRenderer.drawWithGlobalProgram(sb);
+                    else sb.close();
+                }
             }
 
             // 2. Мягкие снежинки в мире + следы на снегу
@@ -554,12 +594,31 @@ public final class WeatherRenderer {
         buf.vertex(m, p2.x + side.x, p2.y + side.y, p2.z + side.z).color(r, g, b, a);
     }
 
+    private static void drawFlatRing(BufferBuilder buf, Matrix4f m, float cx, float cy, float cz,
+                                      float rIn, float rOut, int r, int g, int b, int a, int segs) {
+        if (a <= 1 || rOut <= 0.01f) return;
+        rIn = Math.max(0.01f, rIn);
+        for (int i = 0; i < segs; i++) {
+            float a0 = (float) (2.0 * Math.PI * i / segs);
+            float a1 = (float) (2.0 * Math.PI * (i + 1) / segs);
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+            buf.vertex(m, cx + c0 * rIn, cy, cz + s0 * rIn).color(r, g, b, a);
+            buf.vertex(m, cx + c0 * rOut, cy, cz + s0 * rOut).color(r, g, b, a);
+            buf.vertex(m, cx + c1 * rOut, cy, cz + s1 * rOut).color(r, g, b, a);
+            buf.vertex(m, cx + c0 * rIn, cy, cz + s0 * rIn).color(r, g, b, a);
+            buf.vertex(m, cx + c1 * rOut, cy, cz + s1 * rOut).color(r, g, b, a);
+            buf.vertex(m, cx + c1 * rIn, cy, cz + s1 * rIn).color(r, g, b, a);
+        }
+    }
+
     private static void clearAll() {
         DROPS.clear();
         FOOTPRINTS.clear();
         BOLTS.clear();
         SCREEN_DROPS.clear();
         SCREEN_FLAKES.clear();
+        SPLASHES.clear();
         lastStepX = Double.NaN;
         lastStepZ = Double.NaN;
         lightningFlash = 0.0f;
