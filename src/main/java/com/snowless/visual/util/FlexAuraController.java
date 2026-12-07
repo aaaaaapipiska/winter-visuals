@@ -188,6 +188,31 @@ public final class FlexAuraController {
         serverSprinting = sprinting;
     }
 
+    public static void onServerTeleport(ClientPlayerEntity player) {
+        active = false;
+        returningToCamera = false;
+        currentTarget = null;
+        lastTargetId = -1;
+        forceReleaseForward = false;
+        forceJump = false;
+        moveFixBlocksSprint = false;
+        wtapPendingCritTicks = 0;
+        recritArmed = false;
+        strafeLagTicks = 0;
+        inCloseDeadZone = false;
+        flatPitchTicks = 0;
+        if (player != null) {
+            serverYaw = player.getYaw();
+            serverPitch = player.getPitch();
+            lastSentYaw = serverYaw;
+            lastSentPitch = serverPitch;
+            serverSprinting = player.isSprinting();
+            initialized = true;
+        } else {
+            initialized = false;
+        }
+    }
+
     public static void reset() {
         active = false;
         returningToCamera = false;
