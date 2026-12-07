@@ -181,13 +181,16 @@ public class SnowlessConfig {
     public float hitSoundVolume = 0.45f;
     public boolean uiClickSounds = true;
 
-    // Программы: FlexAura
+    // Программы: FlexAura (Silent KillAura)
     public boolean flexAura = false;
-    public float flexRange = 2.90f;
-    public float flexScanRange = 4.2f;
-    public float flexFov = 110.0f;
+    public float flexRange = 2.95f;
+    public float flexScanRange = 4.6f;
+    public float flexFov = 360.0f;
     public float flexSmooth = 0.72f;
     public boolean flexSmartTiming = true;
+    public boolean flexRecrit = true;
+    public boolean flexSprintReset = true;
+    public boolean flexAutoJump = false;
     public boolean flexMotionSync = true;
     public boolean flexLineCheck = true;
     public boolean flexEntityFilter = true;
@@ -405,10 +408,10 @@ public class SnowlessConfig {
     }
 
     // Геттеры FlexAura
-    public float getFlexRange() { return Math.max(2.50f, Math.min(2.95f, flexRange)); }
-    public float getFlexScanRange() { return Math.max(3.0f, Math.min(5.5f, flexScanRange)); }
-    public float getFlexFov() { return Math.max(30.0f, Math.min(180.0f, flexFov)); }
-    public float getFlexSmooth() { return Math.max(0.35f, Math.min(1.00f, flexSmooth)); }
+    public float getFlexRange() { return Math.max(2.50f, Math.min(3.00f, flexRange)); }
+    public float getFlexScanRange() { return Math.max(3.0f, Math.min(6.0f, flexScanRange)); }
+    public float getFlexFov() { return Math.max(30.0f, Math.min(360.0f, flexFov)); }
+    public float getFlexSmooth() { return Math.max(0.20f, Math.min(1.00f, flexSmooth)); }
 
     // Геттеры погоды, неба и обводки руки
     public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
@@ -546,10 +549,10 @@ public class SnowlessConfig {
                     if (cfg.keyAdvisor <= 0) cfg.keyAdvisor = GLFW.GLFW_KEY_GRAVE_ACCENT;
                     if (cfg.keyXray <= 0) cfg.keyXray = GLFW.GLFW_KEY_K;
 
-                    if (cfg.flexRange < 2.50f || cfg.flexRange > 2.95f) cfg.flexRange = 2.90f;
-                    if (cfg.flexScanRange < 3.0f || cfg.flexScanRange > 5.5f) cfg.flexScanRange = 4.2f;
-                    if (cfg.flexFov < 30.0f || cfg.flexFov > 180.0f) cfg.flexFov = 110.0f;
-                    if (cfg.flexSmooth < 0.35f || cfg.flexSmooth > 1.00f) cfg.flexSmooth = 0.72f;
+                    if (cfg.flexRange < 2.50f || cfg.flexRange > 3.00f) cfg.flexRange = 2.95f;
+                    if (cfg.flexScanRange < 3.0f || cfg.flexScanRange > 6.0f) cfg.flexScanRange = 4.6f;
+                    if (cfg.flexFov < 30.0f || cfg.flexFov > 360.0f) cfg.flexFov = 360.0f;
+                    if (cfg.flexSmooth < 0.20f || cfg.flexSmooth > 1.00f) cfg.flexSmooth = 0.72f;
 
                     if ((cfg.uiAccentColor & 0x00FFFFFF) == 0) cfg.uiAccentColor = 0xFF3B82FF;
                     if (cfg.menuGlassColor == 0) cfg.menuGlassColor = 0xDC0C0F16;

@@ -428,19 +428,25 @@ public class ClickGuiScreen extends Screen {
         items.add(Item.toggle("FlexAura", "FlexAura", Category.PROGRAMS, FlexAuraController::isEnabled,
                 v -> { if (v != FlexAuraController.isEnabled()) FlexAuraController.toggle(MinecraftClient.getInstance()); }));
         items.add(Item.slider("FlexAura: дистанция", "FlexAura: Action Reach", Category.PROGRAMS,
-                () -> (c.getFlexRange() - 2.50f) / 0.45f, t -> c.flexRange = 2.50f + (float) t * 0.45f,
+                () -> (c.getFlexRange() - 2.50f) / 0.50f, t -> c.flexRange = 2.50f + (float) t * 0.50f,
                 () -> String.format(Locale.US, "%.2f", c.getFlexRange())));
         items.add(Item.slider("FlexAura: радиус захвата", "FlexAura: Scan Radius", Category.PROGRAMS,
-                () -> (c.getFlexScanRange() - 3.0f) / 2.5f, t -> c.flexScanRange = 3.0f + (float) t * 2.5f,
+                () -> (c.getFlexScanRange() - 3.0f) / 3.0f, t -> c.flexScanRange = 3.0f + (float) t * 3.0f,
                 () -> String.format(Locale.US, "%.1f", c.getFlexScanRange())));
         items.add(Item.slider("FlexAura: сектор", "FlexAura: Sector FOV", Category.PROGRAMS,
-                () -> (c.getFlexFov() - 30f) / 150f, t -> c.flexFov = 30f + (float) t * 150f,
+                () -> (c.getFlexFov() - 30f) / 330f, t -> c.flexFov = 30f + (float) t * 330f,
                 () -> Math.round(c.getFlexFov()) + "°"));
         items.add(Item.slider("FlexAura: плавность", "FlexAura: Smoothness", Category.PROGRAMS,
-                () -> (c.getFlexSmooth() - 0.35f) / 0.65f, t -> c.flexSmooth = 0.35f + (float) t * 0.65f,
+                () -> (c.getFlexSmooth() - 0.20f) / 0.80f, t -> c.flexSmooth = 0.20f + (float) t * 0.80f,
                 () -> Math.round(c.getFlexSmooth() * 100f) + "%"));
-        items.add(Item.toggle("FlexAura: вертикальный тайминг", "FlexAura: Vertical Timing", Category.PROGRAMS,
+        items.add(Item.toggle("FlexAura: умные криты", "FlexAura: Smart Crits", Category.PROGRAMS,
                 () -> c.flexSmartTiming, v -> { c.flexSmartTiming = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: перекрит (откид.)", "FlexAura: Recrit (Knockback)", Category.PROGRAMS,
+                () -> c.flexRecrit, v -> { c.flexRecrit = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: сброс спринта (W-tap)", "FlexAura: Sprint Reset (W-tap)", Category.PROGRAMS,
+                () -> c.flexSprintReset, v -> { c.flexSprintReset = v; c.save(); }));
+        items.add(Item.toggle("FlexAura: авто-прыжок под КД", "FlexAura: Auto-Jump (CD)", Category.PROGRAMS,
+                () -> c.flexAutoJump, v -> { c.flexAutoJump = v; c.save(); }));
         items.add(Item.toggle("FlexAura: синхр. движения", "FlexAura: Motion Sync", Category.PROGRAMS,
                 () -> c.flexMotionSync, v -> { c.flexMotionSync = v; c.save(); }));
         items.add(Item.toggle("FlexAura: проверка линии", "FlexAura: Line Check", Category.PROGRAMS,
