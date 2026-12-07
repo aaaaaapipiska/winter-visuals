@@ -54,7 +54,8 @@ public class SnowlessConfig {
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
     public static final String[] PARTICLE_STYLE_NAMES = {"Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"};
     public static final String[] OPT_PRESET_NAMES = {"Картошка", "Низкие", "Средние", "Супер"};
-    public static final String[] IMPACT_PRESET_NAMES = {"Рекоменд.", "Легит", "Агрессив", "Офлайн"};
+    public static final String[] IMPACT_PRESET_NAMES = {"FunTime", "Рекоменд.", "Легит", "Агрессив", "Офлайн"};
+    private static final String[] IMPACT_LEGACY_RU = {"Рекоменд.", "Легит", "Агрессив", "Офлайн"};
     public static final String[] VANILLA_PARTICLES_NAMES = {"Выкл", "Минимум", "Все"};
     public static final String[] VISUAL_QUALITY_NAMES = {"Низкое", "Среднее", "Высокое"};
     public static final String[] TIME_MODE_NAMES = {"Сервер", "День", "Ночь", "Закат", "Рассвет"};
@@ -183,7 +184,7 @@ public class SnowlessConfig {
 
     // Программы: FlexAura (Silent KillAura)
     public boolean flexAura = false;
-    public float flexRange = 2.95f;
+    public float flexRange = 2.94f;
     public float flexScanRange = 4.6f;
     public float flexFov = 360.0f;
     public float flexSmooth = 0.72f;
@@ -197,17 +198,17 @@ public class SnowlessConfig {
     public boolean flexPauseOnUse = true;
     public boolean flexTargetMobs = false;
 
-    // Программы: Impact Mode
+    // Программы: Impact Mode (по умолчанию FunTime — «живая рука»)
     public int impactPreset = 0;
     public boolean impactTargetMobs = false;
     public boolean impactOverlayHud = true;
-    public float impactSmooth = 0.74f;
-    public float impactSens = 1.18f;
-    public int impactReactionMs = 45;
-    public float impactRange = 4.2f;
-    public float impactFov = 110.0f;
-    public float impactOverrideThreshold = 52.0f;
-    public float impactCritMinCd = 0.92f;
+    public float impactSmooth = 0.82f;
+    public float impactSens = 1.25f;
+    public int impactReactionMs = 35;
+    public float impactRange = 4.4f;
+    public float impactFov = 120.0f;
+    public float impactOverrideThreshold = 58.0f;
+    public float impactCritMinCd = 0.91f;
     public boolean impactSprintReset = true;
     public boolean impactAutoAttack = true;
     public boolean impactAutoCrit = true;
@@ -216,7 +217,7 @@ public class SnowlessConfig {
     public boolean impactOrganicNoise = true;
     public boolean impactWallCheck = true;
     public boolean impactPauseOnUse = true;
-    public boolean impactKnockbackPause = true;
+    public boolean impactKnockbackPause = false;
 
     // Программы: Crush Aura и помощники
     public boolean crushAura = false;
@@ -302,38 +303,58 @@ public class SnowlessConfig {
     public boolean vanillaClouds = false;
     public int biomeBlend = 1;
 
-    // Пресеты
-    public String getImpactPresetName() { return Lang.pick(IMPACT_PRESET_NAMES, Lang.IMPACT_PRESET_EN, impactPreset); }
+    // Пресеты Impact Mode
+    public String getImpactPresetName() {
+        int idx = Math.floorMod(impactPreset, IMPACT_PRESET_NAMES.length);
+        if (idx == 0) return "FunTime";
+        return Lang.pick(IMPACT_LEGACY_RU, Lang.IMPACT_PRESET_EN, idx - 1);
+    }
+
+    public boolean isImpactFuntimePreset() {
+        return Math.floorMod(impactPreset, IMPACT_PRESET_NAMES.length) == 0;
+    }
+
+    public boolean isImpactOfflinePreset() {
+        return Math.floorMod(impactPreset, IMPACT_PRESET_NAMES.length) == 4;
+    }
 
     public void applyImpactPreset(int preset) {
         this.impactPreset = Math.floorMod(preset, IMPACT_PRESET_NAMES.length);
         switch (this.impactPreset) {
-            case 0 -> { // Рекоменд. (FunTime Balanced)
-                this.impactSmooth = 0.74f; this.impactSens = 1.18f; this.impactReactionMs = 45;
+            case 0 -> { // FunTime (Быстрая «живая рука» по модельке под GrimAC + Polar)
+                this.impactSmooth = 0.82f; this.impactSens = 1.25f; this.impactReactionMs = 35;
+                this.impactRange = 4.4f; this.impactFov = 120.0f; this.impactOverrideThreshold = 58.0f;
+                this.impactCritMinCd = 0.91f; this.impactSprintReset = true;
+                this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
+                this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
+                this.impactPauseOnUse = true; this.impactKnockbackPause = false; this.impactTargetMobs = false;
+            }
+            case 1 -> { // Рекоменд. (Универсальный баланс)
+                this.impactSmooth = 0.72f; this.impactSens = 1.12f; this.impactReactionMs = 45;
                 this.impactRange = 4.2f; this.impactFov = 110.0f; this.impactOverrideThreshold = 52.0f;
                 this.impactCritMinCd = 0.92f; this.impactSprintReset = true;
                 this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
                 this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
-                this.impactPauseOnUse = true; this.impactKnockbackPause = true; this.impactTargetMobs = false;
+                this.impactPauseOnUse = true; this.impactKnockbackPause = false; this.impactTargetMobs = false;
             }
-            case 1 -> { // Легит (FunTime Ghost)
-                this.impactSmooth = 0.58f; this.impactSens = 0.98f; this.impactReactionMs = 75;
-                this.impactRange = 3.8f; this.impactFov = 85.0f; this.impactOverrideThreshold = 40.0f;
-                this.impactCritMinCd = 0.94f; this.impactSprintReset = true;
+            case 2 -> { // Легит (Мягкий Ghost)
+                this.impactSmooth = 0.56f; this.impactSens = 0.95f; this.impactReactionMs = 70;
+                this.impactRange = 3.8f; this.impactFov = 85.0f; this.impactOverrideThreshold = 42.0f;
+                this.impactCritMinCd = 0.93f; this.impactSprintReset = true;
                 this.impactAutoAttack = false; this.impactAutoCrit = true; this.impactRecrit = true;
                 this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
                 this.impactPauseOnUse = true; this.impactKnockbackPause = true; this.impactTargetMobs = false;
             }
-            case 2 -> { // Агрессив (FunTime Aggro)
-                this.impactSmooth = 0.88f; this.impactSens = 1.55f; this.impactReactionMs = 28;
+            case 3 -> { // Агрессив (Максимально быстрый)
+                this.impactSmooth = 0.90f; this.impactSens = 1.48f; this.impactReactionMs = 22;
                 this.impactRange = 4.6f; this.impactFov = 145.0f; this.impactOverrideThreshold = 70.0f;
                 this.impactCritMinCd = 0.90f; this.impactSprintReset = true;
                 this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
                 this.impactAntiBot = true; this.impactOrganicNoise = true; this.impactWallCheck = true;
                 this.impactPauseOnUse = true; this.impactKnockbackPause = false; this.impactTargetMobs = false;
             }
-            case 3 -> { // Офлайн (одиночка / без жёстких ограничений античита)
-                this.impactSmooth = 0.95f; this.impactSens = 1.85f; this.impactReactionMs = 0;
+            case 4 -> { // Офлайн (одиночка / свой сервер)
+                this.impactSmooth = 0.96f; this.impactSens = 1.80f; this.impactReactionMs = 0;
                 this.impactRange = 4.8f; this.impactFov = 180.0f; this.impactOverrideThreshold = 85.0f;
                 this.impactCritMinCd = 0.90f; this.impactSprintReset = true;
                 this.impactAutoAttack = true; this.impactAutoCrit = true; this.impactRecrit = true;
@@ -440,7 +461,6 @@ public class SnowlessConfig {
     public float getImpactFov() { return Math.max(30.0f, Math.min(180.0f, impactFov)); }
     public float getImpactOverrideThreshold() { return Math.max(15.0f, Math.min(120.0f, impactOverrideThreshold)); }
     public float getImpactCritMinCd() { return Math.max(0.90f, Math.min(1.00f, impactCritMinCd)); }
-    public boolean isImpactOfflinePreset() { return Math.floorMod(impactPreset, IMPACT_PRESET_NAMES.length) == 3; }
 
     public float getCrushAuraFov() { return Math.max(15.0f, Math.min(75.0f, crushAuraFov)); }
     public float getCrushAuraRange() { return Math.max(2.50f, Math.min(3.00f, crushAuraRange)); }
@@ -549,7 +569,7 @@ public class SnowlessConfig {
                     if (cfg.keyAdvisor <= 0) cfg.keyAdvisor = GLFW.GLFW_KEY_GRAVE_ACCENT;
                     if (cfg.keyXray <= 0) cfg.keyXray = GLFW.GLFW_KEY_K;
 
-                    if (cfg.flexRange < 2.50f || cfg.flexRange > 3.00f) cfg.flexRange = 2.95f;
+                    if (cfg.flexRange < 2.50f || cfg.flexRange > 3.00f) cfg.flexRange = 2.94f;
                     if (cfg.flexScanRange < 3.0f || cfg.flexScanRange > 6.0f) cfg.flexScanRange = 4.6f;
                     if (cfg.flexFov < 30.0f || cfg.flexFov > 360.0f) cfg.flexFov = 360.0f;
                     if (cfg.flexSmooth < 0.20f || cfg.flexSmooth > 1.00f) cfg.flexSmooth = 0.72f;
@@ -577,13 +597,13 @@ public class SnowlessConfig {
                     if (cfg.widgetTargetCooldowns == null) cfg.widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
 
                     cfg.impactPreset = Math.floorMod(cfg.impactPreset, IMPACT_PRESET_NAMES.length);
-                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.74f;
-                    if (cfg.impactSens < 0.50f) cfg.impactSens = 1.18f;
+                    if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.82f;
+                    if (cfg.impactSens < 0.50f) cfg.impactSens = 1.25f;
                     cfg.impactReactionMs = Math.max(0, Math.min(250, cfg.impactReactionMs));
-                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.2f;
-                    if (cfg.impactFov < 30.0f) cfg.impactFov = 110.0f;
-                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 52.0f;
-                    if (cfg.impactCritMinCd < 0.90f || cfg.impactCritMinCd > 1.00f) cfg.impactCritMinCd = 0.92f;
+                    if (cfg.impactRange < 3.0f) cfg.impactRange = 4.4f;
+                    if (cfg.impactFov < 30.0f) cfg.impactFov = 120.0f;
+                    if (cfg.impactOverrideThreshold < 15.0f) cfg.impactOverrideThreshold = 58.0f;
+                    if (cfg.impactCritMinCd < 0.90f || cfg.impactCritMinCd > 1.00f) cfg.impactCritMinCd = 0.91f;
 
                     if (cfg.crushAuraFov < 15.0f || cfg.crushAuraFov > 75.0f) cfg.crushAuraFov = 32.0f;
                     if (cfg.crushAuraRange < 2.50f || cfg.crushAuraRange > 3.00f) cfg.crushAuraRange = 2.90f;

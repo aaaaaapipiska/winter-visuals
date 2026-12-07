@@ -1,6 +1,8 @@
 package com.snowless.visual.mixin;
 
+import com.snowless.visual.util.CrushAuraController;
 import com.snowless.visual.util.FlexAuraController;
+import com.snowless.visual.util.ImpactModeController;
 import net.minecraft.client.network.ClientPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -9,50 +11,55 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPlayerEntity.class)
-public abstract class ClientPlayerEntityMixin {
+public class ClientPlayerEntityMixin {
 
     @Unique
-    private boolean snowless$swapped = false;
+    private boolean snowless$applied = false;
     @Unique
-    private float snowless$realYaw = 0.0F;
+    private float snowless$savedYaw;
     @Unique
-    private float snowless$realPitch = 0.0F;
+    private float snowless$savedPitch;
     @Unique
-    private float snowless$sentYaw = 0.0F;
+    private float snowless$sentYaw;
     @Unique
-    private float snowless$sentPitch = 0.0F;
+    private float snowless$sentPitch;
 
     @Inject(method = "sendMovementPackets", at = @At("HEAD"))
-    private void snowless$onSendMovementPacketsHead(CallbackInfo ci) {
+    private void snowless$applyFocusAngles(CallbackInfo ci) {
         ClientPlayerEntity self = (ClientPlayerEntity) (Object) this;
-        snowless$swapped = false;
+        this.snowless$applied = false;
 
-        if (FlexAuraController.isSilentRotating()) {
-            snowless$realYaw = self.getYaw();
-            snowless$realPitch = self.getPitch();
+        boolean useFlex = FlexAuraController.hasActiveFocus();
+        boolean useCrush = !useFlex && CrushAuraController.shouldApplySilentRotation();
 
-            snowless$sentYaw = FlexAuraController.getServerYaw();
-            snowless$sentPitch = FlexAuraController.getServerPitch();
-
-            self.setYaw(snowless$sentYaw);
-            self.setPitch(snowless$sentPitch);
-            snowless$swapped = true;
-        } else {
-            snowless$sentYaw = self.getYaw();
-            snowless$sentPitch = self.getPitch();
+        if (!useFlex && !useCrush) {
+            FlexAuraController.alignCameraOnExitIfNeeded(self);
+            CrushAuraController.alignCameraOnExitIfNeeded(self);
+            this.snowless$sentYaw = self.getYaw();
+            this.snowless$sentPitch = self.getPitch();
+            return;
         }
+
+        this.snowless$savedYaw = self.getYaw();
+        this.snowless$savedPitch = self.getPitch();
+        this.snowless$sentYaw = useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw();
+        this.snowless$sentPitch = useFlex ? FlexAuraController.getFocusPitch() : CrushAuraController.getSilentPitch();
+
+        self.setYaw(this.snowless$sentYaw);
+        self.setPitch(this.snowless$sentPitch);
+        this.snowless$applied = true;
     }
 
     @Inject(method = "sendMovementPackets", at = @At("TAIL"))
-    private void snowless$onSendMovementPacketsTail(CallbackInfo ci) {
+    private void snowless$restoreCameraRotation(CallbackInfo ci) {
         ClientPlayerEntity self = (ClientPlayerEntity) (Object) this;
-
-        if (snowless$swapped) {
-            self.setYaw(snowless$realYaw);
-            self.setPitch(snowless$realPitch);
-            snowless$swapped = false;
+        if (this.snowless$applied) {
+            self.setYaw(this.snowless$savedYaw);
+            self.setPitch(this.snowless$savedPitch);
+            this.snowless$applied = false;
         }
-
-        FlexAuraController.onServerRotationSent(snowless$sentYaw, snowless$sentPitch, self.isSprinting());
+        FlexAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch, self.isSprinting());
+        CrushAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
+        ImpactModeController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch, self.isSprinting());
     }
 }
