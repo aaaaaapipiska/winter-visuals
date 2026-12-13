@@ -81,7 +81,7 @@ public abstract class HeldItemRendererMixin {
             if (customSword) {
                 CosmeticsRenderer.renderCustomSword3D(matrices, false, side);
             } else {
-                CosmeticsRenderer.renderCustomApple3D(matrices, false);
+                CosmeticsRenderer.renderCustomApple3D(matrices, false, item.isOf(Items.ENCHANTED_GOLDEN_APPLE));
             }
 
             matrices.pop();

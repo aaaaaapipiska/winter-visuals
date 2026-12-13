@@ -49,6 +49,8 @@ public final class CrystalParticleRenderer {
         int style = SnowlessClient.CONFIG.getParticleStyle();
         int baseCount = SnowlessClient.CONFIG.getAmbientParticleCount();
         int maxAmbient = (style == 4) ? Math.max(0, Math.round(baseCount * 0.6f)) : baseCount;
+        // Авто-оптимизация: при низком FPS фоновых частиц становится меньше
+        maxAmbient = Math.round(maxAmbient * SnowlessClient.perfScale());
 
         int ambientCount = 0;
         Iterator<Particle> it = PARTICLES.iterator();
@@ -159,6 +161,8 @@ public final class CrystalParticleRenderer {
         int cr = (col >> 16) & 0xFF;
         int cg = (col >> 8) & 0xFF;
         int cb = col & 0xFF;
+        // Прозрачность частиц из редактора цвета в меню
+        float particleAlpha = ((SnowlessClient.CONFIG.particleColor >>> 24) & 0xFF) / 255f;
 
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(false);
@@ -199,6 +203,7 @@ public final class CrystalParticleRenderer {
                 fade *= 0.80f + 0.20f * (float) Math.sin(animTime * 1.5 + p.phase * 3.0);
             }
             float scale = p.size * (p.burst ? (1.15f - life * 0.55f) : (0.80f + 0.20f * fade));
+            fade *= particleAlpha;
 
             matrices.push();
             matrices.translate(rx, ry, rz);

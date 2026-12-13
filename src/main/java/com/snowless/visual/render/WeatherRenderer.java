@@ -172,8 +172,9 @@ public final class WeatherRenderer {
             }
             BlockPos bp = BlockPos.ofFloored(d.x, d.y, d.z);
             if (!client.world.getBlockState(bp).isAir()) {
-                // Брызги от удара каплю о землю
-                if (!isSnow && SPLASHES.size() < 42 && RANDOM.nextFloat() < 0.30f) {
+                // Брызги от удара каплю о землю (меньше при низком FPS)
+                int maxSplash = Math.max(6, Math.round(42 * SnowlessClient.perfScale()));
+                if (!isSnow && SPLASHES.size() < maxSplash && RANDOM.nextFloat() < 0.30f * SnowlessClient.perfScale()) {
                     Splash sp = new Splash();
                     sp.x = d.x;
                     sp.y = d.y + 0.06;

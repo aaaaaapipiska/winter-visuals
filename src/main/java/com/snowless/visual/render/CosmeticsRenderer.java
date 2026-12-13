@@ -17,16 +17,117 @@ import net.minecraft.client.render.Tessellator;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.EntityPose;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.util.Arm;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
 public final class CosmeticsRenderer {
+    // Анатомия ванильной модели игрока в блоках (масштаб 1.0) — по ней садятся все аксессуары
+    private static final float NECK_Y = 1.40625f;           // шея и верх корпуса (24px × 0.9375)
+    private static final float SNEAK_DROP = 0.125f;         // сдвиг всей модели вниз в присяде
+    private static final float SNEAK_HEAD_DROP = 0.246f;    // голова в присяде ниже на 4.2px
+    private static final float SNEAK_BODY_DROP = 0.1875f;   // корпус в присяде ниже на 3.2px
+    private static final float SNEAK_BODY_TILT = 28.65f;    // наклон корпуса вперёд (0.5 рад)
+    private static final float HEAD_TOP = 0.48f;            // макушка над шеей с учётом слоя шапки скина
+    private static final float BACK_Z = 0.125f;             // задняя грань корпуса со слоем куртки
+    private static final float ARMOR_LIFT = 0.06f;          // толщина брони поверх модели
+    private static final float CAPE_LEN = 0.94f;
+    private static final float CAPE_THICK = 0.022f;
+    private static final float CAPE_MIN_REL = 4.0f;         // минимальный угол плаща от спины, градусы
+
+    private record Body(double x, double y, double z, float bodyYaw, float headYaw, float headPitch,
+                        boolean sneak, float scale, boolean helmet, boolean chest) {}
+
+    // Физика плаща (схема ванильного плаща) и плавная анимация крыльев
+    private static long lastNanos = System.nanoTime();
+    private static float capePitch = 6.0f, capeRoll = 0.0f, capeWalk = 0.0f;
+    private static float capeLagYaw = Float.NaN;
+    private static float capeSwayX = 0f;
+    private static float wingPhase = 0f, wingFreq = 2.1f, wingAmp = 7.0f, wingSpread = 0f;
+    private static long previewUntilMs = 0L;
+
+    private static float approachExp(float cur, float target, float speed, float dt) {
+        return cur + (target - cur) * (1.0f - (float) Math.exp(-speed * dt));
+    }
+
+    private static float previewPulse() {
+        long nowMs = System.currentTimeMillis();
+        if (nowMs >= previewUntilMs) return 1.0f;
+        float pp = (previewUntilMs - nowMs) / 1000.0f;
+        return 1.0f + 0.15f * (float) Math.sin(pp * 13.0f) * MathHelper.clamp(pp, 0.0f, 1.0f);
+    }
+
+    // Плащ отстаёт от игрока по capeX/Y/Z, как ванильный; сглаживание убирает дёрганье между тиками
+    private static void updateCapePhysics(ClientPlayerEntity p, float td, float bodyYaw, boolean sneak, float dt) {
+        double dx = MathHelper.lerp(td, p.prevCapeX, p.capeX) - MathHelper.lerp(td, p.prevX, p.getX());
+        double dy = MathHelper.lerp(td, p.prevCapeY, p.capeY) - MathHelper.lerp(td, p.prevY, p.getY());
+        double dz = MathHelper.lerp(td, p.prevCapeZ, p.capeZ) - MathHelper.lerp(td, p.prevZ, p.getZ());
+        float yawRad = bodyYaw * MathHelper.RADIANS_PER_DEGREE;
+        double backX = MathHelper.sin(yawRad), backZ = -MathHelper.cos(yawRad);
+
+        float lift = MathHelper.clamp((float) dy * 10.0f, -6.0f, 32.0f);
+        float back = MathHelper.clamp((float) (dx * backX + dz * backZ) * 100.0f, 0.0f, 150.0f);
+        float side = MathHelper.clamp((float) (dx * backZ - dz * backX) * 100.0f, -20.0f, 20.0f);
+
+        float speed = (float) p.getVelocity().horizontalLength();
+        capeWalk = (capeWalk + speed * dt * 38.0f) % (float) (Math.PI * 2000.0);
+        lift += MathHelper.sin(capeWalk) * Math.min(1.0f, speed * 6.0f) * 6.0f;
+
+        float target = 6.0f + back * 0.5f + lift + (sneak ? 25.0f : 0.0f);
+        capePitch = approachExp(capePitch, target, 16.0f, dt);
+        capeRoll = approachExp(capeRoll, side * 0.5f, 12.0f, dt);
+
+        // Инерция поворота: низ плаща слегка отстаёт при развороте, петля остаётся на спине
+        if (Float.isNaN(capeLagYaw)) capeLagYaw = bodyYaw;
+        capeLagYaw += MathHelper.wrapDegrees(bodyYaw - capeLagYaw) * (1.0f - (float) Math.exp(-6.0f * dt));
+        float swayTarget = MathHelper.clamp(MathHelper.wrapDegrees(bodyYaw - capeLagYaw) * 0.006f, -0.14f, 0.14f);
+        capeSwayX = approachExp(capeSwayX, swayTarget, 9.0f, dt);
+    }
+
+    // Фаза взмаха накапливается, поэтому смена темпа (земля ↔ воздух) идёт плавно, без скачков
+    private static void updateWingMotion(ClientPlayerEntity p, float dt) {
+        boolean active = p.getVelocity().horizontalLengthSquared() > 0.015 || !p.isOnGround();
+        wingFreq = approachExp(wingFreq, active ? 4.8f : 2.1f, 4.0f, dt);
+        wingAmp = approachExp(wingAmp, active ? 16.0f : 7.0f, 4.0f, dt);
+        wingSpread = approachExp(wingSpread, active ? 1.0f : 0.0f, 3.0f, dt);
+        wingPhase = (wingPhase + wingFreq * dt) % (float) (Math.PI * 2.0);
+    }
+
+    private static float capeRelPitch(boolean sneak) {
+        return Math.max(CAPE_MIN_REL, capePitch - (sneak ? SNEAK_BODY_TILT : 0.0f));
+    }
+
+    /** Верх корпуса: поворот тела и наклон в присяде, как у модели игрока. */
+    private static void anchorBodyTop(MatrixStack matrices, Body body) {
+        matrices.translate(body.x(), body.y(), body.z());
+        matrices.scale(body.scale(), body.scale(), body.scale());
+        matrices.translate(0.0f, body.sneak() ? NECK_Y - SNEAK_DROP - SNEAK_BODY_DROP : NECK_Y, 0.0f);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - body.bodyYaw()));
+        if (body.sneak()) matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-SNEAK_BODY_TILT));
+    }
+
+    /** Шея: голова вращается вокруг неё по повороту и наклону. */
+    private static void anchorHead(MatrixStack matrices, Body body) {
+        matrices.translate(body.x(), body.y(), body.z());
+        matrices.scale(body.scale(), body.scale(), body.scale());
+        matrices.translate(0.0f, body.sneak() ? NECK_Y - SNEAK_DROP - SNEAK_HEAD_DROP : NECK_Y, 0.0f);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - body.headYaw()));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-body.headPitch()));
+    }
+
     private CosmeticsRenderer() {}
+
+    /** Примерка: все аксессуары импульсно пульсируют масштабом несколько секунд */
+    public static void previewAll(long ms) {
+        previewUntilMs = System.currentTimeMillis() + ms;
+    }
 
     public static void render(WorldRenderContext context) {
         if (SnowlessClient.CONFIG == null) return;
@@ -42,6 +143,7 @@ public final class CosmeticsRenderer {
         int capeStyle = SnowlessClient.CONFIG.getCapeStyle();
         int swordStyle = SnowlessClient.CONFIG.getSwordStyle();
         int appleStyle = SnowlessClient.CONFIG.getAppleStyle();
+        boolean kaguneOn = SnowlessClient.CONFIG.kagune;
 
         boolean inCosmMenu = client.currentScreen instanceof ClickGuiScreen
                 && ClickGuiScreen.isCosmeticsTabOpen();
@@ -51,7 +153,7 @@ public final class CosmeticsRenderer {
         boolean showApplePreview = appleStyle > 0 && (inCosmMenu && ClickGuiScreen.activeCosmeticTab == 4
                 || (!inCosmMenu && (mainHand.isOf(Items.GOLDEN_APPLE) || mainHand.isOf(Items.ENCHANTED_GOLDEN_APPLE))));
 
-        if (wingsStyle == 0 && hatStyle == 0 && capeStyle == 0 && !showSwordPreview && !showApplePreview) return;
+        if (wingsStyle == 0 && hatStyle == 0 && capeStyle == 0 && !kaguneOn && !showSwordPreview && !showApplePreview) return;
 
         float tickDelta = context.tickCounter().getTickDelta(false);
         Vec3d cam = context.camera().getPos();
@@ -64,6 +166,26 @@ public final class CosmeticsRenderer {
         float headPitch = MathHelper.lerp(tickDelta, player.prevPitch, player.getPitch());
         float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
 
+        if (player.isInvisible()) return;
+
+        long nowNanos = System.nanoTime();
+        float dt = Math.min(0.05f, Math.max(0.001f, (nowNanos - lastNanos) / 1_000_000_000f));
+        lastNanos = nowNanos;
+
+        boolean sneak = player.isInSneakingPose();
+        updateCapePhysics(player, tickDelta, bodyYaw, sneak, dt);
+        updateWingMotion(player, dt);
+
+        // Лёжа, в плавании и в полёте на элитрах модель не вертикальна — аксессуары корпуса не рисуем
+        EntityPose pose = player.getPose();
+        boolean upright = pose == EntityPose.STANDING || pose == EntityPose.CROUCHING;
+        ItemStack chestStack = player.getEquippedStack(EquipmentSlot.CHEST);
+        boolean capeOn = capeStyle > 0 && !chestStack.isOf(Items.ELYTRA);
+        // Пульсация примерки масштабирует аксессуары вокруг игрока, а не вокруг камеры
+        Body body = new Body(px, py, pz, bodyYaw, headYaw, headPitch, sneak,
+                player.getScale() * previewPulse(),
+                !player.getEquippedStack(EquipmentSlot.HEAD).isEmpty(), !chestStack.isEmpty());
+
         Fog prevFog = RenderSystem.getShaderFog();
         try {
             RenderSystem.setShaderFog(Fog.DUMMY);
@@ -72,20 +194,23 @@ public final class CosmeticsRenderer {
             RenderSystem.enableBlend();
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-            if (hatStyle > 0) renderHat(matrices, player, px, py, pz, headYaw, headPitch, hatStyle, timeSec);
-            if (capeStyle > 0) renderCape(matrices, player, px, py, pz, bodyYaw, capeStyle, timeSec);
-            if (wingsStyle > 0) renderWings(matrices, player, px, py, pz, bodyYaw, wingsStyle, capeStyle > 0, timeSec);
+            if (upright) {
+                if (hatStyle > 0) renderHat(matrices, body, hatStyle, timeSec);
+                if (capeOn) renderCape(matrices, player, body, capeStyle, timeSec);
+                if (wingsStyle > 0) renderWings(matrices, body, wingsStyle, capeOn, timeSec);
+                if (kaguneOn) renderKagune(matrices, player, px, py, pz, bodyYaw, capeSwayX, timeSec);
+            }
 
             if (showSwordPreview || showApplePreview) {
+                // Предмет у кисти ведущей руки (с учётом левши, присяда и масштаба игрока)
+                int side = player.getMainArm() == Arm.RIGHT ? 1 : -1;
                 matrices.push();
-                // Правая рука игрока (+X = право, -Z = вперёд при повороте 180 - bodyYaw)
-                matrices.translate(px, py + (player.isSneaking() ? 0.64f : 0.80f), pz);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - bodyYaw));
-                matrices.translate(0.36f, 0.0f, -0.22f);
+                anchorBodyTop(matrices, body);
+                matrices.translate(side * 0.32f, -0.62f, -0.16f);
                 if (showSwordPreview) {
-                    renderCustomSword3D(matrices, true, 1);
+                    renderCustomSword3D(matrices, true, side);
                 } else {
-                    renderCustomApple3D(matrices, true);
+                    renderCustomApple3D(matrices, true, mainHand.isOf(Items.ENCHANTED_GOLDEN_APPLE));
                 }
                 matrices.pop();
             }
@@ -99,24 +224,21 @@ public final class CosmeticsRenderer {
     }
 
     // ==================== 1. ШЛЯПЫ (1=China Hat, 2=Нимб, 3=Корона, 4=Рога) ====================
-    private static void renderHat(MatrixStack matrices, ClientPlayerEntity player,
-                                  double px, double py, double pz,
-                                  float headYaw, float headPitch, int style, float timeSec) {
+    private static void renderHat(MatrixStack matrices, Body body, int style, float timeSec) {
         int col = SnowlessClient.CONFIG.getHatColor();
         int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
         float op = SnowlessClient.CONFIG.getHatOpacity();
         int segs = SnowlessClient.CONFIG.getQualitySegments(36);
-
-        // Привязка к шее: поворот головы (yaw + pitch) корректно двигает шляпу/корону/рога
-        float neckY = player.isSneaking() ? 1.15f : 1.44f;
+        float lift = body.helmet() ? ARMOR_LIFT : 0.0f;
 
         matrices.push();
-        matrices.translate(px, py + neckY, pz);
+        // Все стили крепятся к шее и вращаются вместе с головой (поворот и наклон, присяд, масштаб)
+        anchorHead(matrices, body);
 
         if (style == 2) {
             // 2: Объёмный 3D-нимб (круглое сечение + ореол + 4 орбитальных огонька)
             float hover = (float) Math.sin(timeSec * 2.6f) * 0.028f;
-            matrices.translate(0.0f, 0.68f + hover, 0.0f);
+            matrices.translate(0.0f, HEAD_TOP + lift + 0.17f + hover, 0.0f);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotation(timeSec * 1.1f));
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(4.5f * (float) Math.sin(timeSec * 1.4f)));
 
@@ -147,9 +269,19 @@ public final class CosmeticsRenderer {
 
         } else {
             // Для China Hat, Короны и Рогов — чёткое следование за поворотом и наклоном головы
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - headYaw));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-headPitch));
-            matrices.translate(0.0f, 0.50f, 0.0f);
+            // Посадка по макушке: поля шляпы и обод короны чуть утоплены, чтобы не было зазора,
+            // но углы головы (и шлема) не пробивают модель
+            float sitY = switch (style) {
+                case 1 -> HEAD_TOP - 0.09f;
+                case 3 -> HEAD_TOP - 0.05f;
+                default -> HEAD_TOP - 0.03f;
+            };
+            matrices.translate(0.0f, sitY + lift, 0.0f);
+            if (style == 3) {
+                // Обод короны охватывает голову по диагонали квадрата, а не врезается в её углы
+                float cs = body.helmet() ? 1.45f : 1.2f;
+                matrices.scale(cs, cs, cs);
+            }
 
             Matrix4f m = matrices.peek().getPositionMatrix();
             RenderSystem.depthMask(op > 0.72f);
@@ -274,22 +406,24 @@ public final class CosmeticsRenderer {
     }
 
     // ==================== 2. ПЛАЩИ (1=Зимний, 2=Звёздный, 3=Неон, 4=Градиент) ====================
-    private static void renderCape(MatrixStack matrices, ClientPlayerEntity player,
-                                   double px, double py, double pz, float bodyYaw, int style, float timeSec) {
+    private static void renderCape(MatrixStack matrices, ClientPlayerEntity player, Body body, int style, float timeSec) {
         int col = SnowlessClient.CONFIG.getCapeColor();
         int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
 
-        double speed = Math.sqrt(player.getVelocity().horizontalLengthSquared());
-        float swingBack = (float) Math.min(48.0, 7.0 + speed * 135.0 + (player.isSprinting() ? 14.0 : 0.0));
-        float waveDeg = (float) Math.sin(timeSec * 3.8f) * (2.5f + (float) speed * 12.0f);
+        double speed = player.getVelocity().horizontalLength();
+        float waveDeg = (float) Math.sin(timeSec * 3.8f) * (1.5f + (float) speed * 8.0f);
+        // Выгиб наружу от спины на скорости: рисунок плаща не проваливается в модель
+        float billow = (float) Math.min(0.04, speed * 0.08);
+        float swayX = capeSwayX;
 
         matrices.push();
-        matrices.translate(px, py + (player.isSneaking() ? 1.12f : 1.39f), pz);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - bodyYaw));
-        // При наклоне назад от спины (+Z) нужен ОТРИЦАТЕЛЬНЫЙ угол вокруг X!
-        float sneakTilt = player.isSneaking() ? -18.0f : 0.0f;
-        matrices.translate(0.0f, 0.0f, 0.135f);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-(swingBack + waveDeg) + sneakTilt));
+        // Петля плаща — на задней грани корпуса у шеи (поверх нагрудника, если он надет)
+        anchorBodyTop(matrices, body);
+        matrices.translate(0.0f, 0.0f, BACK_Z + (body.chest() ? ARMOR_LIFT : 0.0f));
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(capeRoll));
+        // Угол от спины никогда не меньше CAPE_MIN_REL: плащ не уходит внутрь модели
+        // (поворот вокруг X на отрицательный угол отводит низ плаща назад, в +Z)
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-Math.max(CAPE_MIN_REL, capeRelPitch(body.sneak()) + waveDeg)));
 
         RenderSystem.depthMask(true);
         RenderSystem.defaultBlendFunc();
@@ -297,8 +431,8 @@ public final class CosmeticsRenderer {
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
 
         float halfW = 0.27f;
-        float thick = 0.022f;
-        float totalLen = 0.94f;
+        float thick = CAPE_THICK;
+        float totalLen = CAPE_LEN;
         int rows = 10;
 
         for (int i = 0; i < rows; i++) {
@@ -306,51 +440,61 @@ public final class CosmeticsRenderer {
             float t1 = (float) (i + 1) / rows;
             float y0 = -t0 * totalLen;
             float y1 = -t1 * totalLen;
-            float z0 = (float) Math.sin(timeSec * 4.4f - t0 * 3.2f) * 0.028f * t0;
-            float z1 = (float) Math.sin(timeSec * 4.4f - t1 * 3.2f) * 0.028f * t1;
+            // Волна ткани только наружу от спины, чтобы подкладка не заходила в корпус
+            float z0 = (0.5f + 0.5f * (float) Math.sin(timeSec * 4.4f - t0 * 3.2f)) * 0.026f * t0;
+            float z1 = (0.5f + 0.5f * (float) Math.sin(timeSec * 4.4f - t1 * 3.2f)) * 0.026f * t1;
+            // Боковое раскачивание от скорости: низ плаща качается сильнее
+            float sx0 = swayX * t0 * t0;
+            float sx1 = swayX * t1 * t1;
+            // Выгиб внешней поверхности от скорости
+            float billow0 = billow * t0;
+            float billow1 = billow * t1;
 
             int[] c0 = capeRowColor(style, r, g, b, t0);
             int[] c1 = capeRowColor(style, r, g, b, t1);
 
             // Внешняя (задняя) поверхность плаща
-            buf.vertex(m, -halfW, y0, z0 + thick).color(c0[0], c0[1], c0[2], c0[3]);
-            buf.vertex(m, halfW, y0, z0 + thick).color(c0[0], c0[1], c0[2], c0[3]);
-            buf.vertex(m, halfW, y1, z1 + thick).color(c1[0], c1[1], c1[2], c1[3]);
-            buf.vertex(m, -halfW, y0, z0 + thick).color(c0[0], c0[1], c0[2], c0[3]);
-            buf.vertex(m, halfW, y1, z1 + thick).color(c1[0], c1[1], c1[2], c1[3]);
-            buf.vertex(m, -halfW, y1, z1 + thick).color(c1[0], c1[1], c1[2], c1[3]);
+            buf.vertex(m, -halfW + sx0, y0, z0 + thick + billow0).color(c0[0], c0[1], c0[2], c0[3]);
+            buf.vertex(m, halfW + sx0, y0, z0 + thick + billow0).color(c0[0], c0[1], c0[2], c0[3]);
+            buf.vertex(m, halfW + sx1, y1, z1 + thick + billow1).color(c1[0], c1[1], c1[2], c1[3]);
+            buf.vertex(m, -halfW + sx0, y0, z0 + thick + billow0).color(c0[0], c0[1], c0[2], c0[3]);
+            buf.vertex(m, halfW + sx1, y1, z1 + thick + billow1).color(c1[0], c1[1], c1[2], c1[3]);
+            buf.vertex(m, -halfW + sx1, y1, z1 + thick + billow1).color(c1[0], c1[1], c1[2], c1[3]);
 
             // Внутренняя тёмная подкладка (объём со стороны спины)
             int ir0 = darken(c0[0], 0.45f), ig0 = darken(c0[1], 0.45f), ib0 = darken(c0[2], 0.45f);
             int ir1 = darken(c1[0], 0.45f), ig1 = darken(c1[1], 0.45f), ib1 = darken(c1[2], 0.45f);
-            buf.vertex(m, -halfW, y0, z0).color(ir0, ig0, ib0, c0[3]);
-            buf.vertex(m, halfW, y1, z1).color(ir1, ig1, ib1, c1[3]);
-            buf.vertex(m, halfW, y0, z0).color(ir0, ig0, ib0, c0[3]);
-            buf.vertex(m, -halfW, y0, z0).color(ir0, ig0, ib0, c0[3]);
-            buf.vertex(m, -halfW, y1, z1).color(ir1, ig1, ib1, c1[3]);
-            buf.vertex(m, halfW, y1, z1).color(ir1, ig1, ib1, c1[3]);
+            buf.vertex(m, -halfW + sx0, y0, z0).color(ir0, ig0, ib0, c0[3]);
+            buf.vertex(m, halfW + sx1, y1, z1).color(ir1, ig1, ib1, c1[3]);
+            buf.vertex(m, halfW + sx0, y0, z0).color(ir0, ig0, ib0, c0[3]);
+            buf.vertex(m, -halfW + sx0, y0, z0).color(ir0, ig0, ib0, c0[3]);
+            buf.vertex(m, -halfW + sx1, y1, z1).color(ir1, ig1, ib1, c1[3]);
+            buf.vertex(m, halfW + sx1, y1, z1).color(ir1, ig1, ib1, c1[3]);
 
             // Боковые канты
             int br = (style == 3) ? brighten(r, 0.55f) : brighten(c0[0], 0.25f);
             int bg = (style == 3) ? brighten(g, 0.55f) : brighten(c0[1], 0.25f);
             int bb = (style == 3) ? brighten(b, 0.55f) : brighten(c0[2], 0.25f);
-            quad(buf, m, -halfW, y0, z0, -halfW, y0, z0 + thick, -halfW, y1, z1 + thick, -halfW, y1, z1, br, bg, bb, 245);
-            quad(buf, m, halfW, y0, z0 + thick, halfW, y0, z0, halfW, y1, z1, halfW, y1, z1 + thick, br, bg, bb, 245);
+            quad(buf, m, -halfW + sx0, y0, z0, -halfW + sx0, y0, z0 + thick + billow0,
+                    -halfW + sx1, y1, z1 + thick + billow1, -halfW + sx1, y1, z1, br, bg, bb, 245);
+            quad(buf, m, halfW + sx0, y0, z0 + thick + billow0, halfW + sx0, y0, z0,
+                    halfW + sx1, y1, z1, halfW + sx1, y1, z1 + thick + billow1, br, bg, bb, 245);
         }
 
-        // Светлая рамка для Неона + центральная эмблема ромба
-        float zMid = thick + 0.006f;
+        // Светлая рамка для Неона + центральная эмблема ромба (выносятся наружу, чтобы не тонули в модели)
+        float zMid = thick + billow * 0.42f + 0.010f;
         float midY = -totalLen * 0.42f;
+        float midSway = swayX * 0.42f * 0.42f;
         if (style == 3) {
             float fw = 0.024f;
-            quad(buf, m, -halfW, -0.02f, zMid, -halfW + fw, -0.02f, zMid, -halfW + fw, -totalLen + 0.02f, zMid, -halfW, -totalLen + 0.02f, zMid, r, g, b, 245);
-            quad(buf, m, halfW - fw, -0.02f, zMid, halfW, -0.02f, zMid, halfW, -totalLen + 0.02f, zMid, halfW - fw, -totalLen + 0.02f, zMid, r, g, b, 245);
-            quad(buf, m, -halfW, -totalLen + fw, zMid, halfW, -totalLen + fw, zMid, halfW, -totalLen, zMid, -halfW, -totalLen, zMid, r, g, b, 245);
+            quad(buf, m, -halfW + midSway, -0.02f, zMid, -halfW + fw + midSway, -0.02f, zMid, -halfW + fw + midSway, -totalLen + 0.02f, zMid, -halfW + midSway, -totalLen + 0.02f, zMid, r, g, b, 245);
+            quad(buf, m, halfW - fw + midSway, -0.02f, zMid, halfW + midSway, -0.02f, zMid, halfW + midSway, -totalLen + 0.02f, zMid, halfW - fw + midSway, -totalLen + 0.02f, zMid, r, g, b, 245);
+            quad(buf, m, -halfW + midSway, -totalLen + fw, zMid, halfW + midSway, -totalLen + fw, zMid, halfW + midSway, -totalLen, zMid, -halfW + midSway, -totalLen, zMid, r, g, b, 245);
         }
         // Чёткая эмблема в центре плаща
-        quad(buf, m, 0f, midY + 0.13f, zMid, 0.10f, midY, zMid, 0f, midY - 0.13f, zMid, -0.10f, midY, zMid,
+        quad(buf, m, midSway, midY + 0.13f, zMid, 0.10f + midSway, midY, zMid, midSway, midY - 0.13f, zMid, -0.10f + midSway, midY, zMid,
                 255, 255, 255, 230);
-        quad(buf, m, 0f, midY + 0.07f, zMid + 0.003f, 0.055f, midY, zMid + 0.003f, 0f, midY - 0.07f, zMid + 0.003f, -0.055f, midY, zMid + 0.003f,
+        quad(buf, m, midSway, midY + 0.07f, zMid + 0.003f, 0.055f + midSway, midY, zMid + 0.003f, midSway, midY - 0.07f, zMid + 0.003f, -0.055f + midSway, midY, zMid + 0.003f,
                 r, g, b, 245);
 
         BuiltBuffer built = buf.endNullable();
@@ -391,26 +535,26 @@ public final class CosmeticsRenderer {
     }
 
     // ==================== 3. КРЫЛЬЯ (1=Ангел, 2=Демон, 3=Кристалл, 4=Феникс) ====================
-    private static void renderWings(MatrixStack matrices, ClientPlayerEntity player,
-                                    double px, double py, double pz, float bodyYaw,
-                                    int style, boolean hasCape, float timeSec) {
+    private static void renderWings(MatrixStack matrices, Body body, int style, boolean hasCape, float timeSec) {
         int col = SnowlessClient.CONFIG.getWingsColor();
         float scale = SnowlessClient.CONFIG.getWingsScale();
         int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
 
-        double speedSq = player.getVelocity().horizontalLengthSquared();
-        float flapSpeed = (speedSq > 0.015 || !player.isOnGround()) ? 4.8f : 2.1f;
-        float flapAmp = (speedSq > 0.015 || !player.isOnGround()) ? 16.0f : 7.0f;
-        float flapDeg = (float) Math.sin(timeSec * flapSpeed) * flapAmp;
+        float flapDeg = (float) Math.sin(wingPhase) * wingAmp;
+        float openDeg = -26.0f - wingSpread * 8.0f;
+
+        // Крылья растут из лопаток; с плащом — сидят поверх него с учётом его текущего отклонения
+        float back = BACK_Z + (body.chest() ? ARMOR_LIFT : 0.0f);
+        if (hasCape) {
+            float rel = capeRelPitch(body.sneak()) * MathHelper.RADIANS_PER_DEGREE;
+            back += 0.17f * MathHelper.sin(rel) + CAPE_THICK + 0.03f;
+        } else {
+            back += 0.01f;
+        }
 
         matrices.push();
-        matrices.translate(px, py + (player.isSneaking() ? 0.96f : 1.22f), pz);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - bodyYaw));
-        if (player.isSneaking()) {
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-20.0f));
-        }
-        // Если надет плащ — выносим крылья чуть дальше, чтобы вообще не клипали
-        matrices.translate(0.0f, 0.0f, hasCape ? 0.21f : 0.16f);
+        anchorBodyTop(matrices, body);
+        matrices.translate(0.0f, -0.17f, back);
         matrices.scale(scale, scale, scale);
 
         RenderSystem.depthMask(true);
@@ -418,8 +562,8 @@ public final class CosmeticsRenderer {
 
         for (int side : new int[]{-1, 1}) {
             matrices.push();
-            matrices.translate(side * 0.08f, 0.0f, 0.0f);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (-26.0f - flapDeg)));
+            matrices.translate(side * 0.16f, 0.0f, 0.0f);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (openDeg - flapDeg)));
             matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (flapDeg * 0.16f)));
 
             Matrix4f m = matrices.peek().getPositionMatrix();
@@ -432,9 +576,41 @@ public final class CosmeticsRenderer {
 
             BuiltBuffer built = buf.endNullable();
             if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+
+            // Светящийся слой: искры у кристальных крыльев, поднимающиеся угольки у Феникса
+            if (style == 3 || style == 4) {
+                RenderSystem.depthMask(false);
+                RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+                BufferBuilder glow = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                drawWingSparks(glow, m, side, style, r, g, b, timeSec);
+                BuiltBuffer glowBuilt = glow.endNullable();
+                if (glowBuilt != null) BufferRenderer.drawWithGlobalProgram(glowBuilt);
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.depthMask(true);
+            }
             matrices.pop();
         }
         matrices.pop();
+    }
+
+    private static void drawWingSparks(BufferBuilder buf, Matrix4f m, int side, int style,
+                                       int r, int g, int b, float timeSec) {
+        int hiR = brighten(r, 0.6f), hiG = brighten(g, 0.6f), hiB = brighten(b, 0.6f);
+        for (int i = 0; i < 6; i++) {
+            float u = i / 5.0f;
+            float x = 0.22f + u * 0.92f;
+            if (style == 4) {
+                float t = (timeSec * 0.45f + i * 0.37f) % 1.0f;
+                float y = 0.42f - u * 0.55f + t * 0.40f;
+                x += (float) Math.sin(timeSec * 2.0f + i) * 0.04f;
+                float size = 0.022f * (1.0f - t * 0.5f);
+                drawOctahedron(buf, m, side * x, y, 0.12f, size, size * 1.4f, 255, 200, 90, Math.round(220 * (1.0f - t)));
+            } else {
+                float tw = 0.5f + 0.5f * (float) Math.sin(timeSec * 4.0f + i * 1.7f);
+                float y = 0.30f - u * 0.62f;
+                drawOctahedron(buf, m, side * x, y, 0.08f, 0.016f + 0.006f * tw, 0.026f, hiR, hiG, hiB, Math.round(230 * tw));
+            }
+        }
     }
 
     // Стиль 1: Объёмные двухслойные ангельские крылья
@@ -692,7 +868,7 @@ public final class CosmeticsRenderer {
     }
 
     // ==================== 5. КАСТОМНЫЕ 3D ЗОЛОТЫЕ ЯБЛОКИ (ПОЛНАЯ ЗАМЕНА) ====================
-    public static void renderCustomApple3D(MatrixStack matrices, boolean worldMode) {
+    public static void renderCustomApple3D(MatrixStack matrices, boolean worldMode, boolean enchanted) {
         if (SnowlessClient.CONFIG == null) return;
         int style = SnowlessClient.CONFIG.getAppleStyle();
         if (style == 0) return;
@@ -778,19 +954,48 @@ public final class CosmeticsRenderer {
             BuiltBuffer built = buf.endNullable();
             if (built != null) BufferRenderer.drawWithGlobalProgram(built);
 
-            // Магический блеск / кольцо вокруг яблока
+            // Магический блеск: у зачарованного яблока — бегущий фиолетовый отблеск, кольцо и больше искр
             RenderSystem.depthMask(false);
             RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
             BufferBuilder fx = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-            if (style == 4) {
+            if (enchanted) {
+                drawSmoothTorus(fx, m, 0.235f, 0.012f, 200, 120, 255, 210, 20, 4);
+
+                // Отблеск зачарования: светлая полоса бежит снизу вверх по чуть увеличенной оболочке
+                float glintY = -0.14f + ((timeSec * 0.55f) % 1.0f) * 0.32f;
+                float shell = 1.06f;
+                for (int ring = 0; ring < profile.length - 1; ring++) {
+                    float r0 = profile[ring][0] * shell, y0 = profile[ring][1] * shell;
+                    float r1 = profile[ring + 1][0] * shell, y1 = profile[ring + 1][1] * shell;
+                    int a0 = Math.round(150f * (float) Math.exp(-(y0 - glintY) * (y0 - glintY) * 260f));
+                    int a1 = Math.round(150f * (float) Math.exp(-(y1 - glintY) * (y1 - glintY) * 260f));
+                    if (a0 <= 2 && a1 <= 2) continue;
+                    for (int s = 0; s < slices; s++) {
+                        float ang0 = (float) (2.0 * Math.PI * s / slices);
+                        float ang1 = (float) (2.0 * Math.PI * (s + 1) / slices);
+                        float c0 = (float) Math.cos(ang0), sn0 = (float) Math.sin(ang0);
+                        float c1 = (float) Math.cos(ang1), sn1 = (float) Math.sin(ang1);
+
+                        fx.vertex(m, c0 * r0, y0, sn0 * r0).color(190, 120, 255, a0);
+                        fx.vertex(m, c1 * r0, y0, sn1 * r0).color(190, 120, 255, a0);
+                        fx.vertex(m, c1 * r1, y1, sn1 * r1).color(190, 120, 255, a1);
+
+                        fx.vertex(m, c0 * r0, y0, sn0 * r0).color(190, 120, 255, a0);
+                        fx.vertex(m, c1 * r1, y1, sn1 * r1).color(190, 120, 255, a1);
+                        fx.vertex(m, c0 * r1, y1, sn0 * r1).color(190, 120, 255, a1);
+                    }
+                }
+            } else if (style == 4) {
                 drawSmoothTorus(fx, m, 0.22f, 0.012f, hiR, hiG, hiB, 210, 20, 4);
             }
-            for (int i = 0; i < 4; i++) {
-                float a = timeSec * 2.6f + (float) (i * Math.PI * 0.5);
+            int sparks = enchanted ? 7 : 4;
+            for (int i = 0; i < sparks; i++) {
+                float a = timeSec * 2.6f + (float) (i * Math.PI * 2.0 / sparks);
                 float sx = (float) Math.cos(a) * 0.21f;
                 float sy = (float) Math.sin(timeSec * 3.4f + i * 1.6f) * 0.09f;
                 float sz = (float) Math.sin(a) * 0.21f;
-                drawOctahedron(fx, m, sx, sy, sz, 0.018f, 0.028f, 255, 255, 255, 220);
+                boolean violet = enchanted && (i % 2 == 0);
+                drawOctahedron(fx, m, sx, sy, sz, 0.018f, 0.028f, violet ? 210 : 255, violet ? 150 : 255, 255, 220);
             }
             BuiltBuffer fxBuilt = fx.endNullable();
             if (fxBuilt != null) BufferRenderer.drawWithGlobalProgram(fxBuilt);
@@ -802,6 +1007,101 @@ public final class CosmeticsRenderer {
             RenderSystem.disableBlend();
             matrices.pop();
         }
+    }
+
+    // ==================== 6. КАГУНЁ (Токийский гуль): четыре щупальца из-за спины ====================
+    private static void renderKagune(MatrixStack matrices, ClientPlayerEntity player,
+                                      double px, double py, double pz,
+                                      float capeYaw, float swayX, float timeSec) {
+        int col = SnowlessClient.CONFIG.getKaguneColor();
+        int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
+        int hiR = brighten(r, 0.55f), hiG = brighten(g, 0.55f), hiB = brighten(b, 0.55f);
+        int dkR = darken(r, 0.55f), dkG = darken(g, 0.55f), dkB = darken(b, 0.55f);
+
+        float speed = (float) Math.sqrt(player.getVelocity().horizontalLengthSquared());
+        float leanF = (float) Math.min(0.30, speed * 0.55); // на бегу щупальца тянутся куда смотрит игрок (-Z)
+        float leanL = swayX * 0.9f;                          // боковой наклон от скорости
+
+        matrices.push();
+        matrices.translate(px, py + (player.isSneaking() ? 1.02f : 1.26f), pz);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - capeYaw));
+
+        RenderSystem.depthMask(true);
+        RenderSystem.defaultBlendFunc();
+        Matrix4f m = matrices.peek().getPositionMatrix();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        BufferBuilder glowBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+
+        // Четыре щупальца: над правым и левым плечами + два из середины спины (не задевают руки)
+        float[][] tentacles = {
+                { 0.13f,  0.04f, 0.15f,   0.30f,  0.30f, 0.12f,   0.34f,  0.40f, -0.06f,   0.30f,  0.30f, -0.30f, 0.0f, 0.055f },
+                {-0.13f,  0.04f, 0.15f,  -0.30f,  0.30f, 0.12f,  -0.34f,  0.40f, -0.06f,  -0.30f,  0.30f, -0.30f, 2.1f, 0.055f },
+                { 0.09f, -0.26f, 0.15f,   0.18f, -0.08f, 0.10f,   0.22f,  0.06f, -0.04f,   0.17f,  0.12f, -0.26f, 4.2f, 0.048f },
+                {-0.09f, -0.26f, 0.15f,  -0.18f, -0.08f, 0.10f,  -0.22f,  0.06f, -0.04f,  -0.17f,  0.12f, -0.26f, 5.6f, 0.048f }
+        };
+
+        int segs = 8;
+        float waveAmp = 0.035f + speed * 0.05f;
+
+        for (float[] tn : tentacles) {
+            float phase = tn[12];
+            float thick = tn[13];
+            float[] base = {tn[0], tn[1], tn[2]};
+            float[] c1 = {tn[3], tn[4], tn[5]};
+            float[] c2 = {tn[6], tn[7], tn[8]};
+            float[] tip = {tn[9], tn[10], tn[11]};
+
+            // Кончик следует за направлением взгляда и бега игрока
+            tip[2] -= leanF;
+            tip[0] += leanL;
+            c2[0] += leanL * 0.5f;
+
+            // Толстая база -> тонкий кончик, живая волна вдоль щупальца
+            float[] prevPt = null;
+            for (int s = 0; s <= segs; s++) {
+                float t = (float) s / segs;
+                float[] pt = cubicBezier(base, c1, c2, tip, t);
+                float wave = (float) Math.sin(timeSec * 3.4f - t * 4.2f + phase) * waveAmp * t;
+                float rad = thick * (1.0f - t * 0.86f) + 0.007f;
+                float[] curPt = {pt[0] + wave, pt[1] + wave * 0.35f, pt[2] + wave * 0.55f, rad};
+
+                if (prevPt != null) {
+                    float t0 = (s - 1) / (float) segs;
+                    float t1 = s / (float) segs;
+                    drawTaperedTubeSegment(buf, m, prevPt, curPt, 6,
+                            Math.round(dkR + (hiR - dkR) * t0),
+                            Math.round(dkG + (hiG - dkG) * t0),
+                            Math.round(dkB + (hiB - dkB) * t0),
+                            Math.round(dkR + (hiR - dkR) * t1),
+                            Math.round(dkG + (hiG - dkG) * t1),
+                            Math.round(dkB + (hiB - dkB) * t1),
+                            250);
+                }
+                prevPt = curPt;
+            }
+
+            // Светящийся кончик щупальца
+            drawOctahedron(glowBuf, m, tip[0], tip[1], tip[2], 0.030f, 0.042f, hiR, hiG, hiB, 235);
+        }
+
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+
+        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+        BuiltBuffer glowBuilt = glowBuf.endNullable();
+        if (glowBuilt != null) BufferRenderer.drawWithGlobalProgram(glowBuilt);
+
+        matrices.pop();
+    }
+
+    private static float[] cubicBezier(float[] p0, float[] p1, float[] p2, float[] p3, float t) {
+        float u = 1.0f - t;
+        float b0 = u * u * u, b1 = 3.0f * u * u * t, b2 = 3.0f * u * t * t, b3 = t * t * t;
+        return new float[]{
+                p0[0] * b0 + p1[0] * b1 + p2[0] * b2 + p3[0] * b3,
+                p0[1] * b0 + p1[1] * b1 + p2[1] * b2 + p3[1] * b3,
+                p0[2] * b0 + p1[2] * b1 + p2[2] * b2 + p3[2] * b3
+        };
     }
 
     // ==================== 3D-ПРИМИТИВЫ ====================

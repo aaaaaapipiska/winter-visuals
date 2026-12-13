@@ -81,6 +81,7 @@ public final class TrailRenderer {
     private static long lastParticleSpawnMs = 0L;
     private static long lastUpdateNanos = System.nanoTime();
     private static Vec3d lastPlayerPos = null;
+    private static float trailAlphaMul = 1f;
 
     private TrailRenderer() {}
 
@@ -122,6 +123,8 @@ public final class TrailRenderer {
 
         int mode = SnowlessClient.CONFIG.getTrailMode(); // 0=Полоса, 1=Голограммы, 2=Частицы, 3=Ветер
         int col = SnowlessClient.CONFIG.getTrailColor();
+        // Прозрачность цвета тропы из редактора цвета в меню
+        trailAlphaMul = ((SnowlessClient.CONFIG.trailColor >>> 24) & 0xFF) / 255f;
 
         double backRad = Math.toRadians(bodyYaw);
         double backDirX = Math.sin(backRad);
@@ -285,8 +288,8 @@ public final class TrailRenderer {
                 float y1 = (float) (n1.y - cam.y) + baseYOff[s] + wave1;
                 float z1 = (float) (n1.z - cam.z) + n1.sideZ * (baseSide[s] * spread1 + sw1);
 
-                int a0 = Math.round(230f * f0);
-                int a1 = Math.round(230f * f1);
+                int a0 = Math.round(230f * f0 * trailAlphaMul);
+                int a1 = Math.round(230f * f1 * trailAlphaMul);
                 lines.vertex(m, x0, y0, z0).color(wr, wg, wb, a0);
                 lines.vertex(m, x1, y1, z1).color(wr, wg, wb, a1);
             }
@@ -319,8 +322,8 @@ public final class TrailRenderer {
             float mid1 = (float) ((p1.yBottom + p1.yTop) * 0.5 - cam.y);
             float half1 = (float) ((p1.yTop - p1.yBottom) * 0.5) * (0.45f + 0.55f * f1);
 
-            int aEdge0 = Math.round(135f * f0), aMid0 = Math.round(62f * f0);
-            int aEdge1 = Math.round(135f * f1), aMid1 = Math.round(62f * f1);
+            int aEdge0 = Math.round(135f * f0 * trailAlphaMul), aMid0 = Math.round(62f * f0 * trailAlphaMul);
+            int aEdge1 = Math.round(135f * f1 * trailAlphaMul), aMid1 = Math.round(62f * f1 * trailAlphaMul);
 
             fill.vertex(m, x0, mid0 - half0, z0).color(cr, cg, cb, aEdge0);
             fill.vertex(m, x1, mid1 - half1, z1).color(cr, cg, cb, aEdge1);
@@ -353,7 +356,7 @@ public final class TrailRenderer {
             float half0 = (float) ((p0.yTop - p0.yBottom) * 0.5) * (0.45f + 0.55f * f0);
             float mid1 = (float) ((p1.yBottom + p1.yTop) * 0.5 - cam.y);
             float half1 = (float) ((p1.yTop - p1.yBottom) * 0.5) * (0.45f + 0.55f * f1);
-            int a0 = Math.round(235f * f0), a1 = Math.round(235f * f1);
+            int a0 = Math.round(235f * f0 * trailAlphaMul), a1 = Math.round(235f * f1 * trailAlphaMul);
             lines.vertex(m, x0, mid0 + half0, z0).color(wr, wg, wb, a0);
             lines.vertex(m, x1, mid1 + half1, z1).color(wr, wg, wb, a1);
             lines.vertex(m, x0, mid0 - half0, z0).color(cr, cg, cb, a0);

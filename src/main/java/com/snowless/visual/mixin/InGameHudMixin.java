@@ -58,7 +58,7 @@ public class InGameHudMixin {
         ci.cancel();
         int cx = context.getScaledWindowWidth() / 2;
         int cy = context.getScaledWindowHeight() / 2;
-        int col = 0xFF000000 | (SnowlessClient.CONFIG.getCrosshairColor() & 0x00FFFFFF);
+        int col = SnowlessClient.CONFIG.crosshairColor;
         int outline = 0xB8000000;
         int len = 4, gap = 2;
 
@@ -103,6 +103,10 @@ public class InGameHudMixin {
         float pulse = (health <= 6 && health > 0)
                 ? (0.78f + 0.22f * (float) Math.sin(player.age * 0.30))
                 : 1.0f;
+        // Прозрачность сердец из редактора цвета в меню
+        float heartA = (player.hasStatusEffect(StatusEffects.WITHER) || player.hasStatusEffect(StatusEffects.POISON) || player.isFrozen())
+                ? 1.0f
+                : ((SnowlessClient.CONFIG.heartColor >>> 24) & 0xFF) / 255f;
 
         for (int i = totalHearts - 1; i >= 0; i--) {
             int hx = x + (i % 10) * 8;
@@ -112,12 +116,12 @@ public class InGameHudMixin {
 
             if (i >= totalMaxHearts) {
                 int av = absorption - (i - totalMaxHearts) * 2;
-                snowless$drawPixelHeart(context, hx, hy, av >= 2 ? 2 : (av == 1 ? 1 : 0), 0xFFD452, outlineCol, socketCol, false, 1.0f);
+                snowless$drawPixelHeart(context, hx, hy, av >= 2 ? 2 : (av == 1 ? 1 : 0), 0xFFD452, outlineCol, socketCol, false, 1.0f, 1.0f);
             } else {
                 int hv = health - i * 2;
                 int mode = hv >= 2 ? 2 : (hv == 1 ? 1 : 0);
                 boolean ghost = blinking && mode < 2 && (lastHealth - i * 2) > hv;
-                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol, ghost, pulse);
+                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol, ghost, pulse, heartA);
             }
         }
     }
@@ -157,12 +161,13 @@ public class InGameHudMixin {
 
     @Unique
     private static void snowless$drawPixelHeart(DrawContext ctx, int x, int y, int mode, int rgb,
-                                                int outline, int socket, boolean ghost, float pulse) {
+                                                int outline, int socket, boolean ghost, float pulse, float alphaMul) {
         // Вертикальный градиент: светлый верх -> основной цвет -> тёмный низ
-        int top = 0xFF000000 | GlassUi.darken(GlassUi.brighten(rgb, 0.55f), pulse);
-        int main = 0xFF000000 | GlassUi.darken(rgb, pulse);
-        int bottom = 0xFF000000 | GlassUi.darken(GlassUi.darken(rgb, 0.68f), pulse);
-        int shine = 0xFF000000 | GlassUi.brighten(rgb, 0.9f);
+        int fa = Math.max(1, Math.round(255 * Math.max(0f, Math.min(1f, alphaMul))));
+        int top = (fa << 24) | GlassUi.darken(GlassUi.brighten(rgb, 0.55f), pulse);
+        int main = (fa << 24) | GlassUi.darken(rgb, pulse);
+        int bottom = (fa << 24) | GlassUi.darken(GlassUi.darken(rgb, 0.68f), pulse);
+        int shine = (fa << 24) | GlassUi.brighten(rgb, 0.9f);
         int bg = ghost ? (0x99000000 | GlassUi.brighten(rgb, 0.35f)) : socket;
 
         ctx.fill(x + 1, y, x + 3, y + 1, outline); ctx.fill(x + 6, y, x + 8, y + 1, outline);

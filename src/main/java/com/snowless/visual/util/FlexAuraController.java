@@ -71,6 +71,12 @@ public final class FlexAuraController {
     private static long lastDamageTick = -100L;
     private static boolean wasOnGround = true;
     private static boolean recritArmed = false;
+    private static long recritArmedMs = 0L;
+    private static long recritLandedMs = 0L;
+    // Анти-дедлок W-tap: максимум 2 последовательных тика сброса спринта
+    private static int wTapStreak = 0;
+    // Человеческая задержка удара (0-35 мс), чтобы хиты не ложились на метроном
+    private static long strikeReadyMs = 0L;
 
     // Signals consumed by KeyboardInputMixin & SnowlessClient.handleAutoSprint
     private static boolean dropSprintForCrit = false;
@@ -109,6 +115,8 @@ public final class FlexAuraController {
             forceJump = false;
             moveFixBlocksSprint = false;
             recritArmed = false;
+            wTapStreak = 0;
+            strikeReadyMs = 0L;
         }
 
         if (client != null && client.player != null) {
@@ -143,7 +151,11 @@ public final class FlexAuraController {
     }
 
     public static float getFocusPitch() {
-        return MathHelper.clamp(serverPitch, -89.8F, 89.8F);
+        float base = MathHelper.clamp(serverPitch, -89.8F, 89.8F);
+        // Органический микно-шум питча для GrimAC/FunTime: отправляемый питч никогда не стоит ровно
+        float noise = (float) Math.sin(System.currentTimeMillis() * 0.0021) * 0.40F
+                + (float) Math.sin(System.currentTimeMillis() * 0.00093 + 2.1) * 0.22F;
+        return MathHelper.clamp(base + noise, -89.8F, 89.8F);
     }
 
     public static float getServerYaw() {
@@ -251,6 +263,10 @@ public final class FlexAuraController {
         forceJump = false;
         moveFixBlocksSprint = false;
         recritArmed = false;
+        recritArmedMs = 0L;
+        recritLandedMs = 0L;
+        wTapStreak = 0;
+        strikeReadyMs = 0L;
         strafeLagTicks = 0;
         inCloseDeadZone = false;
         flatPitchTicks = 0;

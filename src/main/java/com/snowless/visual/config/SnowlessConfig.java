@@ -74,28 +74,28 @@ public class SnowlessConfig {
     private static final int[][] THEME_PALETTES = {
             {0xFF3B82FF, 0xDC0C0F16, 0xFFFFFFFF, 0xFFFF2B4A, 0xFFFF9C38, 0xFF45D6FF, 0xFF45D6FF, 0xFF45D6FF,
                     0xFF45D6FF, 0xFFFFFFFF, 0xFF1C283B, 0xFF38C6FF, 0xFFF2FAFF, 0xFFFF2438, 0xFF52D0FF, 0xFF52D0FF,
-                    0xFF52D0FF, 0xFF52D0FF, 0xFFFFD452, 0xFF1A2847, 0xFF6BCBFF, 0xFF4A6BFF, 0xFF111833, 0xFF52D0FF},
+                    0xFF52D0FF, 0xFF52D0FF, 0xFFFFD452, 0xFF1A2847, 0xFF6BCBFF, 0xFF4A6BFF, 0xFF111833, 0xFF52D0FF, 0xFFE8324A},
             {0xFFB44CFF, 0xDC120C1E, 0xFFF4E8FF, 0xFFFF4CC8, 0xFFFFB84C, 0xFFD96BFF, 0xFFD96BFF, 0xFFB44CFF,
                     0xFFB44CFF, 0xFFF0E0FF, 0xFF241C3B, 0xFFB44CFF, 0xFFF2E8FF, 0xFFFF2489, 0xFFC77DFF, 0xFFC77DFF,
-                    0xFFC77DFF, 0xFFC77DFF, 0xFFFFD452, 0xFF2A1A47, 0xFFB44CFF, 0xFF7A4AFF, 0xFF1A1133, 0xFFC77DFF},
+                    0xFFC77DFF, 0xFFC77DFF, 0xFFFFD452, 0xFF2A1A47, 0xFFB44CFF, 0xFF7A4AFF, 0xFF1A1133, 0xFFC77DFF, 0xFFFF4CC8},
             {0xFFFF8A3C, 0xDC160F0C, 0xFFFFE8D8, 0xFFFF5470, 0xFFFFC148, 0xFFFFB86B, 0xFFFFB86B, 0xFFFF8A3C,
                     0xFFFFA45B, 0xFFFFE8D0, 0xFF3B2820, 0xFFFF8A3C, 0xFFFDF2E8, 0xFFFF3824, 0xFFFFB86B, 0xFFFFB86B,
-                    0xFFFF8A6B, 0xFFFFB86B, 0xFFFFE08A, 0xFF47263A, 0xFFFFB86B, 0xFFFF6B9D, 0xFF2A1133, 0xFFFFB86B},
+                    0xFFFF8A6B, 0xFFFFB86B, 0xFFFFE08A, 0xFF47263A, 0xFFFFB86B, 0xFFFF6B9D, 0xFF2A1133, 0xFFFFB86B, 0xFFFF7A45},
             {0xFF34D77B, 0xDC0C1610, 0xFFE8FFF2, 0xFFFF4A5E, 0xFFFFD452, 0xFF5BE8A8, 0xFF5BE8A8, 0xFF34D77B,
                     0xFF4AE895, 0xFFE8FFF0, 0xFF16302A, 0xFF34D77B, 0xFFEAFFF4, 0xFFFF2450, 0xFF5BE8A8, 0xFF5BE8A8,
-                    0xFF34D79B, 0xFF5BE8A8, 0xFFFFD452, 0xFF123328, 0xFF5BE8A8, 0xFF2BB673, 0xFF0A1F18, 0xFF5BE8A8},
+                    0xFF34D79B, 0xFF5BE8A8, 0xFFFFD452, 0xFF123328, 0xFF5BE8A8, 0xFF2BB673, 0xFF0A1F18, 0xFF5BE8A8, 0xFF3AE88A},
             {0xFFFF3B4E, 0xDC160C10, 0xFFFFE8EA, 0xFFFF6B52, 0xFFFF9C38, 0xFFFF6B6B, 0xFFFF6B6B, 0xFFFF3B4E,
                     0xFFFF5A5A, 0xFFFFD8DA, 0xFF33161C, 0xFFFF3B4E, 0xFFFFE8EA, 0xFFFF0A26, 0xFFFF6B6B, 0xFFFF6B6B,
-                    0xFFFF4A5A, 0xFFFF6B6B, 0xFFFFD452, 0xFF331018, 0xFFFF6B6B, 0xFFB8243A, 0xFF1A080C, 0xFFFF6B6B},
+                    0xFFFF4A5A, 0xFFFF6B6B, 0xFFFFD452, 0xFF331018, 0xFFFF6B6B, 0xFFB8243A, 0xFF1A080C, 0xFFFF6B6B, 0xFFFF2440},
             {0xFFE8ECF4, 0xDC0E1014, 0xFFFFFFFF, 0xFFF4F7FC, 0xFFB8C2D4, 0xFFD4DCE8, 0xFFD4DCE8, 0xFFE8ECF4,
                     0xFFC8D2E2, 0xFFFFFFFF, 0xFF22262E, 0xFFE8ECF4, 0xFF2A2E38, 0xFFFFFFFF, 0xFFD4DCE8, 0xFFD4DCE8,
-                    0xFFB8C2D4, 0xFFD4DCE8, 0xFFE8ECF4, 0xFF1A1D24, 0xFFD4DCE8, 0xFF8A93A6, 0xFF10131A, 0xFFD4DCE8},
+                    0xFFB8C2D4, 0xFFD4DCE8, 0xFFE8ECF4, 0xFF1A1D24, 0xFFD4DCE8, 0xFF8A93A6, 0xFF10131A, 0xFFD4DCE8, 0xFFE8ECF4},
             {0xFFFFC148, 0xDC16120C, 0xFFFFF0D8, 0xFFFF6B4A, 0xFFFFE08A, 0xFFFFD97A, 0xFFFFD97A, 0xFFFFC148,
                     0xFFFFCE6B, 0xFFFFE8C8, 0xFF33281A, 0xFFFFC148, 0xFFFDF6E8, 0xFFFF4A2D, 0xFFFFD97A, 0xFFFFD97A,
-                    0xFFE8A23A, 0xFFFFD97A, 0xFFFFE8A8, 0xFF3A2A14, 0xFFFFD97A, 0xFFE8A23A, 0xFF1F160A, 0xFFFFD97A},
+                    0xFFE8A23A, 0xFFFFD97A, 0xFFFFE8A8, 0xFF3A2A14, 0xFFFFD97A, 0xFFE8A23A, 0xFF1F160A, 0xFFFFD97A, 0xFFFFC148},
             {0xFF2BD9C8, 0xDC0C1416, 0xFFE8FFFD, 0xFFFF4A6E, 0xFFFFB84C, 0xFF5BE8FF, 0xFF5BE8FF, 0xFF2BD9C8,
                     0xFF45D6E8, 0xFFE0FBFF, 0xFF122E33, 0xFF2BD9C8, 0xFFE8FFFD, 0xFFFF2450, 0xFF5BE8FF, 0xFF5BE8FF,
-                    0xFF2BB6D9, 0xFF5BE8FF, 0xFFFFD452, 0xFF0E2A33, 0xFF5BE8FF, 0xFF2BD9C8, 0xFF081A20, 0xFF5BE8FF}
+                    0xFF2BB6D9, 0xFF5BE8FF, 0xFFFFD452, 0xFF0E2A33, 0xFF5BE8FF, 0xFF2BD9C8, 0xFF081A20, 0xFF5BE8FF, 0xFF3AE8D9}
     };
 
     public boolean english = false;
@@ -171,6 +171,16 @@ public class SnowlessConfig {
     public boolean handOutline = false;
     public int handOutlineColor = 0xFF52D0FF;
     public float handOutlineWidth = 1.6f;
+
+    // Кагуне (Токийский гуль): четыре щупальца из-за спины
+    public boolean kagune = true;
+    public int kaguneColor = 0xFFE8324A;
+
+    // Небо: глянцевое (блики и мерцание звёзд) или матовое (мягкий плоский градиент)
+    public boolean skyGlossy = true;
+
+    // Авто-оптимизация: при просадках FPS сокращает частицы и эффекты
+    public boolean autoPerformance = true;
 
     // Интерфейс, HUD, советник и инвентарь
     public boolean hud = true;
@@ -460,6 +470,7 @@ public class SnowlessConfig {
         this.skyGradColor2 = p[21];
         this.skyGradColor3 = p[22];
         this.handOutlineColor = p[23];
+        this.kaguneColor = p[24];
         save();
     }
 
@@ -516,6 +527,8 @@ public class SnowlessConfig {
     public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
     public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
+    public int getHandOutlineColor() { return handOutlineColor & 0x00FFFFFF; }
+    public int getKaguneColor() { return kaguneColor & 0x00FFFFFF; }
     public float getHandOutlineWidth() { return Math.max(0.8f, Math.min(4.0f, handOutlineWidth)); }
 
     // Геттеры видео, HUD, звука

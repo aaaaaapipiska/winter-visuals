@@ -252,6 +252,20 @@ public class SnowlessClient implements ClientModInitializer {
     public static boolean matchesSwapKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keySwap == keyCode) || (swapKey != null && swapKey.matchesKey(keyCode, scanCode));
     }
+
+    /**
+     * Множитель эффектов для авто-оптимизации: при просадках FPS
+     * частицы и брызги сокращаются, чтобы вернуть плавность.
+     */
+    public static float perfScale() {
+        if (CONFIG == null || !CONFIG.autoPerformance) return 1.0f;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc == null || mc.player == null) return 1.0f;
+        int fps = mc.getCurrentFps();
+        if (fps >= 50) return 1.0f;
+        if (fps >= 35) return 0.55f;
+        return 0.30f;
+    }
     public static boolean matchesGuiKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyGui == keyCode) || (guiKey != null && guiKey.matchesKey(keyCode, scanCode));
     }

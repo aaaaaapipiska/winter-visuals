@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.util.XRayController;
 import net.minecraft.block.enums.CameraSubmersionType;
 import net.minecraft.client.render.BackgroundRenderer;
@@ -8,8 +9,11 @@ import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.Fog;
 import net.minecraft.client.render.FogShape;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.effect.StatusEffects;
 import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -22,15 +26,30 @@ public class BackgroundRendererMixin {
             Camera camera, float tickDelta, ClientWorld world, int clampedViewDistance, float skyDarkness,
             CallbackInfoReturnable<Vector4f> cir
     ) {
-        if (XRayController.isEnabled()) return;
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customFog) return;
+        if (XRayController.isEnabled() || SnowlessClient.CONFIG == null) return;
         if (camera.getSubmersionType() != CameraSubmersionType.NONE) return;
 
-        int rgb = SnowlessClient.CONFIG.getFogColor();
+        int rgb;
+        if (SnowlessClient.CONFIG.customFog) {
+            rgb = SnowlessClient.CONFIG.getFogColor();
+        } else {
+            // Свой цвет неба: туман и цвет очистки кадра совпадают с горизонтом купола, шва у края прорисовки нет
+            if (snowless$impairedVision(camera)) return;
+            CustomSkyRenderer.Palette sky = CustomSkyRenderer.palette(tickDelta);
+            if (sky == null) return;
+            rgb = sky.bot();
+        }
+
         float r = ((rgb >> 16) & 0xFF) / 255.0f;
         float g = ((rgb >> 8) & 0xFF) / 255.0f;
         float b = (rgb & 0xFF) / 255.0f;
         cir.setReturnValue(new Vector4f(r, g, b, 1.0f));
+    }
+
+    @Unique
+    private static boolean snowless$impairedVision(Camera camera) {
+        return camera.getFocusedEntity() instanceof LivingEntity living
+                && (living.hasStatusEffect(StatusEffects.BLINDNESS) || living.hasStatusEffect(StatusEffects.DARKNESS));
     }
 
     @Inject(method = "applyFog", at = @At("HEAD"), cancellable = true)
