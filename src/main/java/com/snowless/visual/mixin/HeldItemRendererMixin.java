@@ -33,12 +33,6 @@ public abstract class HeldItemRendererMixin {
     @Unique
     private ItemStack snowless$currentItem = ItemStack.EMPTY;
 
-    @Unique
-    private float snowless$lastSwing = 0.0f;
-
-    @Unique
-    private boolean snowless$hmiAlt = false;
-
     @Inject(method = "renderFirstPersonItem", at = @At("HEAD"), cancellable = true)
     private void snowless$customFirstPersonItems(
             AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
@@ -128,63 +122,63 @@ public abstract class HeldItemRendererMixin {
             matrices.scale(0.62f, 0.62f, 0.62f);
         }
 
-        if (SnowlessClient.CONFIG.customSwing
-                && SnowlessClient.CONFIG.getSwingStyle() == 2
-                && this.snowless$currentItem.isIn(ItemTags.SWORDS)) {
-            matrices.translate(side * -0.08f, -0.16f, -0.06f);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 56.0f));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-76.0f));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 22.0f));
+        if (SnowlessClient.CONFIG.customSwing && this.snowless$currentItem.isIn(ItemTags.SWORDS)) {
+            int style = SnowlessClient.CONFIG.getSwingStyle();
+            if (style == 2) {
+                // Mode 2: меч держится плашмя, клинок смотрит влево
+                matrices.translate(side * -0.08f, -0.16f, -0.06f);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 56.0f));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-76.0f));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 22.0f));
+            } else if (style == 3) {
+                // HMI: клинок лежит влево-вверх, как в паузе на видео
+                matrices.translate(side * -0.02f, 0.08f, 0.0f);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 65.0f));
+            }
         }
     }
 
     @Inject(method = "applySwingOffset", at = @At("HEAD"), cancellable = true)
     private void snowless$customSwingAnimations(MatrixStack matrices, Arm arm, float swingProgress, CallbackInfo ci) {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customSwing) return;
+        if (!this.snowless$currentItem.isIn(ItemTags.SWORDS)) return;
 
         ci.cancel();
-        if (swingProgress <= 0.0f) {
-            this.snowless$lastSwing = 0.0f;
-            return;
-        }
-
-        if (this.snowless$lastSwing <= 0.0f || swingProgress < this.snowless$lastSwing - 0.18f) {
-            this.snowless$hmiAlt = !this.snowless$hmiAlt;
-        }
-        this.snowless$lastSwing = swingProgress;
+        if (swingProgress <= 0.0f) return;
 
         int side = (arm == Arm.RIGHT) ? 1 : -1;
         int style = SnowlessClient.CONFIG.getSwingStyle();
         float smooth = MathHelper.sin(MathHelper.sqrt(swingProgress) * (float) Math.PI);
-        float punch = MathHelper.sin(swingProgress * swingProgress * (float) Math.PI);
         float sweep = MathHelper.sin(swingProgress * (float) Math.PI);
 
-        if (style == 0) {
-            matrices.translate(side * (-0.22f * smooth), -0.02f * smooth, -0.20f * smooth);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (42.0f * smooth)));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-72.0f * smooth - 10.0f * punch));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-32.0f * smooth)));
-        } else if (style == 1) {
-            matrices.translate(side * (-0.08f * smooth), 0.02f * punch, -0.10f * smooth);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (24.0f * smooth)));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-20.0f * punch)));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-48.0f * smooth));
-        } else if (style == 2) {
-            matrices.translate(side * (-0.11f * smooth), -0.04f * smooth, -0.15f * smooth);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-24.0f * smooth));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (18.0f * smooth)));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-14.0f * punch)));
-        } else {
-            if (!this.snowless$hmiAlt) {
-                matrices.translate(side * (-0.36f * smooth), 0.06f * smooth - 0.08f * sweep, -0.24f * smooth);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (72.0f * smooth)));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-80.0f * smooth));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-44.0f * sweep)));
-            } else {
-                matrices.translate(side * (-0.26f * smooth), -0.14f * sweep, -0.20f * smooth);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (-52.0f * smooth)));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-62.0f * smooth));
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (66.0f * sweep)));
+        switch (style) {
+            case 0 -> {
+                // Default: широкий удар влево, клинок уходит в диагональ ~50°
+                matrices.translate(side * (-0.24f * smooth), 0.05f * smooth, -0.12f * smooth);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (50.0f * smooth)));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f * smooth));
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (12.0f * smooth)));
+            }
+            case 1 -> {
+                // Mode 1: компактный вариант — рука почти на месте, клинок клюёт влево-вниз
+                matrices.translate(side * (-0.03f * smooth), -0.04f * smooth, -0.06f * smooth);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (36.0f * smooth)));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-6.0f * smooth));
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (5.0f * smooth)));
+            }
+            case 2 -> {
+                // Mode 2: меч плашмя, кончик клюёт вниз и слегка уходит в глубину
+                matrices.translate(0.0f, -0.03f * sweep, -0.05f * smooth);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (38.0f * sweep)));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-20.0f * sweep));
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (-32.0f * sweep)));
+            }
+            default -> {
+                // HMI: меч из диагонального положения поднимается в вертикаль
+                matrices.translate(side * (0.12f * smooth), 0.10f * smooth, -0.05f * smooth);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (-70.0f * smooth)));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f * smooth));
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (-8.0f * smooth)));
             }
         }
     }
