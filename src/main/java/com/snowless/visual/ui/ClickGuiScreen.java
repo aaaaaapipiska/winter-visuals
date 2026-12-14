@@ -24,10 +24,10 @@ import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -37,42 +37,57 @@ import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /**
- * Меню клиента: компактное глянцевое окно-прямоугольник (≈ 13:10) справа, слева в нём — текстовая
- * навигация по категориям, подкаталоги — плитки по 4 в ряд с выдвижными панелями настроек.
- * Иконки только у «Боя», «Погоды» и всей «Косметики». Пока меню открыто, камера встаёт
- * напротив лица игрока, а модель стоит в свободной левой части экрана.
+ * Меню клиента в «модульной» раскладке: широкое матовое стекло, слева утопленная панель с маркой,
+ * разделами «Visuals» / «Client» и плашкой профиля, справа — «хлебные крошки» и карточки модулей
+ * в две колонки. Карточка раскрывается на месте и показывает настройки: флажки, ползунки с подписью
+ * сверху и значением справа, селекторы «‹ режим ›» и образцы цвета с выдвижной палитрой.
+ * Все цвета идут из темы (акцент и стекло меню), поэтому окно целиком следует выбранной палитре.
  */
 public class ClickGuiScreen extends Screen {
     private static Category lastCategory = Category.HUD;
-    // Открытый подкаталог в каждой категории переживает повторное открытие меню
-    private static final Map<Category, String> OPEN_GROUP = new HashMap<>();
-    private static final Map<Category, Boolean> VISITED = new HashMap<>();
+    // Раскрытые карточки и посещённые разделы переживают повторное открытие меню
+    private static final Set<String> OPEN_CARDS = new HashSet<>();
+    private static final Set<Category> VISITED = new HashSet<>();
 
+    /** Группы, у которых главный переключатель вынесен в шапку карточки. */
+    private static final Set<String> MASTER_GROUPS = Set.of(
+            "Target ESP", "On Kill", "Trail", "Landing", "Footsteps", "Animation", "View Model", "Outline",
+            "Fog", "Particles", "X-Ray", "Weather", "Sky", "FlexAura", "Impact Mode", "Crush Aura");
+
+    /** Порядок пунктов = порядок в боковой панели; с {@link #STYLE} начинается раздел «Client». */
     private enum Category {
-        STYLE("Оформление", "Style", "Style", null),
-        HUD("Интерфейс", "HUD", "HUD", null),
-        COMBAT("Бой", "Combat FX", "Combat", "swords"),
-        PLAYER("Игрок", "Player FX", "Player", null),
-        HANDS("Руки", "Hands & Items", "Hands", null),
-        COSMETICS("Косметика", "Cosmetics", "Cosmetics", "crown"),
-        WORLD("Мир", "World", "World", null),
-        SKY("Погода и небо", "Weather & Sky", "Weather", "cloud"),
-        GRAPHICS("Графика", "Graphics", "Graphics", null),
-        UTILITIES("Утилиты", "Utilities", "Utilities", null),
-        PROGRAMS("Программы", "Programs", "Programs", null),
-        BINDS("Бинды", "Keybinds", "Binds", null);
+        HUD("Интерфейс", "HUD", null, false),
+        COMBAT("Бой", "Combat", "swords", false),
+        PLAYER("Игрок", "Player", null, false),
+        HANDS("Руки", "Hands", null, false),
+        COSMETICS("Косметика", "Cosmetics", "crown", false),
+        WORLD("Мир", "World", null, false),
+        SKY("Погода", "Weather", "cloud", false),
+        GRAPHICS("Графика", "Graphics", null, false),
+        STYLE("Тема", "Theme", null, true),
+        UTILITIES("Утилиты", "Utilities", null, true),
+        PROGRAMS("Программы", "Programs", null, true),
+        BINDS("Бинды", "Keybinds", null, true);
 
-        final String ru, en, shortName;
-        /** Иконка только у «Боя», «Погоды» и «Косметики»; у остальных кнопок — чистый текст. */
+        final String ru, en;
+        /** Иконка только у «Боя», «Погоды» и «Косметики»; у остальных пунктов — чистый текст. */
         final String icon;
-        Category(String ru, String en, String shortName, String icon) {
-            this.ru = ru; this.en = en; this.shortName = shortName; this.icon = icon;
+        final boolean client;
+        Category(String ru, String en, String icon, boolean client) {
+            this.ru = ru; this.en = en; this.icon = icon; this.client = client;
         }
-        boolean iconed() { return icon != null; }
         String title() { return Lang.tr(ru, en); }
+        String section() { return client ? "Client" : "Visuals"; }
     }
 
+    private static final int FIRST_CLIENT = Category.STYLE.ordinal();
+
     private enum Kind { TOGGLE, SLIDER, BIND, ACTION, EXPAND, THEME }
+
+    // Типы строк внутри карточки
+    private static final int R_TOGGLE = 0, R_SLIDER = 1, R_HEAD = 2, R_MODE = 3, R_MODE_SUB = 4, R_COLOR = 5,
+            R_BIND = 6, R_ACTION = 7, R_THEME = 8;
+    private static final int[] NO_ROWS = {};
 
     private static class Item {
         final String ru, en;
@@ -97,17 +112,13 @@ public class ClickGuiScreen extends Screen {
         IntConsumer color2Set;
         boolean editSecondColor = false;
 
+        int[] rows = NO_ROWS;
         float toggleAnim, hoverAnim, drawerAnim, slideDisp;
         float carAnim = 1f;
         int carDir = 1;
         String carPrev = "";
         float trackX, trackW;
         float svX, svY, svW, svH, hueY, alpY, footY;
-
-        // Раскладка последнего кадра — по ней работают клики
-        boolean laid;
-        float layX, layY, layW, clipTop, clipBot;
-        float drawerX, drawerY, drawerW;
 
         Item(String ru, String en, Category cat, Kind kind) {
             this.ru = ru; this.en = en; this.cat = cat; this.kind = kind;
@@ -154,16 +165,14 @@ public class ClickGuiScreen extends Screen {
         final String ru, en;
         final Category cat;
         final String key;
-        final String icon;
         final List<Item> items = new ArrayList<>();
-        float anim, hover;
-        float tileX, tileY, tileW, tileH;
-        boolean tileLaid;
+        /** Главный переключатель модуля — рисуется в шапке карточки, в теле не повторяется. */
+        Item master;
+        float anim, hover, switchAnim;
 
         Group(String ru, String en, Category cat) {
             this.ru = ru; this.en = en; this.cat = cat;
             this.key = cat.name() + "/" + en;
-            this.icon = cat.iconed() ? groupIcon(en, cat) : null;
         }
         String title() { return Lang.tr(ru, en); }
     }
@@ -196,30 +205,48 @@ public class ClickGuiScreen extends Screen {
     private record View(Group group, List<Item> items) {}
     private record Pal(int accent, int bright, int dark) {}
 
-    // Окно: вытянутый квадрат ≈ 13:10, плотная «рамка» — кнопки внутри прежнего размера
-    private static final float WIN_MAX_H = 288f;
-    private static final float WIN_RATIO = 1.30f;
-    private static final float WIN_PAD = 6f;
-    private static final float HEADER_H = 36f;
-    private static final float RAIL_W = 62f;
-    private static final float BRAND_H = 26f;
+    private enum HitKind { HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER }
+
+    /** Кликабельная зона последнего кадра: клики проверяются по тому, что реально было нарисовано. */
+    private record Hit(HitKind kind, float x, float y, float w, float h, Group group, Item item, int arg,
+                       float aux0, float aux1, boolean popup) {
+        boolean contains(double mx, double my) { return mx >= x && mx <= x + w && my >= y && my <= y + h; }
+    }
+
+    // Окно: широкий прямоугольник ≈ 1.56:1, как в эталонной раскладке
+    private static final float WIN_MAX_H = 272f;
+    private static final float WIN_RATIO = 1.56f;
+    private static final float WIN_R = 12f;
+    private static final float PAD = 6f;
+    private static final float SIDE_W = 98f;
+    private static final float HEAD_H = 30f;
+    private static final float COL_GAP = 6f;
+    private static final float CARD_GAP = 6f;
+    private static final float CARD_HEAD = 22f;
+    private static final float CARD_R = 7f;
+    private static final float BODY_TOP = 4f;
+    private static final float BODY_PAD = 6f;
+    private static final float ROW_H = 15f;
+    private static final float SLIDER_H = 23f;
+    private static final float DRAWER_H = 88f;
     private static final float TILE_GAP = 6f;
-    private static final float TILE_H = 56f;
-    private static final float CARD_H = 30f;
-    private static final float CARD_GAP = 5f;
-    private static final float PANEL_PAD = 7f;
-    private static final float DRAWER_H = 110f;
-    private static final float WIN_R = 13f;
+
+    // Цвета текста (нейтральные, поверх стекла темы)
+    private static final int TXT_MAIN = 0xFFD9DDE4;
+    private static final int TXT_SUB = 0xFFA9B0BC;
+    private static final int TXT_DIM = 0xFF8A919E;
 
     private final List<Group> groups = new ArrayList<>();
     private final List<Cosm> cosmetics = new ArrayList<>();
+    private final List<Hit> hits = new ArrayList<>();
+    private boolean recordHits = false, popupLayer = false;
     private Group curGroup = null;
     private final float[] catHover = new float[Category.values().length];
 
     private Category selected = lastCategory;
     private Category outgoing = null;
     private float outScroll = 0f, tabAnim = 1f, slideDir = 1f;
-    private float pillIdx = lastCategory.ordinal();
+    private float pillY = -1f;
 
     private Item expanded = null;
     private Item dragSlider = null;
@@ -245,14 +272,25 @@ public class ClickGuiScreen extends Screen {
     private long lastNanos = System.nanoTime();
 
     // Раскладка окна (пересчитывается каждый кадр и перед кликом)
-    private float px, py, pw, ph, cx, cw, listY0, viewH;
+    private float px, py, pw, ph, sideX, sideY, sideH, cx, cw, listY0, viewH;
     private boolean sideLayout;
 
     public ClickGuiScreen() {
         super(Text.literal(SnowlessClient.NAME));
         buildItems();
         buildCosmetics();
-        if (!VISITED.getOrDefault(selected, false)) openFirstGroup(selected);
+        for (Group g : groups) {
+            if (MASTER_GROUPS.contains(g.en)) {
+                for (Item it : g.items) {
+                    if (it.boolGet != null) { g.master = it; break; }
+                }
+            }
+            for (Item it : g.items) it.rows = rowsOf(it, it == g.master);
+            if (g.master != null) g.switchAnim = g.master.boolGet.getAsBoolean() ? 1f : 0f;
+        }
+        for (Cosm cm : cosmetics) for (Item it : cm.extras) it.rows = rowsOf(it, false);
+        if (VISITED.add(selected)) openFirstCard(selected);
+        for (Group g : groups) g.anim = isOpen(g) ? 1f : 0f;
     }
 
     private void group(String ru, String en, Category cat) {
@@ -281,19 +319,6 @@ public class ClickGuiScreen extends Screen {
 
     private static Item colorItem(String en, IntSupplier get, IntConsumer set) {
         return Item.expand(en, en, Category.COSMETICS, null, null, null, null, get, set);
-    }
-
-    /** Иконки плиток — только в категориях со значками («Бой», «Погода»). */
-    private static String groupIcon(String en, Category cat) {
-        return switch (en) {
-            case "Target ESP" -> "target";
-            case "On Hit" -> "burst";
-            case "On Kill" -> "kill";
-            case "Weather" -> "rain";
-            case "Sky" -> "sun";
-            case "Time & Light" -> "moon";
-            default -> cat.icon;
-        };
     }
 
     private void buildItems() {
@@ -409,7 +434,7 @@ public class ClickGuiScreen extends Screen {
 
         // ===== HANDS =====
         group("Анимация", "Animation", Category.HANDS);
-        add(Item.expand("Анимация меча", "Sword Swing", Category.HANDS,
+        add(Item.expand("Анимация удара", "Item Swing", Category.HANDS,
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); },
                 d -> { c.swingStyle = Math.floorMod(c.swingStyle + d, SnowlessConfig.SWING_STYLE_NAMES.length); c.save(); },
                 c::getSwingStyleName, null, null));
@@ -778,61 +803,67 @@ public class ClickGuiScreen extends Screen {
                 () -> c.getAmbientParticleCount() == 0 ? "Off" : String.valueOf(c.getAmbientParticleCount())));
         cosmetics.add(particles);
 
-        for (Group g : groups) g.anim = isOpen(g) ? 1f : 0f;
     }
 
     // ===================== Раскладка =====================
 
     private void computeLayout() {
-        ph = Math.max(190f, Math.min(this.height - 24f, WIN_MAX_H));
-        pw = Math.min(this.width - 20f, Math.round(ph * WIN_RATIO));
-        if (pw < ph) ph = Math.max(170f, pw);
-        float margin = Math.max(12f, this.width * 0.035f);
-        sideLayout = this.width - pw - margin >= Math.max(140f, pw * 0.40f);
+        ph = Math.max(180f, Math.min(this.height - 30f, WIN_MAX_H));
+        pw = Math.min(this.width - 16f, Math.round(ph * WIN_RATIO));
+        if (pw < ph * 1.2f) ph = Math.max(170f, pw / 1.2f);
+        float margin = Math.max(10f, this.width * 0.03f);
+        sideLayout = this.width - pw - margin >= Math.max(120f, pw * 0.28f);
         px = sideLayout ? this.width - pw - margin : (this.width - pw) * 0.5f;
         py = (this.height - ph) * 0.5f;
-        cx = px + WIN_PAD + RAIL_W + 8f;
-        cw = px + pw - 11f - cx;
-        listY0 = py + HEADER_H;
-        viewH = ph - HEADER_H - WIN_PAD - 2f;
+        sideX = px + PAD;
+        sideY = py + PAD;
+        sideH = ph - PAD * 2f;
+        cx = sideX + SIDE_W + 9f;
+        cw = px + pw - 9f - cx;
+        listY0 = py + HEAD_H + 4f;
+        viewH = py + ph - 7f - listY0;
     }
 
-    private float railX() { return px + WIN_PAD; }
-    private float railY() { return py + WIN_PAD; }
-    private float railH() { return ph - WIN_PAD * 2f; }
-
-    // {y0, step, itemH}
+    /** {y первого пункта, шаг, высота пункта, есть ли место под плашку профиля (1/0)} */
     private float[] navMetrics() {
-        int count = Category.values().length;
-        float y0 = railY() + BRAND_H + 4f;
-        float step = Math.min(23f, (railY() + railH() - 4f - y0) / count);
-        return new float[]{y0, step, step - 2.5f};
+        int n = Category.values().length;
+        float top = 44f, sectionGap = 15f;
+        float avail = sideH - top - sectionGap - 30f;
+        boolean badge = avail / n >= 11.5f;
+        if (!badge) avail = sideH - top - sectionGap - 6f;
+        float step = Math.max(10.5f, Math.min(17f, avail / n));
+        return new float[]{sideY + top, step, step - 2f, badge ? 1f : 0f};
+    }
+
+    private static float navY(int i, float[] m) {
+        return m[0] + i * m[1] + (i >= FIRST_CLIENT ? 15f : 0f);
     }
 
     private float[] searchRect() {
-        float sw = Math.min(100f, cw * 0.36f);
-        return new float[]{px + pw - sw - 10f, py + 9f, sw, 16f};
+        float sw = Math.min(96f, cw * 0.34f);
+        return new float[]{px + pw - 9f - sw, py + 8f, sw, 15f};
     }
 
     private float[] popupRect() {
         return new float[]{px + 12f, py + 12f, pw - 24f, ph - 24f};
     }
 
-    private List<Group> groupsOf(Category cat) {
-        List<Group> out = new ArrayList<>();
-        for (Group g : groups) if (g.cat == cat) out.add(g);
+    private List<View> viewsOf(Category cat) {
+        List<View> out = new ArrayList<>();
+        for (Group g : groups) if (g.cat == cat) out.add(new View(g, g.items));
         return out;
     }
 
     private static boolean isOpen(Group g) {
-        return g.key.equals(OPEN_GROUP.get(g.cat));
+        return OPEN_CARDS.contains(g.key);
     }
 
-    private void openFirstGroup(Category cat) {
-        VISITED.put(cat, true);
-        if (OPEN_GROUP.containsKey(cat)) return;
+    private void openFirstCard(Category cat) {
         for (Group g : groups) {
-            if (g.cat == cat) { OPEN_GROUP.put(cat, g.key); return; }
+            if (g.cat != cat) continue;
+            for (Item it : g.items) {
+                if (it.rows.length > 0) { OPEN_CARDS.add(g.key); return; }
+            }
         }
     }
 
@@ -854,10 +885,9 @@ public class ClickGuiScreen extends Screen {
         return out;
     }
 
-    private void toggleGroup(Group g) {
-        if (isOpen(g)) OPEN_GROUP.remove(g.cat);
-        else OPEN_GROUP.put(g.cat, g.key);
-        if (expanded != null && !g.items.contains(expanded)) { expanded = null; dragPickerPart = 0; }
+    private void toggleCard(Group g) {
+        if (!OPEN_CARDS.remove(g.key)) OPEN_CARDS.add(g.key);
+        if (expanded != null && !isOpen(g) && g.items.contains(expanded)) { expanded = null; dragPickerPart = 0; }
         listenBind = null;
         dragSlider = null;
     }
@@ -875,8 +905,53 @@ public class ClickGuiScreen extends Screen {
         tabAnim = 0f;
         expanded = null;
         listenBind = null;
-        if (!VISITED.getOrDefault(cat, false)) openFirstGroup(cat);
+        if (VISITED.add(cat)) {
+            openFirstCard(cat);
+            for (Group g : groups) if (g.cat == cat) g.anim = isOpen(g) ? 1f : 0f;
+        }
         playClick();
+    }
+
+    private static int[] rowsOf(Item it, boolean master) {
+        return switch (it.kind) {
+            case TOGGLE -> master ? NO_ROWS : new int[]{R_TOGGLE};
+            case SLIDER -> new int[]{R_SLIDER};
+            case BIND -> new int[]{R_BIND};
+            case ACTION -> new int[]{R_ACTION};
+            case THEME -> new int[]{R_THEME};
+            case EXPAND -> {
+                boolean mode = it.modeStep != null && it.modeLbl != null;
+                boolean color = it.colorGet != null;
+                boolean bool = it.boolGet != null && !master;
+                if (master) {
+                    if (mode && color) yield new int[]{R_MODE_SUB, R_COLOR};
+                    if (mode) yield new int[]{R_MODE_SUB};
+                    if (color) yield new int[]{R_COLOR};
+                    yield NO_ROWS;
+                }
+                if (mode && !bool && !color) yield new int[]{R_MODE};
+                if (!mode) yield new int[]{(bool && !color) ? R_TOGGLE : R_HEAD};
+                yield new int[]{R_HEAD, R_MODE_SUB};
+            }
+        };
+    }
+
+    private static float rowH(int type) {
+        return type == R_SLIDER ? SLIDER_H : ROW_H;
+    }
+
+    private static float rowsHeight(List<Item> items) {
+        float h = 0f;
+        for (Item it : items) {
+            for (int r : it.rows) h += rowH(r);
+            if (it.colorGet != null && it.drawerAnim > 0.01f) h += (DRAWER_H + 4f) * it.drawerAnim;
+        }
+        return h;
+    }
+
+    private static float bodyHeight(View v) {
+        float rows = rowsHeight(v.items());
+        return rows <= 0f ? 0f : rows + BODY_TOP + BODY_PAD;
     }
 
     private static float approach(float cur, float target, float speed, float dt) {
@@ -899,6 +974,22 @@ public class ClickGuiScreen extends Screen {
 
     private boolean onScreen(float y, float h) {
         return y + h >= listY0 - 4f && y <= listY0 + viewH + 4f;
+    }
+
+    private void addHit(HitKind kind, float x, float y, float w, float h, Group g, Item it, int arg,
+                        float aux0, float aux1, float clipT, float clipB) {
+        if (!recordHits) return;
+        float y1 = Math.max(y, clipT), y2 = Math.min(y + h, clipB);
+        if (y2 <= y1 || w <= 0f) return;
+        hits.add(new Hit(kind, x, y1, w, y2 - y1, g, it, arg, aux0, aux1, popupLayer));
+    }
+
+    private Hit findHit(double mx, double my, boolean popupHits) {
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            Hit h = hits.get(i);
+            if (h.popup() == popupHits && h.contains(mx, my)) return h;
+        }
+        return null;
     }
 
     private void syncPickerFrom(Item item) {
@@ -944,8 +1035,18 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(ctx, this.textRenderer, s, x, y, color, scale);
     }
 
+    /** Полужирный: та же строка второй раз со сдвигом на долю пикселя. */
+    private void textB(DrawContext ctx, String s, float x, float y, int color, float scale) {
+        GlassUi.drawText(ctx, this.textRenderer, s, x, y, color, scale);
+        GlassUi.drawText(ctx, this.textRenderer, s, x + Math.max(0.28f, scale * 0.45f), y, color, scale);
+    }
+
     private void textC(DrawContext ctx, String s, float centerX, float y, int color, float scale) {
-        GlassUi.drawText(ctx, this.textRenderer, s, centerX - GlassUi.getTextWidth(this.textRenderer, s, scale) * 0.5f, y, color, scale);
+        GlassUi.drawText(ctx, this.textRenderer, s, centerX - tw(s, scale) * 0.5f, y, color, scale);
+    }
+
+    private void textBC(DrawContext ctx, String s, float centerX, float y, int color, float scale) {
+        textB(ctx, s, centerX - tw(s, scale) * 0.5f, y, color, scale);
     }
 
     private float tw(String s, float scale) {
@@ -960,19 +1061,10 @@ public class ClickGuiScreen extends Screen {
         return s.substring(0, n).trim() + "..";
     }
 
-    private String[] wrap2(String s, float scale, float maxW) {
-        if (tw(s, scale) <= maxW) return new String[]{s};
-        String[] words = s.split(" ");
-        String line = "";
-        int i = 0;
-        for (; i < words.length; i++) {
-            String cand = line.isEmpty() ? words[i] : line + " " + words[i];
-            if (tw(cand, scale) > maxW && !line.isEmpty()) break;
-            line = cand;
-        }
-        if (i >= words.length) return new String[]{fit(line, scale, maxW)};
-        String rest = String.join(" ", java.util.Arrays.copyOfRange(words, i, words.length));
-        return new String[]{fit(line, scale, maxW), fit(rest, scale, maxW)};
+    private static String username() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        String n = mc.getSession() != null ? mc.getSession().getUsername() : null;
+        return n == null || n.isBlank() ? "Player" : n;
     }
 
     @Override public boolean shouldPause() { return false; }
@@ -1007,28 +1099,31 @@ public class ClickGuiScreen extends Screen {
 
         float ease = GlassUi.easeOutCubic(openAnim);
         if (tabAnim < 1f) { tabAnim = Math.min(1f, tabAnim + dt * 6.4f); if (tabAnim >= 1f) outgoing = null; }
-        pillIdx = GlassUi.smooth(pillIdx, selected.ordinal(), 18f, dt);
         searchAnim = GlassUi.smooth(searchAnim, searchFocus ? 1f : 0f, 15f, dt);
 
         int accent = SnowlessClient.CONFIG.getUiAccent();
-        Pal pal = new Pal(accent, GlassUi.brighten(accent, 0.34f), GlassUi.darken(accent, 0.56f));
+        Pal pal = new Pal(accent, GlassUi.brighten(accent, 0.30f), GlassUi.darken(accent, 0.62f));
 
         if (camOn) {
             // Затемняем только правую часть, где окно: модель слева остаётся чистой и чёткой
             float gx = px - 110f;
             GlassUi.drawRoundedHorizontalGradient(ctx, gx, 0f, this.width - gx, this.height, 0f,
-                    0x00000000, a(0x7805070C, ease));
+                    0x00000000, a(0x6605070C, ease));
             camHintAnim = GlassUi.smooth(camHintAnim, popup == null && !dragCam ? 1f : 0.35f, 4f, dt);
             String hint = "Drag to rotate  |  Scroll to zoom  |  Right-click to reset";
             text(ctx, hint, 14f, this.height - 16f, a(0xFFC8D2E4, ease * 0.55f * camHintAnim), 0.58f);
         } else {
             applyFrostedBackdrop();
-            ctx.fill(0, 0, this.width, this.height, a(0x4A05070C, ease));
+            ctx.fill(0, 0, this.width, this.height, a(0x4005070C, ease));
         }
 
-        // Анимации карточек: выдвижная палитра и смена режима
-        for (Group g : groups) for (Item it : g.items) tickItem(it, dt);
+        // Анимации всех строк — даже свёрнутых, чтобы при раскрытии они были в актуальном состоянии
+        for (Group g : groups) {
+            if (g.master != null) g.switchAnim = approach(g.switchAnim, g.master.boolGet.getAsBoolean() ? 1f : 0f, 16f, dt);
+            for (Item it : g.items) tickItem(it, dt);
+        }
         for (Cosm c : cosmetics) for (Item it : c.extras) tickItem(it, dt);
+        hits.clear();
 
         float offX = (1f - ease) * 26f;
         ctx.getMatrices().push();
@@ -1036,10 +1131,8 @@ public class ClickGuiScreen extends Screen {
 
         drawWindow(ctx, ease, pal);
         boolean inter = !closing && popup == null;
-        renderRail(ctx, mouseX, mouseY, ease, dt, pal, inter);
+        renderSidebar(ctx, mouseX, mouseY, ease, dt, pal, inter);
         renderHeader(ctx, ease, pal);
-
-        for (Group g : groups) { g.tileLaid = false; for (Item it : g.items) it.laid = false; }
 
         boolean searching = !search.isEmpty();
         float maxScroll = Math.max(0f, contentH - viewH);
@@ -1051,7 +1144,7 @@ public class ClickGuiScreen extends Screen {
         float listB = listY0 + viewH;
         boolean inView = inter && isInside(mouseX, mouseY, cx - 2f, listY0 - 2f, cw + 4f, viewH + 4f);
         float tabEase = GlassUi.easeOutCubic(tabAnim);
-        scissor(ctx, cx - 3f, listY0 - 1f, px + pw - 5f, listB + 1f);
+        scissor(ctx, cx - 3f, listY0 - 1f, px + pw - 4f, listB + 1f);
         if (outgoing != null && tabAnim < 0.99f) {
             renderContent(ctx, outgoing, false, cx, listY0 - slideDir * 9f * tabEase - outScroll, cw,
                     mouseX, mouseY, false, ease * (1f - tabEase), dt, false, pal);
@@ -1062,11 +1155,11 @@ public class ClickGuiScreen extends Screen {
         ctx.disableScissor();
 
         if (scrollBarA > 0.01f && maxScroll > 1f) {
-            float sbX = px + pw - 6.5f;
+            float sbX = px + pw - 5.5f;
             float thumbH = Math.max(18f, viewH * Math.max(0.18f, viewH / (viewH + maxScroll)));
             float thumbY = listY0 + (scrollY / maxScroll) * (viewH - thumbH);
-            GlassUi.drawRoundedRect(ctx, sbX, listY0, 2f, viewH, 1f, a(0x16FFFFFF, ease * scrollBarA));
-            GlassUi.drawRoundedRect(ctx, sbX, thumbY, 2f, thumbH, 1f, a(0xCC000000 | pal.bright(), ease * scrollBarA));
+            GlassUi.drawRoundedRect(ctx, sbX, listY0, 2f, viewH, 1f, a(0x14FFFFFF, ease * scrollBarA));
+            GlassUi.drawRoundedRect(ctx, sbX, thumbY, 2f, thumbH, 1f, a(0xCC000000 | pal.accent(), ease * scrollBarA));
         }
 
         renderPopup(ctx, mouseX, mouseY, dt, ease, pal);
@@ -1076,287 +1169,274 @@ public class ClickGuiScreen extends Screen {
     private void tickItem(Item it, float dt) {
         it.drawerAnim = approach(it.drawerAnim, (it == expanded && it.colorGet != null) ? 1f : 0f, 14f, dt);
         it.carAnim = Math.min(1f, it.carAnim + dt * 7.5f);
+        if (it.boolGet != null) it.toggleAnim = approach(it.toggleAnim, it.boolGet.getAsBoolean() ? 1f : 0f, 16f, dt);
+        if (it.kind == Kind.SLIDER) {
+            float tv = (float) Math.max(0.0, Math.min(1.0, it.slideGet.getAsDouble()));
+            it.slideDisp = GlassUi.smooth(it.slideDisp, tv, 22f, dt);
+        }
     }
+
+    // ---------- Окно ----------
 
     private void drawWindow(DrawContext ctx, float ease, Pal pal) {
         int glass = SnowlessClient.CONFIG.menuGlassColor;
-        float glassOp = Math.max(0.60f, ((glass >>> 24) & 0xFF) / 255f);
+        float glassOp = Math.max(0.62f, ((glass >>> 24) & 0xFF) / 255f);
         int rgb = glass & 0x00FFFFFF;
 
-        GlassUi.drawSoftShadow(ctx, px, py + 3f, pw, ph, WIN_R, 22f, a(0x96000000, ease));
-        // Стекло: сверху светлее, к низу глубже
+        GlassUi.drawSoftShadow(ctx, px, py + 3f, pw, ph, WIN_R, 22f, a(0x8C000000, ease));
+        // Матовое стекло: сверху чуть светлее, к низу мягко глубже
         GlassUi.drawRoundedGradient(ctx, px, py, pw, ph, WIN_R,
-                a((Math.round(glassOp * 228) << 24) | GlassUi.brighten(rgb, 0.08f), ease),
-                a((Math.round(glassOp * 244) << 24) | GlassUi.darken(rgb, 0.62f), ease));
-        // Мягкие цветные рефлексы в толще стекла
+                a((Math.round(glassOp * 236) << 24) | GlassUi.brighten(rgb, 0.07f), ease),
+                a((Math.round(glassOp * 246) << 24) | GlassUi.darken(rgb, 0.76f), ease));
+        // Едва заметные рефлексы акцента в толще стекла
         scissor(ctx, px, py, px + pw, py + ph);
-        GlassUi.drawGlowCircle(ctx, px + pw * 0.86f, py + 4f, pw * 0.30f, a(0x1A000000 | pal.accent(), ease));
-        GlassUi.drawGlowCircle(ctx, px + pw * 0.16f, py + ph + 6f, pw * 0.28f, a(0x10000000 | pal.accent(), ease));
+        GlassUi.drawGlowCircle(ctx, px + pw * 0.88f, py + 2f, pw * 0.30f, a(0x14000000 | pal.accent(), ease));
+        GlassUi.drawGlowCircle(ctx, px + pw * 0.30f, py + ph + 8f, pw * 0.26f, a(0x0C000000 | pal.accent(), ease));
         ctx.disableScissor();
-        // Лаковый глянец: широкая светлая полоса сверху, тонкая внутренняя кромка и яркий блик по верху
-        GlassUi.drawRoundedGradient(ctx, px, py, pw, ph * 0.36f, WIN_R, a(0x20FFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, px + 1f, py + 1f, pw - 2f, ph - 2f, WIN_R - 1f, 0.6f, a(0x12FFFFFF, ease));
-        GlassUi.drawRoundedOutline(ctx, px, py, pw, ph, WIN_R, 0.8f, a(0x38FFFFFF, ease));
-        GlassUi.drawTopHighlight(ctx, px, py, pw, WIN_R, a(0x88FFFFFF, ease));
+        // Глянец: светлая полоса сверху, внутренняя кромка и яркий блик по верхнему краю
+        GlassUi.drawRoundedGradient(ctx, px, py, pw, ph * 0.34f, WIN_R, a(0x18FFFFFF, ease), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, px + 1f, py + 1f, pw - 2f, ph - 2f, WIN_R - 1f, 0.6f, a(0x10FFFFFF, ease));
+        GlassUi.drawRoundedOutline(ctx, px, py, pw, ph, WIN_R, 0.8f, a(0x34FFFFFF, ease));
+        GlassUi.drawTopHighlight(ctx, px, py, pw, WIN_R, a(0x7AFFFFFF, ease));
     }
 
-    private void renderRail(DrawContext ctx, int mx, int my, float ease, float dt, Pal pal, boolean inter) {
-        float rx = railX(), ry = railY(), rw = RAIL_W, rh = railH();
-        // Утопленная стеклянная колонка навигации
-        GlassUi.drawRoundedGradient(ctx, rx, ry, rw, rh, 10f, a(0x46000000, ease), a(0x62000000, ease));
-        GlassUi.drawRoundedGradient(ctx, rx, ry, rw, 22f, 10f, a(0x12FFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, rx, ry, rw, rh, 10f, 0.6f, a(0x18FFFFFF, ease));
+    // ---------- Боковая панель: марка, разделы, профиль ----------
 
-        // Марка: снежинка + имя
-        float by = ry + BRAND_H * 0.5f + 0.5f;
-        GlassUi.drawGlowCircle(ctx, rx + 12f, by, 9f, a(0x46000000 | pal.accent(), ease));
-        Icons.glyph(ctx, "snow", rx + 12f, by, 4.4f, a(0xFF000000 | pal.bright(), ease), time());
-        text(ctx, "Snowless", rx + 20.5f, by - 2.7f, a(0xFFF2F6FC, ease), 0.58f);
-        GlassUi.drawRoundedHorizontalGradient(ctx, rx + 6f, ry + BRAND_H, rw - 12f, 0.6f, 0f,
-                a(0x26FFFFFF, ease), a(0x04FFFFFF, ease));
+    private void renderSidebar(DrawContext ctx, int mx, int my, float ease, float dt, Pal pal, boolean inter) {
+        float sx = sideX, sy = sideY, sw = SIDE_W, sh = sideH;
+        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh, 9f, a(0x2A000000, ease), a(0x3E000000, ease));
+        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, 28f, 9f, a(0x0CFFFFFF, ease), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 9f, 0.6f, a(0x16FFFFFF, ease));
+
+        // Марка: «Snowless» полужирным и «Visual» цветом акцента
+        float bs = 0.74f;
+        if (tw("Snowless", bs) + 3.2f + tw("Visual", bs) > sw - 18f) bs = 0.62f;
+        textB(ctx, "Snowless", sx + 9f, sy + 11f, a(0xFFFFFFFF, ease), bs);
+        text(ctx, "Visual", sx + 9f + tw("Snowless", bs) + 3.6f, sy + 11f, a(0xFF000000 | pal.bright(), ease), bs);
+
+        float[] m = navMetrics();
+        text(ctx, "Visuals", sx + 9f, m[0] - 10.5f, a(TXT_DIM, ease), 0.50f);
+        text(ctx, "Client", sx + 9f, navY(FIRST_CLIENT, m) - 10.5f, a(TXT_DIM, ease), 0.50f);
 
         Category[] cats = Category.values();
-        float[] n = navMetrics();
-        float y0 = n[0], step = n[1], ih = n[2];
-        float navX = rx + 3f, navW = rw - 6f;
-
+        float navX = sx + 5f, navW = sw - 10f, ih = m[2];
         if (search.isEmpty()) {
-            float pillY = y0 + pillIdx * step;
-            GlassUi.drawRoundedHorizontalGradient(ctx, navX, pillY, navW, ih, 6f,
-                    a(0x6A000000 | pal.accent(), ease), a(0x20000000 | pal.accent(), ease));
-            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih * 0.5f, 6f, a(0x26FFFFFF, ease), 0x00FFFFFF);
-            GlassUi.drawRoundedOutline(ctx, navX, pillY, navW, ih, 6f, 0.7f, a(0x78000000 | pal.bright(), ease));
-            GlassUi.drawRoundedRect(ctx, navX + 1.6f, pillY + ih * 0.26f, 1.8f, ih * 0.48f, 0.9f, a(0xFF000000 | pal.bright(), ease));
+            float target = navY(selected.ordinal(), m);
+            pillY = pillY < 0f ? target : GlassUi.smooth(pillY, target, 18f, dt);
+            int top = 0xFF000000 | GlassUi.brighten(pal.accent(), 0.10f);
+            int bot = 0xFF000000 | GlassUi.darken(pal.accent(), 0.80f);
+            GlassUi.drawSoftShadow(ctx, navX, pillY + 1f, navW, ih, 5f, 6f, a(0x50000000 | pal.accent(), ease));
+            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih, 5f, a(top, ease), a(bot, ease));
+            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih * 0.5f, 5f, a(0x26FFFFFF, ease), 0x00FFFFFF);
+            GlassUi.drawRoundedOutline(ctx, navX, pillY, navW, ih, 5f, 0.6f, a(0x3CFFFFFF, ease));
         }
 
         for (int i = 0; i < cats.length; i++) {
-            float ty = y0 + i * step;
+            float ty = navY(i, m);
             boolean act = cats[i] == selected && search.isEmpty();
             boolean hov = inter && isInside(mx, my, navX, ty, navW, ih);
             catHover[i] = GlassUi.smooth(catHover[i], hov && !act ? 1f : 0f, 15f, dt);
             if (catHover[i] > 0.01f) {
-                GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 6f, a(0x12FFFFFF, ease * catHover[i]));
+                GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 5f, a(0x12FFFFFF, ease * catHover[i]));
             }
-            boolean iconed = cats[i].iconed();
-            int tc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF8F99AD, 0xFFE8EEF8, catHover[i]);
-            float labelMax = navW - 12f - (iconed ? 10f : 0f);
-            text(ctx, fit(cats[i].shortName, 0.56f, labelMax), navX + 7f + catHover[i] * 0.8f,
-                    ty + (ih - 5.3f) * 0.5f, a(tc, ease), 0.56f);
-            if (iconed) {
-                int ic = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF7F8BA2, 0xFF000000 | pal.bright(), catHover[i]);
-                Icons.glyph(ctx, cats[i].icon, navX + navW - 7.5f, ty + ih * 0.5f, 3.6f, a(ic, ease), time());
+            float midY = ty + ih * 0.5f;
+            if (cats[i].icon != null) {
+                int ic = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF9CA3B0, 0xFF000000 | pal.bright(), catHover[i]);
+                Icons.glyph(ctx, cats[i].icon, navX + 8f, midY, 3.3f, a(ic, ease), time());
+            } else {
+                int dc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF6F7683, 0xFFC9CED6, catHover[i]);
+                GlassUi.drawCircle(ctx, navX + 8f, midY, 1.2f, a(dc, ease));
             }
+            int tc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFFB6BCC7, 0xFFF3F5F8, catHover[i]);
+            text(ctx, fit(cats[i].title(), 0.60f, navW - 22f), navX + 16f + catHover[i] * 0.8f, midY - 2.9f, a(tc, ease), 0.60f);
+        }
+
+        if (m[3] > 0.5f) {
+            float by = sy + sh - 25f;
+            GlassUi.drawRoundedHorizontalGradient(ctx, sx + 8f, by - 3f, sw - 16f, 0.6f, 0f,
+                    a(0x22FFFFFF, ease), a(0x02FFFFFF, ease));
+            String nick = username();
+            float ax = sx + 8f, ay = by + 2f, as = 17f;
+            GlassUi.drawSoftShadow(ctx, ax, ay + 1f, as, as, 4.5f, 4f, a(0x40000000 | pal.accent(), ease));
+            GlassUi.drawRoundedGradient(ctx, ax, ay, as, as, 4.5f,
+                    a(0xFF000000 | GlassUi.brighten(pal.accent(), 0.12f), ease),
+                    a(0xFF000000 | GlassUi.darken(pal.accent(), 0.74f), ease));
+            GlassUi.drawRoundedGradient(ctx, ax, ay, as, as * 0.5f, 4.5f, a(0x2EFFFFFF, ease), 0x00FFFFFF);
+            String ini = nick.substring(0, 1).toUpperCase(Locale.ROOT);
+            textBC(ctx, ini, ax + as * 0.5f - 0.2f, ay + as * 0.5f - 3.3f, a(0xFFFFFFFF, ease), 0.72f);
+            text(ctx, fit(nick, 0.60f, sw - 36f), ax + as + 6f, ay + 2.4f, a(0xFFF2F4F8, ease), 0.60f);
+            int ti = SnowlessClient.CONFIG.lastTheme;
+            String theme = ti >= 0 && ti < Lang.THEME_EN.length ? Lang.THEME_EN[ti] : "Custom";
+            text(ctx, fit(theme, 0.46f, sw - 36f), ax + as + 6f, ay + 10.2f, a(TXT_DIM, ease), 0.46f);
         }
     }
 
-    private void renderHeader(DrawContext ctx, float ease, Pal pal) {
-        boolean searching = !search.isEmpty();
-        String title = searching ? "Search" : selected.title();
-        float[] s = searchRect();
-        text(ctx, fit(title, 0.88f, s[0] - cx - 8f), cx + 1f, py + 10f, a(0xFFF4F7FC, ease), 0.88f);
+    // ---------- Шапка: «хлебные крошки» и поиск ----------
 
-        String sub;
-        if (searching) {
-            int n = 0;
-            for (View v : getViews(search)) n += v.items().size();
-            sub = n + (n == 1 ? " match" : " matches");
-        } else if (selected == Category.COSMETICS) {
-            sub = cosmetics.size() + " collections - live preview";
-        } else {
-            List<Group> gs = groupsOf(selected);
-            int n = 0;
-            for (Group g : gs) n += g.items.size();
-            sub = gs.size() + (gs.size() == 1 ? " section" : " sections") + " - " + n + " settings";
-        }
-        text(ctx, fit(sub, 0.50f, s[0] - cx - 8f), cx + 1f, py + 21.5f, a(0xFF7F8BA2, ease), 0.50f);
+    private void renderHeader(DrawContext ctx, float ease, Pal pal) {
+        float[] s = searchRect();
+        float hy = py + 12f, sc = 0.68f;
+        boolean searching = !search.isEmpty();
+        String first = searching ? "Search" : selected.section();
+        String last = searching ? "\"" + search + "\"" : selected.title();
+        float x = cx + 1f;
+        text(ctx, first, x, hy, a(0xFF969DAA, ease), sc);
+        x += tw(first, sc) + 4.5f;
+        text(ctx, "/", x, hy, a(0xFF6A717E, ease), sc);
+        x += tw("/", sc) + 4.5f;
+        textB(ctx, fit(last, sc, s[0] - x - 8f), x, hy, a(0xFFFFFFFF, ease), sc);
 
         float sx = s[0], sy = s[1], sw = s[2], sh = s[3];
-        GlassUi.drawRoundedRect(ctx, sx, sy, sw, sh, 8f, a(GlassUi.lerpColor(0x7A121620, 0xB01A2130, searchAnim), ease));
-        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh * 0.5f, 8f, a(0x10FFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 8f, 0.7f, a(GlassUi.lerpColor(0x20FFFFFF, 0x90000000 | pal.accent(), searchAnim), ease));
-        Icons.glyph(ctx, "search", sx + 9f, sy + sh * 0.5f, 3.4f, a(GlassUi.lerpColor(0xFF6B7488, 0xFF000000 | pal.bright(), searchAnim), ease), 0f);
+        GlassUi.drawRoundedRect(ctx, sx, sy, sw, sh, 7.5f, a(GlassUi.lerpColor(0x30000000, 0x4A000000, searchAnim), ease));
+        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh * 0.5f, 7.5f, a(0x0CFFFFFF, ease), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 7.5f, 0.6f,
+                a(GlassUi.lerpColor(0x1EFFFFFF, 0xB0000000 | pal.accent(), searchAnim), ease));
+        Icons.glyph(ctx, "search", sx + 8.5f, sy + sh * 0.5f, 3.2f,
+                a(GlassUi.lerpColor(0xFF7D8491, 0xFF000000 | pal.bright(), searchAnim), ease), 0f);
         boolean blink = searchFocus && ((System.currentTimeMillis() / 500L) % 2L == 0L);
         String sTxt = search.isEmpty() && !searchFocus ? "Search..." : search + (blink ? "|" : "");
-        text(ctx, fit(sTxt, 0.62f, sw - 22f), sx + 16f, sy + 4.9f,
-                a(search.isEmpty() && !searchFocus ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.62f);
+        text(ctx, fit(sTxt, 0.58f, sw - 21f), sx + 15.5f, sy + 4.7f,
+                a(search.isEmpty() && !searchFocus ? 0xFF7D8491 : 0xFFF2F4F8, ease), 0.58f);
 
-        GlassUi.drawRoundedHorizontalGradient(ctx, cx, py + HEADER_H - 3.5f, px + pw - 10f - cx, 0.7f, 0f,
-                a(0x30FFFFFF, ease), a(0x02FFFFFF, ease));
+        GlassUi.drawRoundedHorizontalGradient(ctx, cx, py + HEAD_H - 0.5f, px + pw - 9f - cx, 0.6f, 0f,
+                a(0x26FFFFFF, ease), a(0x02FFFFFF, ease));
     }
 
     private float renderContent(DrawContext ctx, Category cat, boolean searching, float x, float y, float w,
                                 int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
         if (alpha <= 0.015f) return 0f;
-        if (searching) return renderSearch(ctx, getViews(search), x, y, w, mx, my, inter, alpha, dt, upd, pal);
-        if (cat == Category.COSMETICS) return renderCosmetics(ctx, x, y, w, mx, my, inter, alpha, dt, upd, pal);
-        return renderGroupGrid(ctx, groupsOf(cat), x, y, w, mx, my, inter, alpha, dt, upd, pal);
-    }
-
-    // ---------- Подкаталоги: плитки по 4 в ряд, под рядом выдвигается панель выбранной плитки ----------
-
-    private float renderGroupGrid(DrawContext ctx, List<Group> gs, float x, float y0, float w, int mx, int my,
-                                  boolean inter, float alpha, float dt, boolean upd, Pal pal) {
-        int cols = w >= 250f ? 4 : 3;
-        float tileW = (w - TILE_GAP * (cols - 1)) / cols;
-        float y = y0;
-        for (int start = 0; start < gs.size(); start += cols) {
-            int end = Math.min(gs.size(), start + cols);
-            if (start > 0) y += TILE_GAP;
-            for (int i = start; i < end; i++) {
-                Group g = gs.get(i);
-                float tx = x + (i - start) * (tileW + TILE_GAP);
-                if (upd) {
-                    g.anim = approach(g.anim, isOpen(g) ? 1f : 0f, 10f, dt);
-                    g.tileX = tx; g.tileY = y; g.tileW = tileW; g.tileH = TILE_H; g.tileLaid = true;
-                }
-                if (onScreen(y, TILE_H)) drawTile(ctx, g, tx, y, tileW, TILE_H, mx, my, inter, alpha, dt, pal);
-            }
-            y += TILE_H;
-            for (int i = start; i < end; i++) {
-                Group g = gs.get(i);
-                if (g.anim <= 0.004f) continue;
-                float e = smoothstep(g.anim);
-                float full = panelHeight(g.items, w);
-                float h = full * e;
-                y += TILE_GAP * e;
-                if (onScreen(y, h)) {
-                    drawPanel(ctx, g, x, y, w, h, full, mx, my, inter, alpha * Math.min(1f, g.anim * 1.5f), dt, upd, pal);
-                }
-                y += h;
-            }
-        }
-        return y - y0;
-    }
-
-    private void drawTile(DrawContext ctx, Group g, float x, float y, float w, float h, int mx, int my, boolean inter,
-                          float alpha, float dt, Pal pal) {
-        boolean hov = inter && my >= listY0 && my <= listY0 + viewH && isInside(mx, my, x, y, w, h);
-        g.hover = GlassUi.smooth(g.hover, hov ? 1f : 0f, 14f, dt);
-        float open = g.anim, hv = g.hover;
-        float ty = y - hv * 1.2f;
-
-        if (hv > 0.02f) GlassUi.drawSoftShadow(ctx, x, ty + 2f, w, h, 10f, 5f * hv, a(0x50000000, alpha * hv));
-        GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 10f,
-                a(GlassUi.lerpColor(0xB8202838, 0xCE29334A, hv), alpha),
-                a(GlassUi.lerpColor(0xC6131823, 0xD8192030, hv), alpha));
-        if (open > 0.01f) {
-            GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 10f,
-                    a(0x4C000000 | pal.accent(), alpha * open), a(0x12000000 | pal.accent(), alpha * open));
-        }
-        // Глянец: светлая верхняя половина и тонкий блик по кромке
-        GlassUi.drawRoundedGradient(ctx, x, ty, w, h * 0.48f, 10f, a(0x18FFFFFF, alpha), 0x00FFFFFF);
-        int border = GlassUi.lerpColor(GlassUi.lerpColor(0x1CFFFFFF, 0x40FFFFFF, hv), 0x90000000 | pal.bright(), open);
-        GlassUi.drawRoundedOutline(ctx, x, ty, w, h, 10f, 0.75f, a(border, alpha));
-        GlassUi.drawTopHighlight(ctx, x, ty, w, 10f, a(0x3CFFFFFF, alpha));
-
-        int tc = GlassUi.lerpColor(0xFFC4CDDD, 0xFFFFFFFF, Math.max(open, hv));
-        if (g.icon != null) {
-            float iconY = ty + 16f;
-            GlassUi.drawGlowCircle(ctx, x + w * 0.5f, iconY, 13f, a(0x30000000 | pal.accent(), alpha * (0.35f + 0.65f * Math.max(open, hv))));
-            int ic = GlassUi.lerpColor(GlassUi.lerpColor(0xFF8D99AF, 0xFF000000 | pal.bright(), hv * 0.8f), 0xFFFFFFFF, open);
-            Icons.glyph(ctx, g.icon, x + w * 0.5f, iconY, 7.0f, a(ic, alpha), time());
-
-            String[] lines = wrap2(g.title(), 0.56f, w - 8f);
-            float tyy = lines.length == 1 ? ty + 29.5f : ty + 27f;
-            for (int i = 0; i < lines.length; i++) textC(ctx, lines[i], x + w * 0.5f, tyy + i * 7.4f, a(tc, alpha), 0.56f);
-        } else {
-            // Без иконки: название по центру плитки, чуть крупнее
-            String[] lines = wrap2(g.title(), 0.60f, w - 10f);
-            float block = 5.6f + (lines.length - 1) * 8.0f;
-            float tyy = ty + (h - 12f) * 0.5f - block * 0.5f + 1.5f;
-            for (int i = 0; i < lines.length; i++) textC(ctx, lines[i], x + w * 0.5f, tyy + i * 8.0f, a(tc, alpha), 0.60f);
-        }
-
-        int total = 0, onCnt = 0;
-        for (Item it : g.items) {
-            if (it.boolGet == null) continue;
-            total++;
-            if (it.boolGet.getAsBoolean()) onCnt++;
-        }
-        if (total > 0) {
-            int n = Math.min(total, 6);
-            int lit = total > 6 ? Math.round(onCnt * 6f / total) : onCnt;
-            float dw = 5.4f;
-            float sx = x + w * 0.5f - (n - 1) * dw * 0.5f;
-            for (int k = 0; k < n; k++) {
-                GlassUi.drawCircle(ctx, sx + k * dw, ty + h - 6.5f, 1.55f,
-                        a(k < lit ? (0xFF000000 | pal.bright()) : 0x3CFFFFFF, alpha));
-            }
-        } else {
-            String cnt = g.items.size() + (g.items.size() == 1 ? " option" : " options");
-            textC(ctx, cnt, x + w * 0.5f, ty + h - 9.5f, a(0xFF77839A, alpha), 0.47f);
-        }
-    }
-
-    private float panelHeight(List<Item> items, float w) {
-        return PANEL_PAD * 2f + itemsHeight(items, w - PANEL_PAD * 2f);
-    }
-
-    private static float itemsHeight(List<Item> items, float w) {
-        int cols = w >= 230f ? 2 : 1;
-        float h = 0f;
-        for (int start = 0; start < items.size(); start += cols) {
-            if (start > 0) h += CARD_GAP;
-            h += CARD_H;
-            int end = Math.min(items.size(), start + cols);
-            for (int i = start; i < end; i++) {
-                Item it = items.get(i);
-                if (it.colorGet == null || it.drawerAnim <= 0.01f) continue;
-                h += (CARD_GAP + DRAWER_H) * it.drawerAnim;
-            }
-        }
+        recordHits = upd;
+        float h;
+        if (searching) h = renderSearch(ctx, getViews(search), x, y, w, mx, my, inter, alpha, dt, upd, pal);
+        else if (cat == Category.COSMETICS) h = renderCosmetics(ctx, x, y, w, mx, my, inter, alpha, dt, upd, pal);
+        else h = renderCards(ctx, viewsOf(cat), false, x, y, w, mx, my, inter, alpha, dt, upd, pal);
+        recordHits = false;
         return h;
     }
 
-    private void drawPanel(DrawContext ctx, Group g, float x, float y, float w, float h, float full, int mx, int my,
-                           boolean inter, float alpha, float dt, boolean upd, Pal pal) {
-        float clipT = Math.max(y, listY0), clipB = Math.min(y + h, listY0 + viewH);
-        if (clipB <= clipT) return;
-        boolean clip = h < full - 0.5f;
-        if (clip) scissor(ctx, x - 2f, y, x + w + 2f, y + h);
-        GlassUi.drawRoundedGradient(ctx, x, y, w, full, 10f, a(0x7E1B2232, alpha), a(0x8C121722, alpha));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, Math.min(full, 28f), 10f, a(0x10FFFFFF, alpha), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, x, y, w, full, 10f, 0.7f, a(0x30000000 | pal.accent(), alpha));
-        // Метка-«язычок» под плиткой, которой принадлежит панель
-        float nx = g.tileX + g.tileW * 0.5f;
-        GlassUi.drawRoundedRect(ctx, nx - 9f, y - 1.2f, 18f, 2.4f, 1.2f, a(0xE0000000 | pal.bright(), alpha));
-        renderItems(ctx, g.items, x + PANEL_PAD, y + PANEL_PAD, w - PANEL_PAD * 2f, mx, my,
-                inter && my >= clipT && my <= clipB, alpha, dt, upd, pal, clipT, clipB);
-        if (clip) ctx.disableScissor();
+    // ---------- Карточки модулей в две колонки ----------
+
+    private float renderCards(DrawContext ctx, List<View> views, boolean forceOpen, float x, float y0, float w,
+                              int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
+        int cols = w >= 220f ? 2 : 1;
+        float colW = (w - COL_GAP * (cols - 1)) / cols;
+        float[] colY = {y0, y0};
+        for (int i = 0; i < views.size(); i++) {
+            View v = views.get(i);
+            Group g = v.group();
+            int col = i % cols;
+            if (upd && !forceOpen) g.anim = approach(g.anim, isOpen(g) ? 1f : 0f, 11f, dt);
+            float open = forceOpen ? 1f : g.anim;
+            float bodyFull = bodyHeight(v);
+            float h = CARD_HEAD + bodyFull * smoothstep(open);
+            float x0 = x + col * (colW + COL_GAP);
+            drawCard(ctx, v, x0, colY[col], colW, h, bodyFull, open, !forceOpen, mx, my, inter, alpha, dt, upd, pal);
+            colY[col] += h + CARD_GAP;
+        }
+        if (views.isEmpty()) return 0f;
+        return Math.max(colY[0], colY[1]) - y0 - CARD_GAP;
     }
 
-    private float renderItems(DrawContext ctx, List<Item> items, float x, float y, float w, int mx, int my,
-                              boolean inter, float alpha, float dt, boolean upd, Pal pal, float clipT, float clipB) {
-        int cols = w >= 230f ? 2 : 1;
-        float colW = (w - CARD_GAP * (cols - 1)) / cols;
+    private void drawCard(DrawContext ctx, View v, float x, float y, float w, float h, float bodyFull, float open,
+                          boolean foldable, int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
+        Group g = v.group();
+        float viewT = listY0, viewB = listY0 + viewH;
+        if (y > viewB + 4f || y + h < viewT - 4f) return;
+        boolean inView = my >= viewT && my <= viewB;
+        boolean hovHead = inter && inView && isInside(mx, my, x, y, w, CARD_HEAD);
+        if (upd) g.hover = GlassUi.smooth(g.hover, hovHead ? 1f : 0f, 14f, dt);
+        float hv = g.hover;
+        float on = g.master != null ? g.switchAnim : 0f;
+        float e = smoothstep(open);
+        boolean hasBody = bodyFull > 0f;
+
+        // Корпус: тёмное матовое стекло поверх окна, глянец по шапке и тонкая кромка
+        GlassUi.drawRoundedGradient(ctx, x, y, w, h, CARD_R,
+                a(GlassUi.lerpColor(0x24000000, 0x30000000, hv), alpha),
+                a(GlassUi.lerpColor(0x34000000, 0x3C000000, hv), alpha));
+        GlassUi.drawRoundedGradient(ctx, x, y, w, Math.min(h, CARD_HEAD), CARD_R, a(0x10FFFFFF, alpha), 0x00FFFFFF);
+        int border = GlassUi.lerpColor(GlassUi.lerpColor(0x18FFFFFF, 0x30FFFFFF, hv), 0x66000000 | pal.accent(), on * 0.45f);
+        GlassUi.drawRoundedOutline(ctx, x, y, w, h, CARD_R, 0.6f, a(border, alpha));
+        GlassUi.drawTopHighlight(ctx, x, y, w, CARD_R, a(0x2CFFFFFF, alpha));
+
+        int tc = g.master == null ? GlassUi.lerpColor(0xFFE6E9EE, 0xFFFFFFFF, hv)
+                : GlassUi.lerpColor(0xFFBCC2CC, 0xFFFFFFFF, Math.max(on, hv * 0.6f));
+        float rightW = g.master != null ? (hasBody && foldable ? 32f : 25f) : (hasBody ? 12f : 0f);
+        textB(ctx, fit(g.title(), 0.62f, w - 16f - rightW), x + 8f, y + (CARD_HEAD - 5.9f) * 0.5f, a(tc, alpha), 0.62f);
+
+        float chy = y + CARD_HEAD * 0.5f;
+        if (g.master != null) {
+            drawSwitch(ctx, x + w - 8f - 17f, y + (CARD_HEAD - 9f) * 0.5f, on, alpha, pal);
+            if (hasBody && foldable) drawChevron(ctx, x + w - 31f, chy, 1.9f, e, a(GlassUi.lerpColor(0xFF7A8190, 0xFFE6E9EE, hv), alpha));
+        } else if (hasBody && foldable) {
+            drawChevron(ctx, x + w - 10f, chy, 2.4f, e, a(GlassUi.lerpColor(0xFF8F96A3, 0xFFFFFFFF, hv), alpha));
+        }
+
+        float clipTop = Math.max(viewT, y), clipBot = Math.min(viewB, y + h);
+        if ((hasBody && foldable) || g.master != null) {
+            addHit(HitKind.HEADER, x, y, w, CARD_HEAD, g, g.master, hasBody && foldable ? 1 : 0, 0f, 0f, clipTop, clipBot);
+        }
+        if (g.master != null) addHit(HitKind.MASTER, x + w - 30f, y, 30f, CARD_HEAD, g, g.master, 0, 0f, 0f, clipTop, clipBot);
+
+        if (hasBody && e > 0.005f) {
+            float bodyY = y + CARD_HEAD;
+            GlassUi.drawRoundedHorizontalGradient(ctx, x + 8f, bodyY - 0.3f, w - 16f, 0.6f, 0f,
+                    a(0x22FFFFFF, alpha * e), a(0x06FFFFFF, alpha * e));
+            float clipT = Math.max(viewT, bodyY), clipB = Math.min(viewB, y + h);
+            if (clipB > clipT) {
+                scissor(ctx, x, bodyY, x + w, y + h);
+                float dim = g.master != null ? 0.55f + 0.45f * on : 1f;
+                renderRows(ctx, v.items(), x + 8f, bodyY + BODY_TOP, w - 16f, mx, my, inter && inView,
+                        alpha * Math.min(1f, e * 1.3f), dim, dt, upd, pal, clipT, clipB);
+                ctx.disableScissor();
+            }
+        }
+    }
+
+    /** Стрелка-индикатор: «›» у свёрнутой карточки плавно сменяется на «⌄» у раскрытой. */
+    private static void drawChevron(DrawContext ctx, float x, float y, float s, float open, int color) {
+        if (open < 0.99f) Icons.glyph(ctx, "chev-r", x, y, s, GlassUi.applyAlpha(color, 1f - open), 0f);
+        if (open > 0.01f) Icons.glyph(ctx, "chev-d", x, y, s, GlassUi.applyAlpha(color, open), 0f);
+    }
+
+    // ---------- Строки настроек внутри карточки ----------
+
+    private float renderRows(DrawContext ctx, List<Item> items, float x, float y, float w, int mx, int my,
+                             boolean inter, float alpha, float dim, float dt, boolean upd, Pal pal, float clipT, float clipB) {
         float cy = y;
-        for (int start = 0; start < items.size(); start += cols) {
-            if (start > 0) cy += CARD_GAP;
-            int end = Math.min(items.size(), start + cols);
-            for (int i = start; i < end; i++) {
-                Item it = items.get(i);
-                float ix = x + (i - start) * (colW + CARD_GAP);
-                if (upd) {
-                    it.laid = true;
-                    it.layX = ix; it.layY = cy; it.layW = colW;
-                    it.clipTop = clipT; it.clipBot = clipB;
+        for (Item it : items) {
+            int[] rows = it.rows;
+            if (rows.length == 0) continue;
+            float blockH = 0f;
+            for (int r : rows) blockH += rowH(r);
+            boolean hov = inter && my >= clipT && my <= clipB && isInside(mx, my, x - 4f, cy, w + 8f, blockH);
+            if (upd) {
+                boolean hot = hov || dragSlider == it || listenBind == it;
+                it.hoverAnim = GlassUi.smooth(it.hoverAnim, hot ? 1f : 0f, 16f, dt);
+            }
+            if (cy + blockH >= clipT - 2f && cy <= clipB + 2f) {
+                if (it.hoverAnim > 0.01f) {
+                    GlassUi.drawRoundedRect(ctx, x - 4f, cy, w + 8f, blockH, 4f, a(0x0EFFFFFF, alpha * it.hoverAnim));
                 }
-                if (cy + CARD_H >= clipT - 2f && cy <= clipB + 2f) {
-                    renderCard(ctx, it, ix, cy, colW, mx, my, inter, alpha, dt, upd, pal);
+                float ry = cy;
+                for (int r : rows) {
+                    float rh = rowH(r);
+                    if (ry + rh >= clipT - 2f && ry <= clipB + 2f) {
+                        drawRow(ctx, r, it, x, ry, w, mx, my, alpha * dim, upd, pal, clipT, clipB);
+                    }
+                    ry += rh;
                 }
             }
-            cy += CARD_H;
-            for (int i = start; i < end; i++) {
-                Item it = items.get(i);
-                if (it.colorGet == null || it.drawerAnim <= 0.01f) continue;
-                float e = it.drawerAnim;
-                cy += CARD_GAP * e;
-                float dh = DRAWER_H * e;
-                if (upd) { it.drawerX = x; it.drawerY = cy; it.drawerW = w; }
+            cy += blockH;
+            if (it.colorGet != null && it.drawerAnim > 0.01f) {
+                float dh = (DRAWER_H + 4f) * it.drawerAnim;
                 if (cy + dh >= clipT && cy <= clipB) {
-                    scissor(ctx, x - 1f, cy, x + w + 1f, cy + dh);
-                    renderDrawer(ctx, it, x, cy, w, alpha * Math.min(1f, e * 1.4f), upd, pal);
+                    scissor(ctx, x - 2f, cy, x + w + 2f, cy + dh);
+                    renderDrawer(ctx, it, x, cy + 1f, w, alpha * Math.min(1f, it.drawerAnim * 1.4f), upd, pal);
                     ctx.disableScissor();
+                    if (it == expanded && it.drawerAnim > 0.5f) {
+                        addHit(HitKind.DRAWER, x, cy + 1f, w, DRAWER_H, null, it, 0, 0f, 0f, clipT, Math.min(clipB, cy + dh));
+                    }
                 }
                 cy += dh;
             }
@@ -1364,175 +1444,195 @@ public class ClickGuiScreen extends Screen {
         return cy - y;
     }
 
-    private void renderCard(DrawContext ctx, Item it, float x, float y, float w, int mx, int my, boolean inter,
-                            float alpha, float dt, boolean upd, Pal pal) {
-        boolean hasBool = it.boolGet != null;
-        boolean on = !hasBool || it.boolGet.getAsBoolean();
-        boolean hov = inter && (dragSlider == it || listenBind == it || isInside(mx, my, x, y, w, CARD_H));
-        it.toggleAnim = GlassUi.smooth(it.toggleAnim, on ? 1f : 0f, 15f, dt);
-        it.hoverAnim = GlassUi.smooth(it.hoverAnim, hov ? 1f : 0f, 14f, dt);
-        float hv = it.hoverAnim;
-
-        boolean focus = it == expanded || it == listenBind;
-        int border = focus ? (0xA0000000 | pal.bright())
-                : GlassUi.lerpColor(0x18FFFFFF, 0x55000000 | pal.accent(), Math.max(hasBool ? it.toggleAnim * 0.75f : 0f, hv * 0.55f));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, CARD_H, 8f,
-                a(GlassUi.lerpColor(0xC0212838, 0xD82A3346, hv), alpha),
-                a(GlassUi.lerpColor(0xC8161B27, 0xDC1C2331, hv), alpha));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, CARD_H * 0.52f, 8f, a(0x12FFFFFF, alpha), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, x, y, w, CARD_H, 8f, 0.7f, a(border, alpha));
-        if (hasBool && it.toggleAnim > 0.02f) {
-            GlassUi.drawRoundedRect(ctx, x + 1.6f, y + 8f, 2f, CARD_H - 16f, 1f, a(0xF0000000 | pal.bright(), alpha * it.toggleAnim));
-        }
-
-        int titleCol = hasBool
-                ? GlassUi.lerpColor(0xFFA4AEC2, 0xFFF7FAFF, Math.max(it.toggleAnim, hv * 0.55f))
-                : GlassUi.lerpColor(0xFFDCE3F0, 0xFFFFFFFF, hv);
-        float lx = x + 9f;
-
-        switch (it.kind) {
-            case TOGGLE -> {
-                text(ctx, fit(it.label(), 0.62f, w - 44f), lx, y + 11.2f, a(titleCol, alpha), 0.62f);
-                drawSwitch(ctx, x + w - 29f, y + 9.75f, it.toggleAnim, alpha, pal);
+    private void drawRow(DrawContext ctx, int type, Item it, float x, float y, float w, int mx, int my,
+                         float al, boolean upd, Pal pal, float clipT, float clipB) {
+        float ty = y + (ROW_H - 5.6f) * 0.5f;
+        switch (type) {
+            case R_TOGGLE -> {
+                addHit(HitKind.TOGGLE, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
+                int tc = GlassUi.lerpColor(0xFFB4BBC6, 0xFFF5F7FA, it.toggleAnim);
+                text(ctx, fit(it.label(), 0.58f, w - 16f), x, ty, a(tc, al), 0.58f);
+                drawCheck(ctx, x + w - 9f, y + 3f, it.toggleAnim, al, pal);
             }
-            case SLIDER -> {
-                float tv = (float) Math.max(0.0, Math.min(1.0, it.slideGet.getAsDouble()));
-                it.slideDisp = GlassUi.smooth(it.slideDisp, tv, 22f, dt);
+            case R_SLIDER -> {
+                addHit(HitKind.SLIDER, x - 4f, y, w + 8f, SLIDER_H, null, it, 0, 0f, 0f, clipT, clipB);
                 String vl = it.valLbl.get();
-                float vw = tw(vl, 0.56f);
-                text(ctx, fit(it.label(), 0.60f, w - vw - 24f), lx, y + 6.4f, a(titleCol, alpha), 0.60f);
-                text(ctx, vl, x + w - 9f - vw, y + 6.7f, a(0xFFA6B2C8, alpha), 0.56f);
-                float trX = lx, trW = w - 18f, trY = y + 19.5f;
+                float vw = Math.max(16f, tw(vl, 0.54f));
+                text(ctx, fit(it.label(), 0.58f, w), x, y + 3f, a(TXT_MAIN, al), 0.58f);
+                float trX = x, trW = Math.max(20f, w - vw - 7f), trY = y + 14.5f;
                 if (upd) { it.trackX = trX; it.trackW = trW; }
-                GlassUi.drawRoundedRect(ctx, trX, trY, trW, 3.6f, 1.8f, a(0xFF0F131C, alpha));
-                if (it.slideDisp > 0.005f) {
-                    GlassUi.drawRoundedHorizontalGradient(ctx, trX, trY, Math.max(3.6f, trW * it.slideDisp), 3.6f, 1.8f,
-                            a(0xFF000000 | pal.dark(), alpha), a(0xFF000000 | pal.bright(), alpha));
+                GlassUi.drawRoundedRect(ctx, trX, trY, trW, 2.6f, 1.3f, a(0x50000000, al));
+                float d = it.slideDisp;
+                if (d > 0.004f) {
+                    GlassUi.drawRoundedHorizontalGradient(ctx, trX, trY, Math.max(2.6f, trW * d), 2.6f, 1.3f,
+                            a(0xFF000000 | pal.dark(), al), a(0xFF000000 | pal.accent(), al));
                 }
-                float kx = trX + trW * it.slideDisp;
-                GlassUi.drawCircle(ctx, kx, trY + 2.3f, 4.2f, a(0x40000000, alpha));
-                GlassUi.drawCircle(ctx, kx, trY + 1.8f, 3.6f, a(0xFFF7FAFF, alpha));
+                float kx = trX + trW * d, ky = trY + 1.3f;
+                GlassUi.drawCircle(ctx, kx, ky + 0.5f, 3.9f, a(0x48000000, al));
+                GlassUi.drawCircle(ctx, kx, ky, 3.2f, a(0xFFF8F9FB, al));
+                if (it == dragSlider) GlassUi.drawRing(ctx, kx, ky, 4.5f, 0.8f, a(0xC0000000 | pal.bright(), al));
+                text(ctx, vl, x + w - tw(vl, 0.54f), trY - 1.5f, a(0xFFEEF1F5, al), 0.54f);
             }
-            case BIND, ACTION -> {
+            case R_HEAD, R_COLOR -> {
+                boolean head = type == R_HEAD;
+                boolean bool = head && it.boolGet != null;
+                if (bool) addHit(HitKind.TOGGLE, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
+                else if (it.colorGet != null) addHit(HitKind.SWATCH, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
+                float right = x + w;
+                if (bool) {
+                    drawCheck(ctx, right - 9f, y + 3f, it.toggleAnim, al, pal);
+                    right -= 15f;
+                }
+                float left = it.colorGet != null ? drawSwatches(ctx, it, right, y, al, pal, clipT, clipB) : right;
+                String lbl = head ? it.label() : (it.color2Get != null ? "Colors" : "Color");
+                int tc = bool ? GlassUi.lerpColor(0xFFB4BBC6, 0xFFF5F7FA, it.toggleAnim) : (head ? TXT_MAIN : TXT_SUB);
+                text(ctx, fit(lbl, 0.58f, left - x - 6f), x, ty, a(tc, al), 0.58f);
+            }
+            case R_MODE, R_MODE_SUB -> {
+                boolean sub = type == R_MODE_SUB;
+                boolean indent = sub && it.rows.length > 1 && it.rows[0] == R_HEAD;
+                float zoneW = Math.min(w * 0.56f, 78f), zoneR = x + w, zoneL = zoneR - zoneW;
+                addHit(HitKind.MODE, x - 4f, y, w + 8f, ROW_H, null, it, 0, zoneL - 4f, zoneL + zoneW * 0.42f, clipT, clipB);
+                float lx = x + (indent ? 7f : 0f);
+                if (indent) GlassUi.drawCircle(ctx, x + 2.2f, y + ROW_H * 0.5f, 0.9f, a(0x60FFFFFF, al));
+                text(ctx, fit(sub ? "Mode" : it.label(), 0.58f, zoneL - lx - 4f), lx, ty, a(sub ? TXT_SUB : TXT_MAIN, al), 0.58f);
+                boolean hovZ = my >= clipT && my <= clipB && isInside(mx, my, zoneL - 4f, y, zoneW + 8f, ROW_H);
+                int chev = a(hovZ ? (0xFF000000 | pal.bright()) : 0xFF8F97A5, al);
+                Icons.glyph(ctx, "chev-l", zoneL + 2.5f, y + ROW_H * 0.5f, 2.2f, chev, 0f);
+                Icons.glyph(ctx, "chev-r", zoneR - 2.5f, y + ROW_H * 0.5f, 2.2f, chev, 0f);
+                String ml = fit(it.modeLbl.get(), 0.56f, zoneW - 14f);
+                GlassUi.drawCarouselText(ctx, this.textRenderer, it.carPrev, ml, (zoneL + zoneR) * 0.5f, ty,
+                        it.carAnim, it.carDir, a(0xFFFFFFFF, al), 0.56f);
+            }
+            case R_BIND -> {
+                addHit(HitKind.BIND, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
                 boolean lis = it == listenBind;
-                String lbl = it.kind == Kind.ACTION ? it.valLbl.get()
-                        : (lis ? "Press..." : SnowlessClient.getKeyDisplayName(it.keyGet.getAsInt()));
-                float lw = tw(lbl, 0.58f);
-                float bw = Math.max(38f, lw + 12f);
-                float bx = x + w - bw - 7f, by = y + 7.5f;
-                text(ctx, fit(it.label(), 0.62f, w - bw - 24f), lx, y + 11.2f, a(titleCol, alpha), 0.62f);
-                GlassUi.drawRoundedHorizontalGradient(ctx, bx, by, bw, 15f, 7.5f,
-                        a(lis ? (0x66000000 | pal.accent()) : (0x34000000 | pal.dark()), alpha),
-                        a(lis ? (0x88000000 | pal.bright()) : (0x50000000 | pal.accent()), alpha));
-                GlassUi.drawRoundedGradient(ctx, bx, by, bw, 7f, 7f, a(0x16FFFFFF, alpha), 0x00FFFFFF);
-                GlassUi.drawRoundedOutline(ctx, bx, by, bw, 15f, 7.5f, 0.7f, a(lis ? 0xFFFFFFFF : (0x70000000 | pal.bright()), alpha));
-                text(ctx, lbl, bx + (bw - lw) * 0.5f, by + 4.4f, a(0xFFFFFFFF, alpha), 0.58f);
+                String kl = lis ? "..." : SnowlessClient.getKeyDisplayName(it.keyGet.getAsInt());
+                float kw = Math.max(24f, tw(kl, 0.54f) + 10f), kx = x + w - kw, ky = y + 2f, kh = 11f;
+                text(ctx, fit(it.label(), 0.58f, w - kw - 6f), x, ty, a(TXT_MAIN, al), 0.58f);
+                if (lis) {
+                    GlassUi.drawRoundedGradient(ctx, kx, ky, kw, kh, 4f, a(0xFF000000 | pal.bright(), al), a(0xFF000000 | pal.accent(), al));
+                    GlassUi.drawRoundedOutline(ctx, kx, ky, kw, kh, 4f, 0.6f, a(0x70FFFFFF, al));
+                } else {
+                    GlassUi.drawRoundedRect(ctx, kx, ky, kw, kh, 4f, a(0x3A000000, al));
+                    GlassUi.drawRoundedOutline(ctx, kx, ky, kw, kh, 4f, 0.6f, a(0x26FFFFFF, al));
+                }
+                textC(ctx, kl, kx + kw * 0.5f, ky + 3.1f, a(0xFFF4F6F9, al), 0.54f);
             }
-            case THEME -> {
-                if (SnowlessClient.CONFIG.lastTheme == it.themeIdx.getAsInt()) {
-                    GlassUi.drawRoundedOutline(ctx, x + 0.5f, y + 0.5f, w - 1f, CARD_H - 1f, 8f, 1.1f, a(0xBB000000 | pal.bright(), alpha));
-                }
-                text(ctx, fit(it.label(), 0.62f, w - 52f), lx, y + 11.2f, a(titleCol, alpha), 0.62f);
-                int[] prev = SnowlessClient.CONFIG.getThemePreview(it.themeIdx.getAsInt());
-                float dx = x + w - 12f;
-                for (int k = 2; k >= 0; k--) {
-                    GlassUi.drawCircle(ctx, dx, y + CARD_H * 0.5f, 3.4f, a(0xFF000000 | prev[k], alpha));
-                    GlassUi.drawRing(ctx, dx, y + CARD_H * 0.5f, 4.2f, 0.6f, a(0x55FFFFFF, alpha));
-                    dx -= 10f;
-                }
+            case R_ACTION -> {
+                addHit(HitKind.ACTION, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
+                String bl = it.valLbl.get();
+                float bw = Math.max(28f, tw(bl, 0.54f) + 12f), bx = x + w - bw, by = y + 2f, bh = 11f;
+                text(ctx, fit(it.label(), 0.58f, w - bw - 6f), x, ty, a(TXT_MAIN, al), 0.58f);
+                GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh, 4f, a(0xFF000000 | pal.bright(), al), a(0xFF000000 | pal.accent(), al));
+                GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh * 0.5f, 4f, a(0x24FFFFFF, al), 0x00FFFFFF);
+                GlassUi.drawRoundedOutline(ctx, bx, by, bw, bh, 4f, 0.6f, a(0x50FFFFFF, al));
+                textC(ctx, bl, bx + bw * 0.5f, by + 3.1f, a(0xFFFFFFFF, al), 0.54f);
             }
-            case EXPAND -> {
-                if (hasBool) drawSwitch(ctx, x + w - 29f, y + 4.5f, it.toggleAnim, alpha, pal);
-                float labelMax = w - 18f - (hasBool ? 26f : 0f);
-                boolean twoLine = it.modeStep != null || it.colorGet != null;
-                if (!twoLine) {
-                    text(ctx, fit(it.label(), 0.62f, labelMax), lx, y + 11.2f, a(titleCol, alpha), 0.62f);
-                    break;
+            case R_THEME -> {
+                addHit(HitKind.THEME, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
+                int idx = it.themeIdx.getAsInt();
+                boolean act = SnowlessClient.CONFIG.lastTheme == idx;
+                if (act) {
+                    GlassUi.drawRoundedRect(ctx, x - 4f, y + 0.5f, w + 8f, ROW_H - 1f, 4f, a(0x34000000 | pal.accent(), al));
+                    GlassUi.drawRoundedOutline(ctx, x - 4f, y + 0.5f, w + 8f, ROW_H - 1f, 4f, 0.6f, a(0x90000000 | pal.bright(), al));
                 }
-                text(ctx, fit(it.label(), 0.60f, labelMax), lx, y + 5.6f, a(titleCol, alpha), 0.60f);
-                float lineY = y + 18.4f;
-                if (it.colorGet != null) {
-                    float dx = x + w - 13f, dy = y + 21f;
-                    if (it.color2Get != null) {
-                        int c2 = it.color2Get.getAsInt() & 0x00FFFFFF;
-                        GlassUi.drawCircle(ctx, dx - 7f, dy, 3.6f, a(0xFF000000 | c2, alpha));
-                        GlassUi.drawRing(ctx, dx - 7f, dy, 4.6f, 0.7f, a(0x88FFFFFF, alpha));
-                    }
-                    int c1 = it.colorGet.getAsInt() & 0x00FFFFFF;
-                    GlassUi.drawCircle(ctx, dx, dy, 4.3f, a(0xFF000000 | c1, alpha));
-                    GlassUi.drawRing(ctx, dx, dy, 5.5f, 0.8f, a(0xBBFFFFFF, alpha));
-                }
-                if (it.modeStep != null && it.modeLbl != null) {
-                    float modeR = modeAreaRight(it, x, w);
-                    int chev = a(0xFF000000 | pal.bright(), alpha);
-                    Icons.glyph(ctx, "chev-l", lx + 2.5f, lineY + 2.6f, 2.6f, chev, 0f);
-                    Icons.glyph(ctx, "chev-r", modeR - 2.5f, lineY + 2.6f, 2.6f, chev, 0f);
-                    float zoneL = lx + 9f, zoneR = modeR - 9f;
-                    String ml = fit(it.modeLbl.get(), 0.58f, zoneR - zoneL);
-                    GlassUi.drawCarouselText(ctx, this.textRenderer, it.carPrev, ml, (zoneL + zoneR) * 0.5f, lineY,
-                            it.carAnim, it.carDir, a(0xFFEAF0FA, alpha), 0.58f);
-                } else if (it.colorGet != null) {
-                    String hex = String.format(Locale.US, "#%06X", it.activeColor() & 0x00FFFFFF);
-                    text(ctx, hex, lx, lineY, a(0xFF8E9AB0, alpha), 0.55f);
+                text(ctx, fit(it.label(), 0.58f, w - 34f), x, ty, a(act ? 0xFFFFFFFF : 0xFFC3C9D3, al), 0.58f);
+                int[] prev = SnowlessClient.CONFIG.getThemePreview(idx);
+                for (int k = 0; k < 3; k++) {
+                    float dx = x + w - 3.5f - (2 - k) * 8.5f, dy = y + ROW_H * 0.5f;
+                    GlassUi.drawCircle(ctx, dx, dy, 2.9f, a(0xFF000000 | prev[k], al));
+                    GlassUi.drawRing(ctx, dx, dy, 3.6f, 0.55f, a(0x46FFFFFF, al));
                 }
             }
+            default -> { }
         }
     }
 
-    private static float modeAreaRight(Item it, float x, float w) {
-        return x + w - (it.colorGet != null ? (it.color2Get != null ? 31f : 24f) : 8f);
+    /** Образцы цвета справа в строке; возвращает левый край блока. Клик по образцу открывает палитру. */
+    private float drawSwatches(DrawContext ctx, Item it, float right, float y, float al, Pal pal, float clipT, float clipB) {
+        int n = it.color2Get != null ? 2 : 1;
+        float sw = 13f, sh = 7f, gap = 3f;
+        float x0 = right - n * sw - (n - 1) * gap;
+        for (int k = 0; k < n; k++) {
+            float sx = x0 + k * (sw + gap), sy = y + (ROW_H - sh) * 0.5f;
+            int col = (k == 0 ? it.colorGet : it.color2Get).getAsInt();
+            boolean editing = it == expanded && (k == 1) == it.editSecondColor;
+            GlassUi.drawRoundedRect(ctx, sx - 0.5f, sy + 0.7f, sw + 1f, sh + 0.4f, 2.6f, a(0x44000000, al));
+            GlassUi.drawRoundedRect(ctx, sx, sy, sw, sh, 2.2f, a(0xFF000000 | (col & 0x00FFFFFF), al));
+            GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh * 0.5f, 2.2f, a(0x30FFFFFF, al), 0x00FFFFFF);
+            GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 2.2f, editing ? 1.0f : 0.6f,
+                    a(editing ? (0xFF000000 | pal.bright()) : 0x55FFFFFF, al));
+            addHit(HitKind.SWATCH, sx - 2f, y, sw + 4f, ROW_H, null, it, k, 0f, 0f, clipT, clipB);
+        }
+        return x0;
     }
 
-    private void drawSwitch(DrawContext ctx, float x, float y, float anim, float alpha, Pal pal) {
-        int trL = GlassUi.lerpColor(0xFF1B202B, 0xFF000000 | pal.dark(), anim);
-        int trR = GlassUi.lerpColor(0xFF262C3A, 0xFF000000 | pal.bright(), anim);
-        GlassUi.drawRoundedHorizontalGradient(ctx, x, y, 21f, 10.5f, 5.25f, a(trL, alpha), a(trR, alpha));
-        GlassUi.drawRoundedGradient(ctx, x, y, 21f, 5.2f, 5f, a(0x18FFFFFF, alpha), 0x00FFFFFF);
-        float kx = x + 5.25f + 10.5f * anim;
-        GlassUi.drawCircle(ctx, kx, y + 5.8f, 4.5f, a(0x45000000, alpha));
-        GlassUi.drawCircle(ctx, kx, y + 5.25f, 4.0f, a(0xFFF7FAFF, alpha));
+    private void drawCheck(DrawContext ctx, float x, float y, float anim, float al, Pal pal) {
+        float s = 9f, r = 2.4f;
+        GlassUi.drawRoundedRect(ctx, x, y, s, s, r, a(0x46000000, al));
+        GlassUi.drawRoundedOutline(ctx, x, y, s, s, r, 0.6f, a(0x40FFFFFF, al * (1f - anim * 0.7f)));
+        if (anim > 0.01f) {
+            float k = 0.55f + 0.45f * anim, cs = s * k, o = (s - cs) * 0.5f;
+            GlassUi.drawRoundedGradient(ctx, x + o, y + o, cs, cs, r * k,
+                    a(0xFF000000 | pal.bright(), al * anim), a(0xFF000000 | pal.accent(), al * anim));
+            Icons.glyph(ctx, "check", x + s * 0.5f, y + s * 0.5f, 2.6f, a(0xFFFFFFFF, al * anim), 0f);
+        }
     }
+
+    private void drawSwitch(DrawContext ctx, float x, float y, float anim, float al, Pal pal) {
+        float w = 17f, h = 9f, r = 4.5f;
+        if (anim > 0.02f) GlassUi.drawSoftShadow(ctx, x, y, w, h, r, 4f, a(0x5A000000 | pal.accent(), al * anim));
+        int trT = GlassUi.lerpColor(0x4C000000, 0xFF000000 | pal.bright(), anim);
+        int trB = GlassUi.lerpColor(0x5E000000, 0xFF000000 | pal.accent(), anim);
+        GlassUi.drawRoundedGradient(ctx, x, y, w, h, r, a(trT, al), a(trB, al));
+        GlassUi.drawRoundedGradient(ctx, x, y, w, h * 0.5f, r, a(0x1EFFFFFF, al), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, x, y, w, h, r, 0.6f, a(GlassUi.lerpColor(0x34FFFFFF, 0x55FFFFFF, anim), al));
+        float kx = x + r + (w - 2f * r) * anim, ky = y + h * 0.5f;
+        GlassUi.drawCircle(ctx, kx, ky + 0.5f, 3.7f, a(0x50000000, al));
+        GlassUi.drawCircle(ctx, kx, ky, 3.3f, a(0xFFFFFFFF, al));
+    }
+
+    // ---------- Выдвижная палитра цвета ----------
 
     private void renderDrawer(DrawContext ctx, Item it, float x, float y, float w, float al, boolean upd, Pal pal) {
-        GlassUi.drawRoundedGradient(ctx, x, y, w, DRAWER_H, 9f, a(0xA0141924, al), a(0xAC101420, al));
-        GlassUi.drawRoundedOutline(ctx, x, y, w, DRAWER_H, 9f, 0.7f, a(0x40000000 | pal.accent(), al));
+        GlassUi.drawRoundedRect(ctx, x, y, w, DRAWER_H, 6f, a(0x3A000000, al));
+        GlassUi.drawRoundedOutline(ctx, x, y, w, DRAWER_H, 6f, 0.6f, a(0x1EFFFFFF, al));
 
-        float ix = x + 8f, iw = w - 16f, top = y + 7f, svH = 50f;
+        float ix = x + 6f, iw = w - 12f, top = y + 6f, svH = 40f;
         if (upd) { it.svX = ix; it.svY = top; it.svW = iw; it.svH = svH; }
         float[] hsv = (it == expanded) ? new float[]{pHue, pSat, pVal} : GlassUi.rgbToHsv(it.activeColor() & 0x00FFFFFF);
         float alv = (it == expanded) ? pAlpha : (((it.activeColor() >>> 24) & 0xFF) / 255f);
 
         GlassUi.drawSvSquare(ctx, ix, top, iw, svH, hsv[0], al);
-        GlassUi.drawRing(ctx, ix + hsv[1] * iw, top + (1f - hsv[2]) * svH, 3.8f, 1.1f, a(0xFFFFFFFF, al));
+        GlassUi.drawRing(ctx, ix + hsv[1] * iw, top + (1f - hsv[2]) * svH, 3.2f, 1.0f, a(0xFFFFFFFF, al));
 
-        float hueY = top + svH + 6f;
+        float hueY = top + svH + 5f;
         if (upd) it.hueY = hueY;
-        GlassUi.drawHueBar(ctx, ix, hueY, iw, 7f, al);
-        GlassUi.drawCircle(ctx, ix + hsv[0] * iw, hueY + 3.5f, 3.6f, a(0xFFFFFFFF, al));
+        GlassUi.drawHueBar(ctx, ix, hueY, iw, 5f, al);
+        GlassUi.drawCircle(ctx, ix + hsv[0] * iw, hueY + 2.5f, 3.0f, a(0xFFFFFFFF, al));
 
-        float alpY = hueY + 12.5f;
+        float alpY = hueY + 10f;
         if (upd) it.alpY = alpY;
         int rgb = GlassUi.hsvToRgb(hsv[0], hsv[1], hsv[2]);
-        GlassUi.drawAlphaBar(ctx, ix, alpY, iw, 7f, rgb, al);
-        GlassUi.drawCircle(ctx, ix + alv * iw, alpY + 3.5f, 3.6f, a(0xFFFFFFFF, al));
+        GlassUi.drawAlphaBar(ctx, ix, alpY, iw, 5f, rgb, al);
+        GlassUi.drawCircle(ctx, ix + alv * iw, alpY + 2.5f, 3.0f, a(0xFFFFFFFF, al));
 
-        float footY = alpY + 12f;
+        float footY = alpY + 10f;
         if (upd) it.footY = footY;
-        String hex = String.format(Locale.US, "#%06X  %d%%", rgb, Math.round(alv * 100f));
-        GlassUi.drawCircle(ctx, ix + 5f, footY + 6f, 4.2f, a(0xFF000000 | rgb, al));
-        text(ctx, hex, ix + 13f, footY + 3.2f, a(0xFFD8E0F0, al), 0.58f);
-        if (it.color2Get != null) {
-            drawMiniPill(ctx, ix + iw - 114f, footY, 42f, 12.5f, it.editSecondColor ? "Color 2" : "Color 1", 0xFF000000 | pal.bright(), al);
-        }
-        drawMiniPill(ctx, ix + iw - 68f, footY, 32f, 12.5f, "Copy", 0xFFD2DAEA, al);
-        drawMiniPill(ctx, ix + iw - 33f, footY, 33f, 12.5f, "Paste", 0xFFD2DAEA, al);
+        GlassUi.drawCircle(ctx, ix + 3.8f, footY + 5.5f, 3.6f, a(0xFF000000 | rgb, al));
+        GlassUi.drawRing(ctx, ix + 3.8f, footY + 5.5f, 4.3f, 0.5f, a(0x55FFFFFF, al));
+        String hex = String.format(Locale.US, "#%06X %d%%", rgb, Math.round(alv * 100f));
+        text(ctx, fit(hex, 0.50f, iw - 62f), ix + 10.5f, footY + 3.4f, a(0xFFDCE0E7, al), 0.50f);
+        float right = ix + iw;
+        drawMiniPill(ctx, right - 51f, footY, 24f, 11f, "Copy", al);
+        drawMiniPill(ctx, right - 25f, footY, 25f, 11f, "Paste", al);
     }
 
-    private void drawMiniPill(DrawContext ctx, float x, float y, float w, float h, String lbl, int col, float al) {
-        GlassUi.drawRoundedRect(ctx, x, y, w, h, h * 0.5f, a(0x8A171C28, al));
-        GlassUi.drawRoundedOutline(ctx, x, y, w, h, h * 0.5f, 0.65f, a(0x28FFFFFF, al));
-        float lw = tw(lbl, 0.55f);
-        text(ctx, lbl, x + (w - lw) * 0.5f, y + 3.7f, a(col, al), 0.55f);
+    private void drawMiniPill(DrawContext ctx, float x, float y, float w, float h, String lbl, float al) {
+        GlassUi.drawRoundedRect(ctx, x, y, w, h, 4f, a(0x40000000, al));
+        GlassUi.drawRoundedOutline(ctx, x, y, w, h, 4f, 0.6f, a(0x26FFFFFF, al));
+        textC(ctx, lbl, x + w * 0.5f, y + 3.2f, a(0xFFE2E6EC, al), 0.50f);
     }
 
     // ---------- Поиск ----------
@@ -1540,32 +1640,19 @@ public class ClickGuiScreen extends Screen {
     private float renderSearch(DrawContext ctx, List<View> views, float x, float y0, float w, int mx, int my,
                                boolean inter, float alpha, float dt, boolean upd, Pal pal) {
         if (views.isEmpty()) {
-            textC(ctx, "Nothing found", x + w * 0.5f, y0 + 26f, a(0xFF7C879C, alpha), 0.70f);
+            textC(ctx, "Nothing found", x + w * 0.5f, y0 + 26f, a(TXT_DIM, alpha), 0.70f);
             return 40f;
         }
-        float y = y0;
-        float clipT = listY0, clipB = listY0 + viewH;
-        for (View v : views) {
-            float hx = x + 2f;
-            if (v.group().icon != null) {
-                Icons.glyph(ctx, v.group().icon, x + 5f, y + 4f, 3.6f, a(0xFF000000 | pal.bright(), alpha), 0f);
-                hx = x + 13f;
-            }
-            text(ctx, v.group().cat.title() + "  /  " + v.group().title(), hx, y + 1.5f, a(0xFF9AA6BA, alpha), 0.56f);
-            y += 12f;
-            y += renderItems(ctx, v.items(), x, y, w, mx, my, inter && my >= clipT && my <= clipB, alpha, dt, upd, pal, clipT, clipB);
-            y += 10f;
-        }
-        return y - y0;
+        return renderCards(ctx, views, true, x, y0, w, mx, my, inter, alpha, dt, upd, pal);
     }
 
-    // ---------- Косметика: большие карточки с рисунками ----------
+    // ---------- Косметика: карточки с рисунками ----------
 
     private float renderCosmetics(DrawContext ctx, float x, float y0, float w, int mx, int my, boolean inter,
                                   float alpha, float dt, boolean upd, Pal pal) {
         int cols = w >= 250f ? 4 : 3;
         float tileW = (w - TILE_GAP * (cols - 1)) / cols;
-        float tileH = Math.min(tileW * 1.16f, 96f);
+        float tileH = Math.min(tileW * 1.12f, 92f);
         float t = time();
         float y = y0;
         for (int i = 0; i < cosmetics.size(); i++) {
@@ -1576,11 +1663,11 @@ public class ClickGuiScreen extends Screen {
             if (upd) { c.tx = tx; c.ty = y; c.tw = tileW; c.th = tileH; }
             if (onScreen(y, tileH)) drawCosmTile(ctx, c, tx, y, tileW, tileH, mx, my, inter, alpha, dt, pal, t);
         }
-        y += tileH + 12f;
-        textC(ctx, "Pick a card to browse every style", x + w * 0.5f, y, a(0xFF8A96AC, alpha), 0.56f);
+        y += tileH + 11f;
+        textC(ctx, "Pick a card to browse every style", x + w * 0.5f, y, a(TXT_SUB, alpha), 0.56f);
         y += 11f;
         if (camActive()) {
-            textC(ctx, "Your model is on the left - drag it to rotate", x + w * 0.5f, y, a(0xFF6E7A90, alpha), 0.52f);
+            textC(ctx, "Your model is on the left - drag it to rotate", x + w * 0.5f, y, a(TXT_DIM, alpha), 0.52f);
             y += 10f;
         }
         return y - y0;
@@ -1594,30 +1681,30 @@ public class ClickGuiScreen extends Screen {
         boolean on = style > 0;
         int item = 0xFF000000 | (c.color.getAsInt() & 0x00FFFFFF);
         int light = 0xFF000000 | GlassUi.brighten(item & 0x00FFFFFF, 0.45f);
-        float hv = c.hover, ty = y - hv * 1.6f;
+        float hv = c.hover, ty = y - hv * 1.4f;
 
-        if (hv > 0.02f) GlassUi.drawSoftShadow(ctx, x, ty + 2f, w, h, 12f, 6f * hv, a(0x55000000, alpha * hv));
-        GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 12f,
-                a(GlassUi.lerpColor(0xB8202838, 0xD22A3448, hv), alpha),
-                a(GlassUi.lerpColor(0xC8141923, 0xDC1A2130, hv), alpha));
+        if (hv > 0.02f) GlassUi.drawSoftShadow(ctx, x, ty + 2f, w, h, 9f, 6f * hv, a(0x50000000, alpha * hv));
+        GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 9f,
+                a(GlassUi.lerpColor(0x24000000, 0x30000000, hv), alpha),
+                a(GlassUi.lerpColor(0x36000000, 0x3E000000, hv), alpha));
         if (on) {
-            GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 12f, a(0x2C000000 | pal.accent(), alpha), a(0x08000000 | pal.accent(), alpha));
+            GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 9f, a(0x26000000 | pal.accent(), alpha), a(0x06000000 | pal.accent(), alpha));
         }
         float artY = ty + h * 0.40f;
         scissor(ctx, x, ty, x + w, ty + h);
-        GlassUi.drawGlowCircle(ctx, x + w * 0.5f, artY, w * 0.50f, a(0x2E000000 | (item & 0x00FFFFFF), alpha * (0.45f + 0.55f * hv)));
+        GlassUi.drawGlowCircle(ctx, x + w * 0.5f, artY, w * 0.50f, a(0x2A000000 | (item & 0x00FFFFFF), alpha * (0.45f + 0.55f * hv)));
         ctx.disableScissor();
-        GlassUi.drawRoundedGradient(ctx, x, ty, w, h * 0.5f, 12f, a(0x14FFFFFF, alpha), 0x00FFFFFF);
+        GlassUi.drawRoundedGradient(ctx, x, ty, w, h * 0.5f, 9f, a(0x10FFFFFF, alpha), 0x00FFFFFF);
         int border = on ? GlassUi.lerpColor(0x70000000 | pal.accent(), 0xB0000000 | pal.bright(), hv)
-                : GlassUi.lerpColor(0x1AFFFFFF, 0x44FFFFFF, hv);
-        GlassUi.drawRoundedOutline(ctx, x, ty, w, h, 12f, 0.8f, a(border, alpha));
-        GlassUi.drawTopHighlight(ctx, x, ty, w, 12f, a(0x38FFFFFF, alpha));
+                : GlassUi.lerpColor(0x1AFFFFFF, 0x36FFFFFF, hv);
+        GlassUi.drawRoundedOutline(ctx, x, ty, w, h, 9f, 0.7f, a(border, alpha));
+        GlassUi.drawTopHighlight(ctx, x, ty, w, 9f, a(0x30FFFFFF, alpha));
 
         Icons.cosmeticArt(ctx, c.art, x + w * 0.5f, artY, Math.min(w, h) * 0.28f, item, light, t, hv, alpha);
 
-        textC(ctx, c.title, x + w * 0.5f, ty + h - 21f, a(0xFFF2F6FD, alpha), 0.64f);
+        textBC(ctx, c.title, x + w * 0.5f, ty + h - 21f, a(0xFFF4F6F9, alpha), 0.62f);
         String sn = fit(c.names[Math.max(0, Math.min(c.names.length - 1, style))], 0.52f, w - 8f);
-        textC(ctx, sn, x + w * 0.5f, ty + h - 11f, a(on ? (0xFF000000 | pal.bright()) : 0xFF6E7A90, alpha), 0.52f);
+        textC(ctx, sn, x + w * 0.5f, ty + h - 11f, a(on ? (0xFF000000 | pal.bright()) : TXT_DIM, alpha), 0.52f);
         if (on) {
             GlassUi.drawGlowCircle(ctx, x + w - 9f, ty + 9f, 5.5f, a(0x90000000 | pal.accent(), alpha));
             GlassUi.drawCircle(ctx, x + w - 9f, ty + 9f, 1.9f, a(0xFF000000 | pal.bright(), alpha));
@@ -1660,7 +1747,7 @@ public class ClickGuiScreen extends Screen {
         // Текст меню под окном рисуется пакетно — сбрасываем его, чтобы он не проступил поверх
         ctx.draw();
 
-        GlassUi.drawRoundedRect(ctx, px, py, pw, ph, WIN_R, a(0x96060810, al));
+        GlassUi.drawRoundedRect(ctx, px, py, pw, ph, WIN_R, a(0x8C05070B, al));
 
         float[] r = popupRect();
         float bx = r[0], by = r[1], bw = r[2], bh = r[3];
@@ -1671,11 +1758,13 @@ public class ClickGuiScreen extends Screen {
         ms.scale(sc, sc, 1f);
         ms.translate(-(bx + bw * 0.5f), -(by + bh * 0.5f), 0f);
 
-        GlassUi.drawSoftShadow(ctx, bx, by, bw, bh, 12f, 16f, a(0x90000000, al));
-        GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh, 12f, a(0xF21C2333, al), a(0xF6121722, al));
-        GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh * 0.35f, 12f, a(0x16FFFFFF, al), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, bx, by, bw, bh, 12f, 0.8f, a(0x34FFFFFF, al));
-        GlassUi.drawTopHighlight(ctx, bx, by, bw, 12f, a(0x50FFFFFF, al));
+        int glass = SnowlessClient.CONFIG.menuGlassColor & 0x00FFFFFF;
+        GlassUi.drawSoftShadow(ctx, bx, by, bw, bh, 11f, 16f, a(0x90000000, al));
+        GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh, 11f,
+                a(0xF6000000 | GlassUi.brighten(glass, 0.05f), al), a(0xF8000000 | GlassUi.darken(glass, 0.70f), al));
+        GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh * 0.32f, 11f, a(0x14FFFFFF, al), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, bx, by, bw, bh, 11f, 0.8f, a(0x34FFFFFF, al));
+        GlassUi.drawTopHighlight(ctx, bx, by, bw, 11f, a(0x50FFFFFF, al));
 
         int item = 0xFF000000 | (c.color.getAsInt() & 0x00FFFFFF);
         int light = 0xFF000000 | GlassUi.brighten(item & 0x00FFFFFF, 0.45f);
@@ -1683,14 +1772,17 @@ public class ClickGuiScreen extends Screen {
         boolean inter = !popupClosing && popupAnim > 0.85f;
 
         Icons.cosmeticArt(ctx, c.art, bx + 18f, by + 17f, 8.5f, item, light, t, 0.3f, al);
-        text(ctx, c.title, bx + 32f, by + 10f, a(0xFFF4F7FC, al), 0.86f);
+        text(ctx, "Cosmetics", bx + 32f, by + 9.5f, a(TXT_DIM, al), 0.52f);
+        text(ctx, "/", bx + 32f + tw("Cosmetics", 0.52f) + 3.5f, by + 9.5f, a(0xFF6A717E, al), 0.52f);
+        textB(ctx, c.title, bx + 32f + tw("Cosmetics /", 0.52f) + 7f, by + 9.5f, a(0xFFFFFFFF, al), 0.52f);
         String hint = c.names.length > 1 ? c.names.length + " styles - click one to equip" : "Slot reserved for new models";
-        text(ctx, hint, bx + 32f, by + 21f, a(0xFF8390A6, al), 0.52f);
+        text(ctx, hint, bx + 32f, by + 20f, a(TXT_SUB, al), 0.52f);
         float cbx = bx + bw - 18f, cby = by + 16f;
         boolean closeHov = inter && Math.hypot(mx - cbx, my - cby) <= 9.0;
-        GlassUi.drawCircle(ctx, cbx, cby, 8f, a(closeHov ? 0x40FFFFFF : 0x1EFFFFFF, al));
-        Icons.glyph(ctx, "close", cbx, cby, 3.4f, a(0xFFE6ECF6, al), 0f);
-        GlassUi.drawRoundedHorizontalGradient(ctx, bx + 10f, by + 32f, bw - 20f, 0.7f, 0f, a(0x30FFFFFF, al), a(0x02FFFFFF, al));
+        GlassUi.drawCircle(ctx, cbx, cby, 8f, a(closeHov ? (0x60000000 | pal.accent()) : 0x26000000, al));
+        GlassUi.drawRing(ctx, cbx, cby, 8f, 0.6f, a(0x26FFFFFF, al));
+        Icons.glyph(ctx, "close", cbx, cby, 3.4f, a(0xFFEEF1F5, al), 0f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, bx + 10f, by + 32f, bw - 20f, 0.6f, 0f, a(0x2CFFFFFF, al), a(0x02FFFFFF, al));
 
         float bodyX = bx + 10f, bodyY = by + 37f, bodyW = bw - 20f, bodyH = bh - 45f;
         float maxScroll = Math.max(0f, popContentH - bodyH);
@@ -1720,9 +1812,18 @@ public class ClickGuiScreen extends Screen {
         int rows = (n + cols - 1) / cols;
         y += rows * (cellH + gap) - gap + 10f;
         if (!c.extras.isEmpty()) {
-            text(ctx, "SETTINGS", bodyX + 2f, y, a(0xFF7D8AA2, al), 0.50f);
+            text(ctx, "Settings", bodyX + 2f, y, a(TXT_DIM, al), 0.52f);
             y += 10f;
-            y += renderItems(ctx, c.extras, bodyX, y, bodyW, mx, my, bodyInter, al, dt, true, pal, bodyY, bodyY + bodyH);
+            float rh = rowsHeight(c.extras);
+            GlassUi.drawRoundedGradient(ctx, bodyX, y, bodyW, rh + 10f, CARD_R, a(0x24000000, al), a(0x34000000, al));
+            GlassUi.drawRoundedOutline(ctx, bodyX, y, bodyW, rh + 10f, CARD_R, 0.6f, a(0x18FFFFFF, al));
+            recordHits = true;
+            popupLayer = true;
+            renderRows(ctx, c.extras, bodyX + 8f, y + 5f, bodyW - 16f, mx, my, bodyInter, al, 1f, dt, true, pal,
+                    bodyY, bodyY + bodyH);
+            popupLayer = false;
+            recordHits = false;
+            y += rh + 10f;
         }
         y += 6f;
         popContentH = y + popScroll - bodyY;
@@ -1732,7 +1833,7 @@ public class ClickGuiScreen extends Screen {
             float sbX = bx + bw - 6f;
             float thumbH = Math.max(16f, bodyH * Math.max(0.18f, bodyH / (bodyH + maxScroll)));
             float thumbY = bodyY + (popScroll / maxScroll) * (bodyH - thumbH);
-            GlassUi.drawRoundedRect(ctx, sbX, thumbY, 2f, thumbH, 1f, a(0x99000000 | pal.bright(), al));
+            GlassUi.drawRoundedRect(ctx, sbX, thumbY, 2f, thumbH, 1f, a(0x99000000 | pal.accent(), al));
         }
         ms.pop();
     }
@@ -1743,19 +1844,19 @@ public class ClickGuiScreen extends Screen {
         float hv = c.cellHover[i];
         c.cellSpin[i] = (c.cellSpin[i] + dt * (18f + 120f * hv)) % 360f;
 
-        GlassUi.drawRoundedGradient(ctx, x, y, w, h, 10f,
-                a(GlassUi.lerpColor(0xC61A202D, 0xDC232B3C, hv), al),
-                a(GlassUi.lerpColor(0xD012161F, 0xE218202B, hv), al));
+        GlassUi.drawRoundedGradient(ctx, x, y, w, h, 8f,
+                a(GlassUi.lerpColor(0x26000000, 0x32000000, hv), al),
+                a(GlassUi.lerpColor(0x38000000, 0x42000000, hv), al));
         if (sel) {
-            GlassUi.drawRoundedGradient(ctx, x, y, w, h, 10f, a(0x40000000 | pal.accent(), al), a(0x10000000 | pal.accent(), al));
+            GlassUi.drawRoundedGradient(ctx, x, y, w, h, 8f, a(0x36000000 | pal.accent(), al), a(0x0C000000 | pal.accent(), al));
         }
         float pcx = x + w * 0.5f, pcy = y + (h - 14f) * 0.5f + 2f;
         scissor(ctx, x, y, x + w, y + h);
         GlassUi.drawGlowCircle(ctx, pcx, pcy, w * 0.46f, a(0x24000000 | (item & 0x00FFFFFF), al * (0.4f + 0.6f * Math.max(hv, sel ? 1f : 0f))));
         ctx.disableScissor();
-        GlassUi.drawRoundedGradient(ctx, x, y, w, h * 0.45f, 10f, a(0x10FFFFFF, al), 0x00FFFFFF);
-        int border = sel ? (0xD0000000 | pal.bright()) : GlassUi.lerpColor(0x16FFFFFF, 0x46FFFFFF, hv);
-        GlassUi.drawRoundedOutline(ctx, x, y, w, h, 10f, sel ? 1.2f : 0.75f, a(border, al));
+        GlassUi.drawRoundedGradient(ctx, x, y, w, h * 0.45f, 8f, a(0x0EFFFFFF, al), 0x00FFFFFF);
+        int border = sel ? (0xD0000000 | pal.bright()) : GlassUi.lerpColor(0x18FFFFFF, 0x40FFFFFF, hv);
+        GlassUi.drawRoundedOutline(ctx, x, y, w, h, 8f, sel ? 1.1f : 0.6f, a(border, al));
 
         float size = Math.min(w, h - 14f) * 0.92f;
         scissor(ctx, x + 1f, y + 1f, x + w - 1f, y + h - 13f);
@@ -1763,10 +1864,10 @@ public class ClickGuiScreen extends Screen {
         ctx.disableScissor();
 
         String nm = fit(c.names[i], 0.56f, w - 8f);
-        textC(ctx, nm, x + w * 0.5f, y + h - 11f, a(sel ? 0xFFFFFFFF : GlassUi.lerpColor(0xFFA4AFC3, 0xFFFFFFFF, hv), al), 0.56f);
+        textC(ctx, nm, x + w * 0.5f, y + h - 11f, a(sel ? 0xFFFFFFFF : GlassUi.lerpColor(0xFFA9B0BC, 0xFFFFFFFF, hv), al), 0.56f);
         if (sel) {
-            GlassUi.drawCircle(ctx, x + w - 9f, y + 9f, 5.2f, a(0xFF000000 | pal.bright(), al));
-            Icons.glyph(ctx, "check", x + w - 9f, y + 9f, 3.0f, a(0xFF0B0F18, al), 0f);
+            GlassUi.drawCircle(ctx, x + w - 9f, y + 9f, 5.2f, a(0xFF000000 | pal.accent(), al));
+            Icons.glyph(ctx, "check", x + w - 9f, y + 9f, 3.0f, a(0xFFFFFFFF, al), 0f);
         }
     }
 
@@ -1774,7 +1875,7 @@ public class ClickGuiScreen extends Screen {
                                     int item, int light, float t, float al, float hv) {
         if (c.preview == -1 || c.preview == -2) {
             if (i == 0) {
-                Icons.glyph(ctx, "none", x, y, size * 0.22f, a(0xFF5E6A80, al), 0f);
+                Icons.glyph(ctx, "none", x, y, size * 0.22f, a(0xFF6A717E, al), 0f);
             } else if (c.preview == -1) {
                 int shape = Math.floorMod(SnowlessClient.CONFIG.trailParticleShape, 3);
                 Icons.trailPreview(ctx, i - 1, shape, x, y, size * 0.46f, item, light, t, al);
@@ -1885,27 +1986,20 @@ public class ClickGuiScreen extends Screen {
         searchFocus = false;
 
         Category[] cats = Category.values();
-        float[] n = navMetrics();
-        float navX = railX() + 3f, navW = RAIL_W - 6f;
+        float[] m = navMetrics();
+        float navX = sideX + 5f, navW = SIDE_W - 10f;
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {
-                if (isInside(mx, my, navX, n[0] + i * n[1], navW, n[2])) {
+                if (isInside(mx, my, navX, navY(i, m), navW, m[2])) {
                     selectCategory(cats[i]);
                     return true;
                 }
             }
         }
 
-        if (!isInside(mx, my, cx - 2f, listY0 - 2f, cw + 4f, viewH + 4f)) return true;
+        if (!isInside(mx, my, cx - 2f, listY0 - 2f, cw + 4f, viewH + 4f)) { listenBind = null; return true; }
 
-        if (!search.isEmpty()) {
-            for (View v : getViews(search)) {
-                for (Item it : v.items()) if (handleItemClick(it, mx, my, button)) return true;
-            }
-            return true;
-        }
-
-        if (selected == Category.COSMETICS) {
+        if (search.isEmpty() && selected == Category.COSMETICS) {
             if (button == 0) {
                 for (Cosm c : cosmetics) {
                     if (isInside(mx, my, c.tx, c.ty, c.tw, c.th)) { openPopup(c); return true; }
@@ -1914,16 +2008,9 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
-        for (Group g : groupsOf(selected)) {
-            if (button == 0 && g.tileLaid && isInside(mx, my, g.tileX, g.tileY, g.tileW, g.tileH)) {
-                toggleGroup(g);
-                playClick();
-                return true;
-            }
-            if (g.anim > 0.5f) {
-                for (Item it : g.items) if (handleItemClick(it, mx, my, button)) return true;
-            }
-        }
+        Hit h = findHit(mx, my, false);
+        if (h != null) handleHit(h, mx, my, button);
+        else listenBind = null;
         return true;
     }
 
@@ -1945,90 +2032,77 @@ public class ClickGuiScreen extends Screen {
                 }
             }
         }
-        for (Item it : c.extras) if (handleItemClick(it, mx, my, button)) return;
+        Hit h = findHit(mx, my, true);
+        if (h != null) handleHit(h, mx, my, button);
     }
 
-    private boolean handleItemClick(Item it, double mx, double my, int button) {
-        if (!it.laid || my < it.clipTop || my > it.clipBot) return false;
-        float x = it.layX, w = it.layW, y = it.layY;
-
-        if (isInside(mx, my, x, y, w, CARD_H)) {
-            if (it.kind == Kind.BIND) {
+    private void handleHit(Hit h, double mx, double my, int button) {
+        Item it = h.item();
+        if (h.kind() != HitKind.BIND) listenBind = null;
+        switch (h.kind()) {
+            case HEADER -> {
+                if (h.arg() == 1) toggleCard(h.group());
+                else if (button == 0 && it != null) it.boolSet.accept(!it.boolGet.getAsBoolean());
+                else return;
+            }
+            case MASTER, TOGGLE -> {
+                if (button != 0) return;
+                it.boolSet.accept(!it.boolGet.getAsBoolean());
+            }
+            case SLIDER -> {
+                if (button != 0) return;
+                dragSlider = it;
+                it.slideSet.accept(Math.max(0.0, Math.min(1.0, (mx - it.trackX) / Math.max(1f, it.trackW))));
+                return;
+            }
+            case MODE -> stepMode(it, button == 1 || (mx >= h.aux0() && mx < h.aux1()) ? -1 : 1);
+            case SWATCH -> {
+                if (button != 0) return;
+                openPicker(it, h.arg());
+            }
+            case BIND -> {
                 if (button == 1) { it.keySet.accept(0); listenBind = null; }
                 else listenBind = (listenBind == it) ? null : it;
-                playClick();
-                return true;
             }
-            listenBind = null;
-            if (button != 0) return true;
-            switch (it.kind) {
-                case TOGGLE -> it.boolSet.accept(!it.boolGet.getAsBoolean());
-                case SLIDER -> {
-                    dragSlider = it;
-                    it.slideSet.accept(Math.max(0.0, Math.min(1.0, (mx - it.trackX) / Math.max(1f, it.trackW))));
-                    return true;
-                }
-                case ACTION, THEME -> { if (it.action != null) it.action.run(); }
-                case EXPAND -> handleExpandClick(it, mx, my, x, y, w);
-                default -> { }
+            case ACTION, THEME -> {
+                if (button != 0 || it.action == null) return;
+                it.action.run();
             }
+            case DRAWER -> {
+                if (button == 0) handleDrawerClick(it, mx, my);
+                return;
+            }
+        }
+        playClick();
+    }
+
+    private void handleDrawerClick(Item it, double mx, double my) {
+        if (isInside(mx, my, it.svX, it.svY, it.svW, it.svH)) { dragPickerPart = 1; updatePicker(mx, my); return; }
+        if (isInside(mx, my, it.svX, it.hueY - 2f, it.svW, 9f)) { dragPickerPart = 2; updatePicker(mx, my); return; }
+        if (isInside(mx, my, it.svX, it.alpY - 2f, it.svW, 9f)) { dragPickerPart = 3; updatePicker(mx, my); return; }
+        float right = it.svX + it.svW;
+        if (isInside(mx, my, right - 51f, it.footY, 24f, 11f)) {
+            MinecraftClient.getInstance().keyboard.setClipboard(String.format(Locale.US, "#%08X", it.activeColor()));
             playClick();
-            return true;
+            return;
         }
-
-        if (it == expanded && it.colorGet != null && it.drawerAnim > 0.5f
-                && isInside(mx, my, it.drawerX, it.drawerY, it.drawerW, DRAWER_H)) {
-            if (isInside(mx, my, it.svX, it.svY, it.svW, it.svH)) { dragPickerPart = 1; updatePicker(mx, my); return true; }
-            if (isInside(mx, my, it.svX, it.hueY - 2f, it.svW, 11f)) { dragPickerPart = 2; updatePicker(mx, my); return true; }
-            if (isInside(mx, my, it.svX, it.alpY - 2f, it.svW, 11f)) { dragPickerPart = 3; updatePicker(mx, my); return true; }
-            float right = it.svX + it.svW;
-            if (it.color2Get != null && isInside(mx, my, right - 114f, it.footY, 42f, 12.5f)) {
-                it.editSecondColor = !it.editSecondColor;
-                syncPickerFrom(it);
-                playClick();
-                return true;
-            }
-            if (isInside(mx, my, right - 68f, it.footY, 32f, 12.5f)) {
-                MinecraftClient.getInstance().keyboard.setClipboard(String.format(Locale.US, "#%08X", it.activeColor()));
-                playClick();
-                return true;
-            }
-            if (isInside(mx, my, right - 33f, it.footY, 33f, 12.5f)) {
-                Integer parsed = HudEditorScreen.parseHexColor(MinecraftClient.getInstance().keyboard.getClipboard());
-                if (parsed != null) { it.setActiveColor(parsed); syncPickerFrom(it); }
-                playClick();
-                return true;
-            }
-            return true;
+        if (isInside(mx, my, right - 25f, it.footY, 25f, 11f)) {
+            Integer parsed = HudEditorScreen.parseHexColor(MinecraftClient.getInstance().keyboard.getClipboard());
+            if (parsed != null) { it.setActiveColor(parsed); syncPickerFrom(it); }
+            playClick();
         }
-        return false;
     }
 
-    private void handleExpandClick(Item it, double mx, double my, float x, float y, float w) {
-        boolean hasBool = it.boolGet != null;
-        boolean lower = my >= y + 14f;
-        if (hasBool && mx >= x + w - 32f && my <= y + 16f) {
-            it.boolSet.accept(!it.boolGet.getAsBoolean());
-            return;
+    private void openPicker(Item it, int which) {
+        boolean second = which == 1 && it.color2Get != null;
+        if (expanded == it && it.editSecondColor == second) {
+            expanded = null;
+        } else {
+            expanded = it;
+            it.editSecondColor = second;
+            syncPickerFrom(it);
         }
-        if (it.colorGet != null && (mx >= x + w - (it.color2Get != null ? 30f : 22f) && lower || it.modeStep == null)) {
-            toggleDrawer(it);
-            return;
-        }
-        if (it.modeStep != null && lower) {
-            int dir = mx < x + 20f ? -1 : 1;
-            stepMode(it, dir);
-            return;
-        }
-        if (it.colorGet != null) { toggleDrawer(it); return; }
-        if (it.modeStep != null) { stepMode(it, 1); return; }
-        if (hasBool) it.boolSet.accept(!it.boolGet.getAsBoolean());
-    }
-
-    private void toggleDrawer(Item it) {
-        expanded = (expanded == it) ? null : it;
         dragPickerPart = 0;
-        syncPickerFrom(expanded);
     }
 
     private void stepMode(Item it, int dir) {

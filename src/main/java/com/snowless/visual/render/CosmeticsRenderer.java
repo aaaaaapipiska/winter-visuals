@@ -20,6 +20,7 @@ import net.minecraft.entity.EntityPose;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
@@ -38,7 +39,6 @@ public final class CosmeticsRenderer {
     private static final float ARMOR_LIFT = 0.06f;          // толщина брони поверх модели
     private static final float CAPE_LEN = 0.94f;
     private static final float CAPE_THICK = 0.022f;
-    private static final float CAPE_MIN_REL = 4.0f;         // минимальный угол плаща от спины, градусы
 
     private record Body(double x, double y, double z, float bodyYaw, float headYaw, float headPitch,
                         boolean sneak, float scale, boolean helmet, boolean chest) {}
@@ -64,19 +64,6 @@ public final class CosmeticsRenderer {
             x = target;
             v = 0.0f;
         }
-    }
-
-    // Плащ — гибкая цепочка: у каждого сегмента свой угол от вертикали (градусы, «+» — от спины назад).
-    // Верх следует за корпусом, низ отстаёт и догоняет с запаздыванием — ткань гнётся, а не поворачивается доской.
-    private static final int CAPE_SEGS = 12;
-    private static final Spring[] CAPE_SEG = new Spring[CAPE_SEGS];
-    private static final float[] CAPE_ANG = new float[CAPE_SEGS];
-    private static final Spring CAPE_ROLL = new Spring(), CAPE_SWAY = new Spring();
-    private static float capeWalk = 0.0f, capeFlutter = 0.0f, capeFlutterAmp = 0.0f, capeBillow = 0.0f;
-    private static boolean capeInit = false;
-
-    static {
-        for (int i = 0; i < CAPE_SEGS; i++) CAPE_SEG[i] = new Spring();
     }
 
     // Скорости поворота корпуса и головы (град/с) — от них инерция крыльев, плаща и шляп
@@ -151,80 +138,6 @@ public final class CosmeticsRenderer {
         lastBodyYaw = bodyYaw;
         lastHeadYaw = headYaw;
         lastHeadPitch = headPitch;
-    }
-
-    /**
-     * Плащ: цели берутся из ванильного «отставания» плаща (capeX/Y/Z), а сегменты догоняют их пружинами
-     * сверху вниз. Низ получает дополнительный выгиб на бегу и бегущую волну ткани.
-     */
-    private static void updateCapePhysics(ClientPlayerEntity p, float td, float bodyYaw, boolean sneak, float dt) {
-        double dx = MathHelper.lerp(td, p.prevCapeX, p.capeX) - MathHelper.lerp(td, p.prevX, p.getX());
-        double dy = MathHelper.lerp(td, p.prevCapeY, p.capeY) - MathHelper.lerp(td, p.prevY, p.getY());
-        double dz = MathHelper.lerp(td, p.prevCapeZ, p.capeZ) - MathHelper.lerp(td, p.prevZ, p.getZ());
-        float yawRad = bodyYaw * MathHelper.RADIANS_PER_DEGREE;
-        double backX = MathHelper.sin(yawRad), backZ = -MathHelper.cos(yawRad);
-
-        float lift = MathHelper.clamp((float) dy * 10.0f, -6.0f, 32.0f);
-        float back = MathHelper.clamp((float) (dx * backX + dz * backZ) * 100.0f, 0.0f, 150.0f);
-        float side = MathHelper.clamp((float) (dx * backZ - dz * backX) * 100.0f, -20.0f, 20.0f);
-
-        float speed = (float) p.getVelocity().horizontalLength();
-        float run = MathHelper.clamp(speed / 0.28f, 0.0f, 1.0f);
-        capeWalk = (capeWalk + speed * dt * 38.0f) % (float) (Math.PI * 2000.0);
-        lift += MathHelper.sin(capeWalk) * Math.min(1.0f, speed * 6.0f) * 4.0f;
-        capeFlutter = (capeFlutter + dt * (2.4f + 8.5f * run)) % (float) (Math.PI * 2000.0);
-        capeFlutterAmp = approachExp(capeFlutterAmp, 1.4f + 6.0f * run, 4.0f, dt);
-        capeBillow = approachExp(capeBillow, 0.035f * run, 5.0f, dt);
-
-        float top = 6.0f + back * 0.5f + lift + (sneak ? SNEAK_BODY_TILT * 0.9f : 0.0f);
-        float minAbs = CAPE_MIN_REL + (sneak ? SNEAK_BODY_TILT : 0.0f);
-        float prevTarget = 0.0f;
-        for (int i = 0; i < CAPE_SEGS; i++) {
-            float t = i / (float) (CAPE_SEGS - 1);
-            float target = top + t * (back * 0.16f + run * 9.0f)
-                    + MathHelper.sin(capeFlutter - t * 3.4f) * capeFlutterAmp * t;
-            Spring s = CAPE_SEG[i];
-            if (!capeInit) {
-                s.snap(Math.max(minAbs, target));
-            } else if (i == 0) {
-                s.step(target, 14.0f, 0.55f, dt);
-            } else {
-                // Изгиб относительно уже посчитанного верхнего сегмента: волна идёт сверху вниз с запаздыванием
-                float follow = CAPE_SEG[i - 1].x + (target - prevTarget);
-                s.step(MathHelper.lerp(0.18f, follow, target), 13.0f - 6.0f * t, 0.42f, dt);
-            }
-            if (s.x < minAbs) {
-                s.x = minAbs;
-                if (s.v < 0.0f) s.v = 0.0f;
-            } else if (s.x > minAbs + 95.0f) {
-                s.x = minAbs + 95.0f;
-                if (s.v > 0.0f) s.v = 0.0f;
-            }
-            prevTarget = target;
-        }
-        capeInit = true;
-
-        CAPE_ROLL.step(MathHelper.clamp(side * 0.5f - bodyYawRate * 0.012f, -16.0f, 16.0f), 9.0f, 0.5f, dt);
-        CAPE_SWAY.step(MathHelper.clamp(bodyYawRate * 0.0011f, -0.15f, 0.15f), 7.5f, 0.38f, dt);
-    }
-
-    /** Углы сегментов плаща относительно спины (с учётом наклона в присяде), не меньше CAPE_MIN_REL. */
-    private static float[] capeRelAngles(boolean sneak) {
-        float tilt = sneak ? SNEAK_BODY_TILT : 0.0f;
-        for (int i = 0; i < CAPE_SEGS; i++) CAPE_ANG[i] = Math.max(CAPE_MIN_REL, CAPE_SEG[i].x - tilt);
-        return CAPE_ANG;
-    }
-
-    /** Насколько плащ отходит от спины на глубине depth (для посадки крыльев поверх него). */
-    private static float capeOffsetAt(float[] ang, float depth) {
-        float seg = CAPE_LEN / CAPE_SEGS, y = 0.0f, z = 0.0f;
-        for (int i = 0; i < ang.length && y < depth; i++) {
-            float a = ang[i] * MathHelper.RADIANS_PER_DEGREE;
-            float step = Math.min(seg, depth - y);
-            z += MathHelper.sin(a) * step;
-            y += step;
-        }
-        return z;
     }
 
     // Фаза взмаха накапливается, поэтому смена темпа (земля ↔ воздух) идёт плавно, без скачков
@@ -320,11 +233,10 @@ public final class CosmeticsRenderer {
 
         boolean sneak = player.isInSneakingPose();
         updateBodyRates(bodyYaw, headYaw, headPitch, dt);
-        updateCapePhysics(player, tickDelta, bodyYaw, sneak, dt);
         updateWingMotion(player, dt);
         updateHatPhysics(player, dt);
 
-        // Лёжа, в плавании и в полёте на элитрах модель не вертикальна — аксессуары корпуса не рисуем
+        // Лёжа, в плавании и в полёте на элитрах модель не вертикальна — шляпы, плащ и крылья не рисуем
         EntityPose pose = player.getPose();
         boolean upright = pose == EntityPose.STANDING || pose == EntityPose.CROUCHING;
         // Пульсация примерки масштабирует аксессуары вокруг игрока, а не вокруг камеры
@@ -342,21 +254,24 @@ public final class CosmeticsRenderer {
 
             boolean kagDrawn = false;
             if (upright) {
-                float[] capeAng = capeRelAngles(sneak);
                 if (APPEAR_HAT.visible()) renderHat(matrices, body, APPEAR_HAT.shown, timeSec, hatGrow);
                 boolean capeOn = APPEAR_CAPE.visible();
                 if (capeOn) {
-                    renderCape(matrices, body, APPEAR_CAPE.shown, capeGrow, capeAng, CAPE_ROLL.x, CAPE_SWAY.x,
-                            capeBillow, timeSec);
+                    updateCape(player, body, tickDelta, dt, capeGrow);
+                    renderCapeWorld(matrices, body, APPEAR_CAPE.shown, timeSec);
+                } else {
+                    capeInit = false;
                 }
                 if (APPEAR_WINGS.visible()) {
-                    float capeLift = capeOn ? capeOffsetAt(capeAng, 0.17f) + CAPE_THICK + 0.03f : -1.0f;
+                    float capeLift = capeOn ? capeBackLift + CAPE_THICK + 0.03f : -1.0f;
                     renderWings(matrices, body, APPEAR_WINGS.shown, capeLift, timeSec, wingsGrow);
                 }
-                if (APPEAR_KAGUNE.visible()) {
-                    renderKaguneWorld(matrices, player, body, APPEAR_KAGUNE.shown, kagGrow, dt, timeSec, tickDelta);
-                    kagDrawn = true;
-                }
+            }
+            if (!upright) capeInit = false;
+            // Кагуне держатся за спину и в плавании/ползании: их система корпуса повторяет наклон модели
+            if ((upright || pose == EntityPose.SWIMMING) && APPEAR_KAGUNE.visible()) {
+                renderKaguneWorld(matrices, player, body, APPEAR_KAGUNE.shown, kagGrow, dt, timeSec, tickDelta);
+                kagDrawn = true;
             }
             if (!kagDrawn) kagHasLast = false;
         } finally {
@@ -379,8 +294,6 @@ public final class CosmeticsRenderer {
         HAT_PITCH.snap(0.0f);
         HAT_ROLL.snap(0.0f);
         HALO_LAG.snap(0.0f);
-        CAPE_ROLL.snap(0.0f);
-        CAPE_SWAY.snap(0.0f);
     }
 
     // ==================== 1. ШЛЯПЫ (1=China Hat, 2=Нимб, 3=Корона, 4=Рога) ====================
@@ -587,49 +500,352 @@ public final class CosmeticsRenderer {
     }
 
     // ==================== 2. ПЛАЩИ (1=Зимний, 2=Звёздный, 3=Неон, 4=Градиент) ====================
-    /**
-     * Плащ из гибкой цепочки: ang — угол каждого сегмента от спины (градусы), roll — крен от бокового
-     * движения, sway — боковое отставание низа на поворотах, billow — выгиб от встречного воздуха.
-     */
-    private static void renderCape(MatrixStack matrices, Body body, int style, float grow, float[] ang,
-                                   float roll, float sway, float billow, float timeSec) {
-        int col = SnowlessClient.CONFIG.getCapeColor();
-        int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
+    // Плащ — настоящая ткань: сетка частиц, верхний ряд пришит к плечам, остальное считает PBD
+    // (позиционная динамика): гравитация, сопротивление воздуха по нормали ткани (на бегу плащ
+    // поднимается и полощется), связи растяжения/сдвига/изгиба, столкновения с корпусом, головой,
+    // руками и ногами, которые качаются при ходьбе, и с землёй. Частицы живут в мире, поэтому
+    // ткань отстаёт от движения и повороты корпуса расходятся по ней волной.
+    private static final int CAPE_COLS = 9, CAPE_ROWS = 15, CAPE_N = CAPE_COLS * CAPE_ROWS;
+    private static final float CAPE_HALF_W = 0.27f;
+    private static final float CAPE_GRAV = 15.0f;          // блоков/с²: ткань легче «игровой» гравитации
+    private static final float CAPE_CN = 0.62f;            // сопротивление по нормали (квадратичное)
+    private static final float CAPE_CT = 0.22f;            // трение воздуха вдоль ткани
+    private static final int CAPE_ITERS = 5;
+    private static final float LEG_Y = 0.703125f;          // тазобедренный шарнир над ногами (12px × 0.9375)
+    private static final float[] CAPE_X = new float[CAPE_N], CAPE_Y = new float[CAPE_N], CAPE_Z = new float[CAPE_N];
+    private static final float[] CAPE_VX = new float[CAPE_N], CAPE_VY = new float[CAPE_N], CAPE_VZ = new float[CAPE_N];
+    private static final float[] CAPE_PX = new float[CAPE_N], CAPE_PY = new float[CAPE_N], CAPE_PZ = new float[CAPE_N];
+    private static final float[] CAPE_NX = new float[CAPE_N], CAPE_NY = new float[CAPE_N], CAPE_NZ = new float[CAPE_N];
+    private static final float[][] CAPE_ATTACH_PREV = new float[CAPE_COLS][3];
+    private static final int[] CAPE_LA, CAPE_LB;
+    private static final byte[] CAPE_LT;
+    private static final float[] CAPE_STIFF = {1.0f, 1.0f, 0.55f, 0.20f, 0.20f};
+    private static boolean capeInit = false;
+    private static double capeLastX, capeLastY, capeLastZ;
+    private static float capeClock = 0.0f, capeRun = 0.0f, capeBackLift = 0.0f;
+    /** Свет для плаща в мире: сверху-сбоку, как солнце в полдень. */
+    private static final float[] CAPE_LIGHT_WORLD = normalized(0.35f, 1.0f, 0.42f);
+    private static final float[] CAPE_LIGHT_PREVIEW = normalized(0.35f, 0.75f, 0.65f);
 
-        matrices.push();
-        // Петля плаща — на задней грани корпуса у шеи (поверх нагрудника, если он надет)
-        anchorBodyTop(matrices, body);
-        matrices.translate(0.0f, 0.0f, BACK_Z + (body.chest() ? ARMOR_LIFT : 0.0f));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(roll));
+    static {
+        // Связи: 0 — по ширине, 1 — по длине, 2 — диагонали (сдвиг), 3/4 — через узел (изгиб)
+        java.util.List<int[]> links = new java.util.ArrayList<>();
+        for (int r = 0; r < CAPE_ROWS; r++) {
+            for (int c = 0; c < CAPE_COLS; c++) {
+                int i = r * CAPE_COLS + c;
+                if (c + 1 < CAPE_COLS) links.add(new int[]{i, i + 1, 0});
+                if (r + 1 < CAPE_ROWS) links.add(new int[]{i, i + CAPE_COLS, 1});
+                if (c + 1 < CAPE_COLS && r + 1 < CAPE_ROWS) {
+                    links.add(new int[]{i, i + CAPE_COLS + 1, 2});
+                    links.add(new int[]{i + 1, i + CAPE_COLS, 2});
+                }
+                if (c + 2 < CAPE_COLS) links.add(new int[]{i, i + 2, 3});
+                if (r + 2 < CAPE_ROWS) links.add(new int[]{i, i + 2 * CAPE_COLS, 4});
+            }
+        }
+        CAPE_LA = new int[links.size()];
+        CAPE_LB = new int[links.size()];
+        CAPE_LT = new byte[links.size()];
+        for (int k = 0; k < links.size(); k++) {
+            CAPE_LA[k] = links.get(k)[0];
+            CAPE_LB[k] = links.get(k)[1];
+            CAPE_LT[k] = (byte) links.get(k)[2];
+        }
+    }
 
-        // Появление: плащ разворачивается от петли вниз и раскрывается в ширину
+    private static float[] normalized(float x, float y, float z) {
+        float l = (float) Math.sqrt(x * x + y * y + z * z);
+        return new float[]{x / l, y / l, z / l};
+    }
+
+    /** Шаг ткани плаща за кадр. grow — появление: плащ разворачивается вниз и раскрывается в ширину. */
+    private static void updateCape(ClientPlayerEntity p, Body body, float tickDelta, float dt, float grow) {
         float unroll = grow < 0.999f ? Math.max(0.02f, easeOutCubic(grow)) : 1.0f;
         float wide = grow < 0.999f ? 0.30f + 0.70f * easeOutBack(Math.min(1.0f, grow * 1.3f)) : 1.0f;
+        float dx = 2.0f * CAPE_HALF_W * wide / (CAPE_COLS - 1);
+        float dy = CAPE_LEN * unroll / (CAPE_ROWS - 1);
+        float[] rest = {dx, dy, (float) Math.sqrt(dx * dx + dy * dy), 2.0f * dx, 2.0f * dy};
+        float backZ = BACK_Z + (body.chest() ? ARMOR_LIFT : 0.0f);
+        float sc = body.scale();
+        boolean sneak = body.sneak();
 
-        int n = ang.length;
-        float segLen = CAPE_LEN / n * unroll;
-        float halfW = 0.27f * wide;
-        float thick = CAPE_THICK;
+        // Системы координат: корпус (с наклоном в присяде), таз, руки и ноги качаются как у модели игрока
+        Matrix4f bodyM = kaguneFrame(p, body, tickDelta);
+        Matrix4f bodyInv = new Matrix4f(bodyM).invert();
+        Matrix4f hipM = new Matrix4f().scale(sc)
+                .rotateY((180.0f - body.bodyYaw()) * MathHelper.RADIANS_PER_DEGREE)
+                .translate(0.0f, sneak ? LEG_Y - SNEAK_DROP - 0.012f : LEG_Y, sneak ? 0.234f : 0.0f);
+        Matrix4f hipInv = new Matrix4f(hipM).invert();
+        float limbPos = p.limbAnimator.getPos(tickDelta);
+        float limbAmp = Math.min(1.0f, p.limbAnimator.getSpeed(tickDelta));
+        float legSwing = MathHelper.cos(limbPos * 0.6662f) * 1.4f * limbAmp;
+        float armSwing = MathHelper.cos(limbPos * 0.6662f) * limbAmp;
 
-        // Узлы цепочки: позиция, нормаль наружу от спины, смещение волны ткани и бокового качания
-        float[] ny = new float[n + 1], nz = new float[n + 1], oy = new float[n + 1], oz = new float[n + 1], sx = new float[n + 1];
-        float y = 0.0f, z = 0.0f;
-        for (int j = 0; j <= n; j++) {
-            float a0 = ang[Math.max(0, j - 1)] * MathHelper.RADIANS_PER_DEGREE;
-            float a1 = ang[Math.min(n - 1, j)] * MathHelper.RADIANS_PER_DEGREE;
-            float a = (a0 + a1) * 0.5f;
-            float t = j / (float) n;
-            // Мелкая рябь по ткани и выгиб от скорости — только наружу, подкладка не заходит в корпус
-            float ripple = (0.5f + 0.5f * MathHelper.sin(timeSec * 4.4f - t * 3.2f)) * 0.018f * t + billow * t;
-            ny[j] = y + MathHelper.sin(a) * ripple;
-            nz[j] = z + MathHelper.cos(a) * ripple;
-            oy[j] = MathHelper.sin(a);
-            oz[j] = MathHelper.cos(a);
-            sx[j] = sway * t * t;
-            if (j < n) {
-                float s = ang[j] * MathHelper.RADIANS_PER_DEGREE;
-                y -= MathHelper.cos(s) * segLen;
-                z += MathHelper.sin(s) * segLen;
+        // Верхний ряд пришит к задней грани корпуса у шеи
+        float[][] attach = new float[CAPE_COLS][3];
+        Vector3f v = new Vector3f();
+        for (int c = 0; c < CAPE_COLS; c++) {
+            v.set(-CAPE_HALF_W * wide + c * dx, 0.0f, backZ + 0.004f);
+            bodyM.transformPosition(v);
+            attach[c][0] = v.x; attach[c][1] = v.y; attach[c][2] = v.z;
+        }
+
+        double wx = MathHelper.lerp(tickDelta, p.prevX, p.getX());
+        double wy = MathHelper.lerp(tickDelta, p.prevY, p.getY());
+        double wz = MathHelper.lerp(tickDelta, p.prevZ, p.getZ());
+        boolean reset = !capeInit;
+        if (!reset) {
+            float sx = (float) (wx - capeLastX), sy = (float) (wy - capeLastY), sz = (float) (wz - capeLastZ);
+            if (sx * sx + sy * sy + sz * sz > 16.0f) {
+                reset = true;
+            } else {
+                // Игрок сдвинулся — ткань остаётся на месте в мире, верхний ряд тянет её за собой
+                for (int i = 0; i < CAPE_N; i++) {
+                    CAPE_X[i] -= sx; CAPE_Y[i] -= sy; CAPE_Z[i] -= sz;
+                }
+                for (int c = 0; c < CAPE_COLS; c++) {
+                    CAPE_ATTACH_PREV[c][0] -= sx; CAPE_ATTACH_PREV[c][1] -= sy; CAPE_ATTACH_PREV[c][2] -= sz;
+                }
+            }
+        }
+        capeLastX = wx; capeLastY = wy; capeLastZ = wz;
+
+        if (reset) {
+            // Старт: ткань свободно висит вдоль спины с лёгким отходом книзу
+            for (int r = 0; r < CAPE_ROWS; r++) {
+                for (int c = 0; c < CAPE_COLS; c++) {
+                    int i = r * CAPE_COLS + c;
+                    v.set(-CAPE_HALF_W * wide + c * dx, -r * dy, backZ + 0.004f + r * dy * 0.07f);
+                    bodyM.transformPosition(v);
+                    CAPE_X[i] = v.x; CAPE_Y[i] = v.y; CAPE_Z[i] = v.z;
+                    CAPE_VX[i] = CAPE_VY[i] = CAPE_VZ[i] = 0.0f;
+                }
+            }
+            for (int c = 0; c < CAPE_COLS; c++) System.arraycopy(attach[c], 0, CAPE_ATTACH_PREV[c], 0, 3);
+            capeInit = true;
+        }
+
+        // Ветер: на бегу ткань полощется чаще и сильнее, в покое едва «дышит»
+        Vec3d vel = p.getVelocity();
+        float speed = (float) Math.sqrt(vel.x * vel.x + vel.z * vel.z) * 20.0f;
+        capeRun = approachExp(capeRun, MathHelper.clamp(speed / 5.6f, 0.0f, 1.0f), 4.0f, dt);
+        capeClock = (capeClock + dt * (1.3f + 7.0f * capeRun)) % 6283.0f;
+        float turb = 0.45f + 7.5f * capeRun;
+        capeNormals();
+
+        int steps = Math.max(1, Math.min(12, (int) Math.ceil(dt * 240.0f)));
+        float h = dt / steps, invH = 1.0f / h;
+        float damp = (float) Math.exp(-0.7f * h);
+        float floor = p.isOnGround() ? 0.02f : -64.0f;
+        for (int s = 0; s < steps; s++) {
+            float f = (s + 1) / (float) steps;
+            for (int c = 0; c < CAPE_COLS; c++) {
+                CAPE_PX[c] = MathHelper.lerp(f, CAPE_ATTACH_PREV[c][0], attach[c][0]);
+                CAPE_PY[c] = MathHelper.lerp(f, CAPE_ATTACH_PREV[c][1], attach[c][1]);
+                CAPE_PZ[c] = MathHelper.lerp(f, CAPE_ATTACH_PREV[c][2], attach[c][2]);
+            }
+            for (int i = CAPE_COLS; i < CAPE_N; i++) {
+                int r = i / CAPE_COLS, c = i % CAPE_COLS;
+                float t = r / (float) (CAPE_ROWS - 1);
+                float vx = CAPE_VX[i], vy = CAPE_VY[i], vz = CAPE_VZ[i];
+                float nx = CAPE_NX[i], ny = CAPE_NY[i], nz = CAPE_NZ[i];
+                // Воздух давит на ткань по нормали (квадратично), вдоль неё — лишь слегка тормозит
+                float vn = vx * nx + vy * ny + vz * nz;
+                float fn = -CAPE_CN * vn * Math.abs(vn)
+                        + turb * t * MathHelper.sin(capeClock * 2.6f - r * 0.75f + c * 0.45f);
+                float ax = fn * nx - CAPE_CT * vx;
+                float ay = fn * ny - CAPE_CT * vy - CAPE_GRAV;
+                float az = fn * nz - CAPE_CT * vz;
+                vx = (vx + ax * h) * damp;
+                vy = (vy + ay * h) * damp;
+                vz = (vz + az * h) * damp;
+                float sp2 = vx * vx + vy * vy + vz * vz;
+                if (sp2 > 900.0f) {
+                    float k = 30.0f / (float) Math.sqrt(sp2);
+                    vx *= k; vy *= k; vz *= k;
+                }
+                CAPE_VX[i] = vx; CAPE_VY[i] = vy; CAPE_VZ[i] = vz;
+                CAPE_PX[i] = CAPE_X[i] + vx * h;
+                CAPE_PY[i] = CAPE_Y[i] + vy * h;
+                CAPE_PZ[i] = CAPE_Z[i] + vz * h;
+            }
+
+            for (int it = 0; it < CAPE_ITERS; it++) {
+                for (int k = 0; k < CAPE_LA.length; k++) {
+                    int a = CAPE_LA[k], b = CAPE_LB[k];
+                    float wa = a < CAPE_COLS ? 0.0f : 1.0f, wb = b < CAPE_COLS ? 0.0f : 1.0f;
+                    float wsum = wa + wb;
+                    if (wsum <= 0.0f) continue;
+                    float ex = CAPE_PX[b] - CAPE_PX[a], ey = CAPE_PY[b] - CAPE_PY[a], ez = CAPE_PZ[b] - CAPE_PZ[a];
+                    float len = (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
+                    if (len < 1.0e-6f) continue;
+                    int type = CAPE_LT[k];
+                    float rl = rest[type];
+                    // Изгибные связи только не дают сложиться пополам: на сжатие они мягче
+                    float stiff = CAPE_STIFF[type] * (type >= 3 && len < rl ? 0.35f : 1.0f);
+                    float corr = (len - rl) / (len * wsum) * stiff;
+                    CAPE_PX[a] += ex * corr * wa; CAPE_PY[a] += ey * corr * wa; CAPE_PZ[a] += ez * corr * wa;
+                    CAPE_PX[b] -= ex * corr * wb; CAPE_PY[b] -= ey * corr * wb; CAPE_PZ[b] -= ez * corr * wb;
+                }
+            }
+
+            // Столкновения: корпус и голова (система корпуса), руки, ноги и земля
+            for (int i = CAPE_COLS; i < CAPE_N; i++) {
+                v.set(CAPE_PX[i], CAPE_PY[i], CAPE_PZ[i]);
+                bodyInv.transformPosition(v);
+                boolean hit = pushBack(v, -0.29f, 0.29f, -0.72f, 0.06f, -0.16f, backZ);
+                hit |= pushOutOfBox(v, -0.26f, 0.26f, 0.0f, 0.50f, -0.26f, 0.26f);
+                hit |= pushOutOfLimb(v, 0.293f, -0.117f, -armSwing, -0.059f, 0.176f, 0.70f, 0.13f);
+                hit |= pushOutOfLimb(v, -0.293f, -0.117f, armSwing, -0.176f, 0.059f, 0.70f, 0.13f);
+                if (hit) bodyM.transformPosition(v);
+                else v.set(CAPE_PX[i], CAPE_PY[i], CAPE_PZ[i]);
+
+                hipInv.transformPosition(v);
+                boolean legHit = pushOutOfLimb(v, 0.0f, 0.0f, legSwing, 0.0f, 0.26f, 0.72f, 0.135f);
+                legHit |= pushOutOfLimb(v, 0.0f, 0.0f, -legSwing, -0.26f, 0.0f, 0.72f, 0.135f);
+                hipM.transformPosition(v);
+                if (hit || legHit) {
+                    CAPE_PX[i] = v.x; CAPE_PY[i] = v.y; CAPE_PZ[i] = v.z;
+                }
+                if (CAPE_PY[i] < floor) CAPE_PY[i] = floor;
+            }
+
+            for (int i = 0; i < CAPE_N; i++) {
+                if (i >= CAPE_COLS) {
+                    CAPE_VX[i] = (CAPE_PX[i] - CAPE_X[i]) * invH;
+                    CAPE_VY[i] = (CAPE_PY[i] - CAPE_Y[i]) * invH;
+                    CAPE_VZ[i] = (CAPE_PZ[i] - CAPE_Z[i]) * invH;
+                }
+                CAPE_X[i] = CAPE_PX[i]; CAPE_Y[i] = CAPE_PY[i]; CAPE_Z[i] = CAPE_PZ[i];
+            }
+        }
+        for (int c = 0; c < CAPE_COLS; c++) System.arraycopy(attach[c], 0, CAPE_ATTACH_PREV[c], 0, 3);
+
+        // Насколько ткань отошла от лопаток — крылья садятся поверх неё
+        int row = MathHelper.clamp(Math.round(0.17f / Math.max(1.0e-3f, dy)), 1, CAPE_ROWS - 1);
+        int mid = row * CAPE_COLS + CAPE_COLS / 2;
+        v.set(CAPE_X[mid], CAPE_Y[mid], CAPE_Z[mid]);
+        bodyInv.transformPosition(v);
+        capeBackLift = MathHelper.clamp(v.z - backZ, 0.0f, 0.6f);
+    }
+
+    /** Нормали ткани наружу (от спины) по соседям — для воздуха и освещения. */
+    private static void capeNormals() {
+        for (int r = 0; r < CAPE_ROWS; r++) {
+            int r0 = Math.max(0, r - 1), r1 = Math.min(CAPE_ROWS - 1, r + 1);
+            for (int c = 0; c < CAPE_COLS; c++) {
+                int c0 = Math.max(0, c - 1), c1 = Math.min(CAPE_COLS - 1, c + 1);
+                int iu0 = r * CAPE_COLS + c0, iu1 = r * CAPE_COLS + c1, iv0 = r0 * CAPE_COLS + c, iv1 = r1 * CAPE_COLS + c;
+                float ux = CAPE_X[iu1] - CAPE_X[iu0], uy = CAPE_Y[iu1] - CAPE_Y[iu0], uz = CAPE_Z[iu1] - CAPE_Z[iu0];
+                float wx = CAPE_X[iv1] - CAPE_X[iv0], wy = CAPE_Y[iv1] - CAPE_Y[iv0], wz = CAPE_Z[iv1] - CAPE_Z[iv0];
+                float nx = wy * uz - wz * uy, ny = wz * ux - wx * uz, nz = wx * uy - wy * ux;
+                float l = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                int i = r * CAPE_COLS + c;
+                if (l < 1.0e-7f) {
+                    CAPE_NX[i] = 0.0f; CAPE_NY[i] = 0.0f; CAPE_NZ[i] = 0.0f;
+                } else {
+                    CAPE_NX[i] = nx / l; CAPE_NY[i] = ny / l; CAPE_NZ[i] = nz / l;
+                }
+            }
+        }
+    }
+
+    /** Корпус: ткань всегда выталкивается назад, за спину (плащ не может пройти сквозь тело). */
+    private static boolean pushBack(Vector3f p, float x0, float x1, float y0, float y1, float z0, float z1) {
+        if (p.x <= x0 || p.x >= x1 || p.y <= y0 || p.y >= y1 || p.z <= z0 || p.z >= z1) return false;
+        p.z = z1;
+        return true;
+    }
+
+    /**
+     * Рука или нога: коробка, качнувшаяся на угол pitch вокруг шарнира (px, py) по оси X.
+     * Точку переводим в систему конечности, выталкиваем и возвращаем обратно.
+     */
+    private static boolean pushOutOfLimb(Vector3f p, float px, float py, float pitch,
+                                         float x0, float x1, float len, float halfZ) {
+        float lx = p.x - px, ly = p.y - py, lz = p.z;
+        if (lx <= x0 || lx >= x1) return false;
+        float c = MathHelper.cos(pitch), s = MathHelper.sin(pitch);
+        // В систему конечности: поворот на +pitch (конечность повёрнута на −pitch, нога назад при pitch > 0)
+        float ly2 = c * ly - s * lz, lz2 = s * ly + c * lz;
+        if (ly2 <= -len || ly2 >= 0.02f || lz2 <= -halfZ || lz2 >= halfZ) return false;
+        float back = (halfZ - lz2) * 0.7f, front = lz2 + halfZ;
+        if (back <= front) lz2 = halfZ;
+        else lz2 = -halfZ;
+        // Обратно: поворот на −pitch
+        p.y = c * ly2 + s * lz2 + py;
+        p.z = -s * ly2 + c * lz2;
+        return true;
+    }
+
+    /** Плащ в мире: сетка частиц уже в координатах от ног игрока. */
+    private static void renderCapeWorld(MatrixStack matrices, Body body, int style, float timeSec) {
+        float[][][] grid = new float[CAPE_ROWS][CAPE_COLS][3];
+        for (int r = 0; r < CAPE_ROWS; r++) {
+            for (int c = 0; c < CAPE_COLS; c++) {
+                int i = r * CAPE_COLS + c;
+                grid[r][c][0] = CAPE_X[i]; grid[r][c][1] = CAPE_Y[i]; grid[r][c][2] = CAPE_Z[i];
+            }
+        }
+        matrices.push();
+        matrices.translate(body.x(), body.y(), body.z());
+        drawCapeMesh(matrices, grid, style, timeSec, CAPE_LIGHT_WORLD, body.scale());
+        matrices.pop();
+    }
+
+    /** Сетка плаща для превью в меню: спокойно висит и колышется, в системе корпуса. */
+    private static float[][][] previewCapeGrid(float timeSec) {
+        float[][][] g = new float[CAPE_ROWS][CAPE_COLS][3];
+        float dy = CAPE_LEN / (CAPE_ROWS - 1);
+        for (int c = 0; c < CAPE_COLS; c++) {
+            float u = c / (float) (CAPE_COLS - 1);
+            float su = 2.0f * u - 1.0f;
+            float y = 0.0f, z = BACK_Z + 0.004f;
+            for (int r = 0; r < CAPE_ROWS; r++) {
+                float t = r / (float) (CAPE_ROWS - 1);
+                g[r][c][0] = su * CAPE_HALF_W * (1.0f + 0.06f * t);
+                g[r][c][1] = y;
+                g[r][c][2] = z + 0.022f * (1.0f - su * su) * t
+                        + 0.016f * t * MathHelper.sin(timeSec * 2.1f + su * 2.4f - t * 3.0f);
+                float a = (7.0f + 8.0f * t + MathHelper.sin(timeSec * 1.6f - t * 2.2f) * (1.5f + 4.0f * t))
+                        * MathHelper.RADIANS_PER_DEGREE;
+                y -= MathHelper.cos(a) * dy;
+                z += MathHelper.sin(a) * dy;
+            }
+        }
+        return g;
+    }
+
+    /**
+     * Рисует ткань: сетка сглаживается сплайном Катмулла-Рома, у каждой вершины своя нормаль —
+     * складки получают светотень. Лицевая сторона и тёмная подкладка разнесены на толщину ткани,
+     * края закрыты кантом. Поверх — детали стиля: эмблема, неоновая рамка, звёзды.
+     */
+    private static void drawCapeMesh(MatrixStack matrices, float[][][] grid, int style, float timeSec,
+                                     float[] light, float scale) {
+        int col = SnowlessClient.CONFIG.getCapeColor();
+        int cr = (col >> 16) & 0xFF, cg = (col >> 8) & 0xFF, cb = col & 0xFF;
+        float[][][] g = refineCapeGrid(grid, 3);
+        int rows = g.length, cols = g[0].length;
+        float thick = CAPE_THICK * scale;
+
+        // Нормали наружу и касательные по ширине/длине для каждой вершины сглаженной сетки
+        float[][][] n = new float[rows][cols][3];
+        float[][][] tu = new float[rows][cols][3];
+        float[][][] tv = new float[rows][cols][3];
+        for (int r = 0; r < rows; r++) {
+            int r0 = Math.max(0, r - 1), r1 = Math.min(rows - 1, r + 1);
+            for (int c = 0; c < cols; c++) {
+                int c0 = Math.max(0, c - 1), c1 = Math.min(cols - 1, c + 1);
+                float[] u = {g[r][c1][0] - g[r][c0][0], g[r][c1][1] - g[r][c0][1], g[r][c1][2] - g[r][c0][2]};
+                float[] w = {g[r1][c][0] - g[r0][c][0], g[r1][c][1] - g[r0][c][1], g[r1][c][2] - g[r0][c][2]};
+                float[] nn = cross(w, u);
+                if (!normalize(nn)) nn = new float[]{0.0f, 0.0f, 1.0f};
+                normalize(u);
+                normalize(w);
+                n[r][c] = nn;
+                tu[r][c] = u;
+                tv[r][c] = w;
             }
         }
 
@@ -638,75 +854,205 @@ public final class CosmeticsRenderer {
         Matrix4f m = matrices.peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
 
-        for (int i = 0; i < n; i++) {
-            int j = i + 1;
-            float t0 = i / (float) n, t1 = j / (float) n;
-            int[] c0 = capeRowColor(style, r, g, b, t0);
-            int[] c1 = capeRowColor(style, r, g, b, t1);
-
-            float iy0 = ny[i], iz0 = nz[i], iy1 = ny[j], iz1 = nz[j];
-            float oy0 = iy0 + oy[i] * thick, oz0 = iz0 + oz[i] * thick;
-            float oy1 = iy1 + oy[j] * thick, oz1 = iz1 + oz[j] * thick;
-            float l0 = -halfW + sx[i], r0 = halfW + sx[i], l1 = -halfW + sx[j], r1 = halfW + sx[j];
-
-            // Внешняя (задняя) поверхность
-            buf.vertex(m, l0, oy0, oz0).color(c0[0], c0[1], c0[2], c0[3]);
-            buf.vertex(m, r0, oy0, oz0).color(c0[0], c0[1], c0[2], c0[3]);
-            buf.vertex(m, r1, oy1, oz1).color(c1[0], c1[1], c1[2], c1[3]);
-            buf.vertex(m, l0, oy0, oz0).color(c0[0], c0[1], c0[2], c0[3]);
-            buf.vertex(m, r1, oy1, oz1).color(c1[0], c1[1], c1[2], c1[3]);
-            buf.vertex(m, l1, oy1, oz1).color(c1[0], c1[1], c1[2], c1[3]);
-
-            // Внутренняя тёмная подкладка
-            int ir0 = darken(c0[0], 0.45f), ig0 = darken(c0[1], 0.45f), ib0 = darken(c0[2], 0.45f);
-            int ir1 = darken(c1[0], 0.45f), ig1 = darken(c1[1], 0.45f), ib1 = darken(c1[2], 0.45f);
-            buf.vertex(m, l0, iy0, iz0).color(ir0, ig0, ib0, c0[3]);
-            buf.vertex(m, r1, iy1, iz1).color(ir1, ig1, ib1, c1[3]);
-            buf.vertex(m, r0, iy0, iz0).color(ir0, ig0, ib0, c0[3]);
-            buf.vertex(m, l0, iy0, iz0).color(ir0, ig0, ib0, c0[3]);
-            buf.vertex(m, l1, iy1, iz1).color(ir1, ig1, ib1, c1[3]);
-            buf.vertex(m, r1, iy1, iz1).color(ir1, ig1, ib1, c1[3]);
-
-            // Боковые канты
-            int br = (style == 3) ? brighten(r, 0.55f) : brighten(c0[0], 0.25f);
-            int bg = (style == 3) ? brighten(g, 0.55f) : brighten(c0[1], 0.25f);
-            int bb = (style == 3) ? brighten(b, 0.55f) : brighten(c0[2], 0.25f);
-            quad(buf, m, l0, iy0, iz0, l0, oy0, oz0, l1, oy1, oz1, l1, iy1, iz1, br, bg, bb, 245);
-            quad(buf, m, r0, oy0, oz0, r0, iy0, iz0, r1, iy1, iz1, r1, oy1, oz1, br, bg, bb, 245);
-
-            // Неон: светлая рамка по краям повторяет изгиб ткани
-            if (style == 3) {
-                float fw = 0.024f, lift = thick + 0.008f;
-                float fy0 = iy0 + oy[i] * lift, fz0 = iz0 + oz[i] * lift, fy1 = iy1 + oy[j] * lift, fz1 = iz1 + oz[j] * lift;
-                quad(buf, m, l0, fy0, fz0, l0 + fw, fy0, fz0, l1 + fw, fy1, fz1, l1, fy1, fz1, r, g, b, 245);
-                quad(buf, m, r0 - fw, fy0, fz0, r0, fy0, fz0, r1, fy1, fz1, r1 - fw, fy1, fz1, r, g, b, 245);
-                if (j == n) {
-                    float uy = -oz[j] * fw, uz = oy[j] * fw;
-                    quad(buf, m, l1, fy1 - uy, fz1 - uz, r1, fy1 - uy, fz1 - uz, r1, fy1, fz1, l1, fy1, fz1, r, g, b, 245);
+        float[][][] outer = new float[rows][cols][3], inner = new float[rows][cols][3];
+        int[][][] colOut = new int[rows][cols][], colIn = new int[rows][cols][];
+        for (int r = 0; r < rows; r++) {
+            float t = r / (float) (rows - 1);
+            int[] base = capeRowColor(style, cr, cg, cb, t);
+            for (int c = 0; c < cols; c++) {
+                float[] nn = n[r][c];
+                for (int a = 0; a < 3; a++) {
+                    outer[r][c][a] = g[r][c][a] + nn[a] * thick * 0.5f;
+                    inner[r][c][a] = g[r][c][a] - nn[a] * thick * 0.5f;
                 }
+                float d = nn[0] * light[0] + nn[1] * light[1] + nn[2] * light[2];
+                // Полу-Ламберт: складки читаются, но тень не проваливается в черноту
+                float lo = 0.5f + 0.5f * d, li = 0.5f - 0.5f * d;
+                float edge = 1.0f - 0.10f * Math.abs(2.0f * c / (float) (cols - 1) - 1.0f);
+                float so = (0.58f + 0.52f * lo * lo) * edge;
+                float si = (0.34f + 0.30f * li * li) * edge;
+                colOut[r][c] = new int[]{shade(base[0], so), shade(base[1], so), shade(base[2], so), base[3]};
+                colIn[r][c] = new int[]{shade(base[0], si), shade(base[1], si), shade(base[2], si), base[3]};
             }
         }
 
-        // Эмблема-ромб в центре ткани: лежит на поверхности и гнётся вместе с ней
-        float em = 0.42f * n;
-        int ei = Math.min(n - 1, (int) em);
-        float ef = em - ei;
-        float cy = MathHelper.lerp(ef, ny[ei], ny[ei + 1]), cz = MathHelper.lerp(ef, nz[ei], nz[ei + 1]);
-        float ey = MathHelper.lerp(ef, oy[ei], oy[ei + 1]), ez = MathHelper.lerp(ef, oz[ei], oz[ei + 1]);
-        float cx = MathHelper.lerp(ef, sx[ei], sx[ei + 1]);
-        // «Вверх по ткани» — перпендикуляр к нормали в плоскости YZ
-        float uy = ez, uz = -ey;
-        float lift0 = thick + 0.010f, lift1 = thick + 0.013f;
-        float by0 = cy + ey * lift0, bz0 = cz + ez * lift0, by1 = cy + ey * lift1, bz1 = cz + ez * lift1;
-        float hs = MathHelper.clamp(unroll, 0.0f, 1.0f);
-        quad(buf, m, cx, by0 + uy * 0.13f * hs, bz0 + uz * 0.13f * hs, cx + 0.10f * wide, by0, bz0,
-                cx, by0 - uy * 0.13f * hs, bz0 - uz * 0.13f * hs, cx - 0.10f * wide, by0, bz0, 255, 255, 255, 230);
-        quad(buf, m, cx, by1 + uy * 0.07f * hs, bz1 + uz * 0.07f * hs, cx + 0.055f * wide, by1, bz1,
-                cx, by1 - uy * 0.07f * hs, bz1 - uz * 0.07f * hs, cx - 0.055f * wide, by1, bz1, r, g, b, 245);
+        for (int r = 0; r + 1 < rows; r++) {
+            for (int c = 0; c + 1 < cols; c++) {
+                // Лицевая сторона (наружу) и подкладка (к спине)
+                ctri(buf, m, outer[r][c], colOut[r][c], outer[r][c + 1], colOut[r][c + 1], outer[r + 1][c + 1], colOut[r + 1][c + 1]);
+                ctri(buf, m, outer[r][c], colOut[r][c], outer[r + 1][c + 1], colOut[r + 1][c + 1], outer[r + 1][c], colOut[r + 1][c]);
+                ctri(buf, m, inner[r][c], colIn[r][c], inner[r + 1][c + 1], colIn[r + 1][c + 1], inner[r][c + 1], colIn[r][c + 1]);
+                ctri(buf, m, inner[r][c], colIn[r][c], inner[r + 1][c], colIn[r + 1][c], inner[r + 1][c + 1], colIn[r + 1][c + 1]);
+            }
+        }
+
+        // Кант по бокам и по низу: ткань с толщиной, а не лист бумаги
+        int er = (style == 3) ? brighten(cr, 0.55f) : -1, eg = (style == 3) ? brighten(cg, 0.55f) : -1,
+                eb = (style == 3) ? brighten(cb, 0.55f) : -1;
+        for (int r = 0; r + 1 < rows; r++) {
+            for (int side = 0; side < 2; side++) {
+                int c = side == 0 ? 0 : cols - 1;
+                int[] k0 = er >= 0 ? new int[]{er, eg, eb, 245} : edgeColor(colOut[r][c]);
+                int[] k1 = er >= 0 ? new int[]{er, eg, eb, 245} : edgeColor(colOut[r + 1][c]);
+                ctri(buf, m, inner[r][c], k0, outer[r][c], k0, outer[r + 1][c], k1);
+                ctri(buf, m, inner[r][c], k0, outer[r + 1][c], k1, inner[r + 1][c], k1);
+            }
+        }
+        for (int c = 0; c + 1 < cols; c++) {
+            int r = rows - 1;
+            int[] k0 = er >= 0 ? new int[]{er, eg, eb, 245} : edgeColor(colOut[r][c]);
+            int[] k1 = er >= 0 ? new int[]{er, eg, eb, 245} : edgeColor(colOut[r][c + 1]);
+            ctri(buf, m, inner[r][c], k0, outer[r][c], k0, outer[r][c + 1], k1);
+            ctri(buf, m, inner[r][c], k0, outer[r][c + 1], k1, inner[r][c + 1], k1);
+        }
+
+        // Неон: светящаяся рамка по краям лицевой стороны, повторяет каждую складку
+        if (style == 3) {
+            float fw = 0.026f * scale, lift = 0.004f * scale;
+            int[] glow = {brighten(cr, 0.25f), brighten(cg, 0.25f), brighten(cb, 0.25f), 250};
+            for (int r = 0; r + 1 < rows; r++) {
+                capeStrip(buf, m, outer, n, tu, r, 0, r + 1, 0, fw, lift, glow, false);
+                capeStrip(buf, m, outer, n, tu, r, cols - 1, r + 1, cols - 1, -fw, lift, glow, false);
+            }
+            for (int c = 0; c + 1 < cols; c++) {
+                capeStrip(buf, m, outer, n, tv, rows - 1, c, rows - 1, c + 1, -fw, lift, glow, true);
+            }
+        }
+
+        // Звёздный: мерцающие искры, вшитые в ткань
+        if (style == 2) {
+            for (int s = 0; s < 18; s++) {
+                float su = 0.08f + 0.84f * fract(s * 0.6180339f + 0.13f);
+                float sv = 0.10f + 0.85f * fract(s * 0.7548777f + 0.41f);
+                float tw = 0.5f + 0.5f * MathHelper.sin(timeSec * (1.7f + (s % 5) * 0.37f) + s * 2.3f);
+                float size = (0.010f + 0.011f * fract(s * 0.38196f)) * (0.55f + 0.45f * tw) * scale;
+                int a = Math.round(140 + 115 * tw);
+                capeSparkle(buf, m, outer, n, tu, tv, su, sv, size, 0.006f * scale,
+                        new int[]{brighten(cr, 0.7f), brighten(cg, 0.7f), brighten(cb, 0.8f), a});
+            }
+        }
+
+        // Эмблема-ромб: лежит на ткани и гнётся вместе с ней
+        float[] ec = sampleGrid(outer, 0.5f, 0.40f), en = sampleGrid(n, 0.5f, 0.40f);
+        float[] eu = sampleGrid(tu, 0.5f, 0.40f), ev = sampleGrid(tv, 0.5f, 0.40f);
+        normalize(en);
+        normalize(eu);
+        normalize(ev);
+        float[] e0 = offset(ec, en, 0.006f * scale, null, 0.0f);
+        float[] e1 = offset(ec, en, 0.009f * scale, null, 0.0f);
+        int[] white = {255, 255, 255, 235};
+        int[] tint = {cr, cg, cb, 245};
+        diamond(buf, m, e0, eu, ev, 0.10f * scale, 0.13f * scale, white);
+        diamond(buf, m, e1, eu, ev, 0.055f * scale, 0.07f * scale, tint);
 
         BuiltBuffer built = buf.endNullable();
         if (built != null) BufferRenderer.drawWithGlobalProgram(built);
-        matrices.pop();
+    }
+
+    private static void ctri(BufferBuilder buf, Matrix4f m, float[] a, int[] ca, float[] b, int[] cb, float[] c, int[] cc) {
+        buf.vertex(m, a[0], a[1], a[2]).color(ca[0], ca[1], ca[2], ca[3]);
+        buf.vertex(m, b[0], b[1], b[2]).color(cb[0], cb[1], cb[2], cb[3]);
+        buf.vertex(m, c[0], c[1], c[2]).color(cc[0], cc[1], cc[2], cc[3]);
+    }
+
+    private static int shade(int c, float k) {
+        return MathHelper.clamp(Math.round(c * k), 0, 255);
+    }
+
+    private static int[] edgeColor(int[] c) {
+        return new int[]{brighten(c[0], 0.18f), brighten(c[1], 0.18f), brighten(c[2], 0.18f), c[3]};
+    }
+
+    private static float fract(float x) {
+        return x - (float) Math.floor(x);
+    }
+
+    private static float[] offset(float[] p, float[] d, float k, float[] d2, float k2) {
+        float[] o = {p[0] + d[0] * k, p[1] + d[1] * k, p[2] + d[2] * k};
+        if (d2 != null) {
+            o[0] += d2[0] * k2; o[1] += d2[1] * k2; o[2] += d2[2] * k2;
+        }
+        return o;
+    }
+
+    /** Ромб в плоскости (u, v): ширина hw по u, высота hh по v («вверх по ткани» — против v). */
+    private static void diamond(BufferBuilder buf, Matrix4f m, float[] c, float[] u, float[] v, float hw, float hh, int[] col) {
+        float[] top = offset(c, v, -hh, null, 0.0f), bot = offset(c, v, hh, null, 0.0f);
+        float[] lf = offset(c, u, -hw, null, 0.0f), rt = offset(c, u, hw, null, 0.0f);
+        ctri(buf, m, top, col, rt, col, bot, col);
+        ctri(buf, m, top, col, bot, col, lf, col);
+    }
+
+    /** Полоска вдоль края ткани между двумя узлами; dir — касательная внутрь (знак ширины задаёт сторону). */
+    private static void capeStrip(BufferBuilder buf, Matrix4f m, float[][][] p, float[][][] n, float[][][] dir,
+                                  int r0, int c0, int r1, int c1, float w, float lift, int[] col, boolean up) {
+        float[] a = offset(p[r0][c0], n[r0][c0], lift, null, 0.0f);
+        float[] b = offset(p[r1][c1], n[r1][c1], lift, null, 0.0f);
+        float[] a2 = offset(a, dir[r0][c0], w, null, 0.0f);
+        float[] b2 = offset(b, dir[r1][c1], w, null, 0.0f);
+        ctri(buf, m, a, col, b, col, b2, col);
+        ctri(buf, m, a, col, b2, col, a2, col);
+    }
+
+    /** Четырёхлучевая искра на ткани в точке (su, sv) сетки. */
+    private static void capeSparkle(BufferBuilder buf, Matrix4f m, float[][][] p, float[][][] n, float[][][] tu,
+                                    float[][][] tv, float su, float sv, float size, float lift, int[] col) {
+        float[] c = sampleGrid(p, su, sv), nn = sampleGrid(n, su, sv), u = sampleGrid(tu, su, sv), v = sampleGrid(tv, su, sv);
+        normalize(nn);
+        normalize(u);
+        normalize(v);
+        float[] cc = offset(c, nn, lift, null, 0.0f);
+        diamond(buf, m, cc, u, v, size * 0.32f, size, col);
+        diamond(buf, m, cc, u, v, size, size * 0.32f, col);
+    }
+
+    /** Билинейная выборка из сетки по долям ширины (u) и длины (v). */
+    private static float[] sampleGrid(float[][][] g, float u, float v) {
+        int rows = g.length, cols = g[0].length;
+        float fr = MathHelper.clamp(v, 0.0f, 1.0f) * (rows - 1), fc = MathHelper.clamp(u, 0.0f, 1.0f) * (cols - 1);
+        int r0 = Math.min(rows - 2, (int) fr), c0 = Math.min(cols - 2, (int) fc);
+        float tr = fr - r0, tc = fc - c0;
+        float[] o = new float[3];
+        for (int a = 0; a < 3; a++) {
+            float top = MathHelper.lerp(tc, g[r0][c0][a], g[r0][c0 + 1][a]);
+            float bot = MathHelper.lerp(tc, g[r0 + 1][c0][a], g[r0 + 1][c0 + 1][a]);
+            o[a] = MathHelper.lerp(tr, top, bot);
+        }
+        return o;
+    }
+
+    /** Сглаживание сетки: сплайн Катмулла-Рома сначала по ширине, потом по длине (sub вставок на ячейку). */
+    private static float[][][] refineCapeGrid(float[][][] g, int sub) {
+        int rows = g.length, cols = g[0].length;
+        int cols2 = (cols - 1) * sub + 1, rows2 = (rows - 1) * sub + 1;
+        float[][][] a = new float[rows][cols2][3];
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c + 1 < cols; c++) {
+                for (int k = 0; k < sub; k++) {
+                    catmull(g[r][Math.max(0, c - 1)], g[r][c], g[r][c + 1], g[r][Math.min(cols - 1, c + 2)], k / (float) sub, a[r][c * sub + k]);
+                }
+            }
+            System.arraycopy(g[r][cols - 1], 0, a[r][cols2 - 1], 0, 3);
+        }
+        float[][][] b = new float[rows2][cols2][3];
+        for (int c = 0; c < cols2; c++) {
+            for (int r = 0; r + 1 < rows; r++) {
+                for (int k = 0; k < sub; k++) {
+                    catmull(a[Math.max(0, r - 1)][c], a[r][c], a[r + 1][c], a[Math.min(rows - 1, r + 2)][c], k / (float) sub, b[r * sub + k][c]);
+                }
+            }
+            System.arraycopy(a[rows - 1][c], 0, b[rows2 - 1][c], 0, 3);
+        }
+        return b;
+    }
+
+    private static void catmull(float[] p0, float[] p1, float[] p2, float[] p3, float t, float[] out) {
+        float t2 = t * t, t3 = t2 * t;
+        for (int a = 0; a < 3; a++) {
+            out[a] = 0.5f * (2.0f * p1[a] + (-p0[a] + p2[a]) * t
+                    + (2.0f * p0[a] - 5.0f * p1[a] + 4.0f * p2[a] - p3[a]) * t2
+                    + (-p0[a] + 3.0f * p1[a] - 3.0f * p2[a] + p3[a]) * t3);
+        }
     }
 
     private static int[] capeRowColor(int style, int r, int g, int b, float t) {
@@ -1006,8 +1352,8 @@ public final class CosmeticsRenderer {
     public static void renderHeldModel(MatrixStack matrices, ItemStack item, int side) {
     }
 
-    // ==================== 6. КАГУНЕ: живые щупальца из спины с физикой цепочки ====================
-    private static final int KAG_PTS = 14;
+    // ==================== 6. КАГУНЕ: живые отростки «как в аниме» с физикой цепочки ====================
+    private static final int KAG_PTS = 20;
     // Точки цепочек хранятся относительно ног игрока по осям мира: инерция настоящая, точность float не теряется
     private static float[][][] kagPos = new float[0][][];
     private static float[][][] kagVel = new float[0][][];
@@ -1015,70 +1361,136 @@ public final class CosmeticsRenderer {
     private static double kagLastX, kagLastY, kagLastZ;
     private static float kagBodyVX, kagBodyVY, kagBodyVZ;
     private static boolean kagHasLast = false;
+    // Извивание: фаза бегущей волны (double — без скачков за долгую игру) и плавные коэффициенты
+    // бега, воды и горизонтальной позы (плавание/ползание)
+    private static double kagPhase = 0.0;
+    private static float kagMotion = 0.0f, kagWater = 0.0f, kagSwim = 0.0f, kagCrouch = 0.0f;
+    // Удар отростком: при атаке сущности или взмахе в воздух один из отростков хлещет вперёд через плечо
+    private static final float KAG_STRIKE_TIME = 0.62f;
+    private static float kagStrikeAge = 10.0f;
+    private static int kagStrikeSide = 1;
+    private static boolean kagLastSwing = false;
+    private static int kagLastSwingTicks = 0;
 
     /**
-     * Форма щупалец в системе корпуса (начало — шея, +Y вверх, +Z назад от спины):
-     * {корень xyz, контрольная 1 xyz, контрольная 2 xyz, кончик xyz, фаза, толщина}.
+     * Один отросток в системе корпуса (начало — шея, +Y к голове, +Z назад от спины, ±X — стороны).
+     * Форма задана не точками, а углами направления вдоль длины: разворот в сторону (yaw) и подъём (pitch)
+     * плавно меняются от корня к кончику, кончик загибается крюком (curl). Волна, бегущая по этим углам,
+     * даёт змеиное извивание без растяжения — длина звеньев всегда одна и та же.
      */
-    private static float[][] kaguneSpec(int style) {
+    private record Tendril(float rx, float ry, float rz, float yaw0, float yaw1, float pitch0, float pitch1,
+                           float curl, float length, float thick, float phase) {}
+
+    private static Tendril[] kaguneSpec(int style) {
         return switch (style) {
-            case 2 -> new float[][]{ // Двойные: два мощных хвоста загибаются над плечами
-                    { 0.06f, -0.52f, 0.13f,   0.30f, -0.72f, 0.65f,   0.66f,  0.25f, 1.00f,   0.48f,  1.05f, 0.45f, 0.0f, 0.105f},
-                    {-0.06f, -0.52f, 0.13f,  -0.30f, -0.72f, 0.65f,  -0.66f,  0.25f, 1.00f,  -0.48f,  1.05f, 0.45f, 2.3f, 0.105f}
+            case 2 -> new Tendril[]{ // Двойные: два мощных хвоста скорпионом загибаются над плечами
+                    new Tendril( 0.11f, -0.56f, 0.12f,  20f,  56f, -14f, 66f, 70f, 2.60f, 0.150f, 0.0f),
+                    new Tendril(-0.11f, -0.56f, 0.12f, -20f, -56f, -14f, 66f, 70f, 2.60f, 0.150f, 2.4f)
             };
-            case 3 -> new float[][]{ // Осколки: четыре кристаллических луча веером
-                    { 0.08f, -0.28f, 0.13f,   0.40f, -0.10f, 0.35f,   0.85f,  0.22f, 0.50f,   1.30f,  0.48f, 0.50f, 0.0f, 0.060f},
-                    {-0.08f, -0.28f, 0.13f,  -0.40f, -0.10f, 0.35f,  -0.85f,  0.22f, 0.50f,  -1.30f,  0.48f, 0.50f, 1.6f, 0.060f},
-                    { 0.07f, -0.46f, 0.13f,   0.35f, -0.52f, 0.40f,   0.75f, -0.52f, 0.62f,   1.15f, -0.38f, 0.72f, 3.1f, 0.055f},
-                    {-0.07f, -0.46f, 0.13f,  -0.35f, -0.52f, 0.40f,  -0.75f, -0.52f, 0.62f,  -1.15f, -0.38f, 0.72f, 4.4f, 0.055f}
+            case 3 -> new Tendril[]{ // Осколки: четыре кристаллических луча широким веером
+                    new Tendril( 0.11f, -0.34f, 0.12f,  34f,  72f,   6f, 34f,  0f, 1.70f, 0.062f, 0.0f),
+                    new Tendril(-0.11f, -0.34f, 0.12f, -34f, -72f,   6f, 34f,  0f, 1.70f, 0.062f, 1.6f),
+                    new Tendril( 0.09f, -0.50f, 0.12f,  28f,  64f, -24f, -6f,  0f, 1.55f, 0.056f, 3.1f),
+                    new Tendril(-0.09f, -0.50f, 0.12f, -28f, -64f, -24f, -6f,  0f, 1.55f, 0.056f, 4.4f)
             };
-            case 4 -> new float[][]{ // Хвост: один тяжёлый позвоночный хвост с лезвием
-                    { 0.00f, -0.66f, 0.12f,   0.00f, -1.05f, 0.70f,   0.28f, -0.55f, 1.45f,   0.10f,  0.35f, 1.75f, 0.0f, 0.130f}
+            case 4 -> new Tendril[]{ // Хвост: один тяжёлый позвоночный хвост с лезвием
+                    new Tendril( 0.00f, -0.68f, 0.12f,   0f,   0f, -34f, 42f, 58f, 2.40f, 0.170f, 0.0f)
             };
-            default -> new float[][]{ // Щупальца: четыре гибких отростка из поясницы
-                    { 0.07f, -0.46f, 0.13f,   0.30f, -0.40f, 0.50f,   0.80f,  0.05f, 0.80f,   1.05f,  0.70f, 0.55f, 0.0f, 0.078f},
-                    {-0.07f, -0.46f, 0.13f,  -0.30f, -0.40f, 0.50f,  -0.80f,  0.05f, 0.80f,  -1.05f,  0.70f, 0.55f, 1.7f, 0.078f},
-                    { 0.05f, -0.56f, 0.13f,   0.22f, -0.75f, 0.55f,   0.75f, -0.70f, 0.95f,   1.15f, -0.30f, 0.85f, 3.1f, 0.066f},
-                    {-0.05f, -0.56f, 0.13f,  -0.22f, -0.75f, 0.55f,  -0.75f, -0.70f, 0.95f,  -1.15f, -0.30f, 0.85f, 4.4f, 0.066f}
+            default -> new Tendril[]{ // Ринкаку: четыре широких отростка — верхняя пара дугой вверх, нижняя веером в стороны
+                    new Tendril( 0.13f, -0.50f, 0.12f,  22f,  64f,  -8f, 62f, 46f, 2.45f, 0.112f, 0.0f),
+                    new Tendril(-0.13f, -0.50f, 0.12f, -22f, -64f,  -8f, 62f, 46f, 2.45f, 0.112f, 1.9f),
+                    new Tendril( 0.10f, -0.63f, 0.12f,  26f,  78f, -22f, 12f, 32f, 2.20f, 0.096f, 3.3f),
+                    new Tendril(-0.10f, -0.63f, 0.12f, -26f, -78f, -22f, 12f, 32f, 2.20f, 0.096f, 4.6f)
             };
         };
     }
 
-    /** Поза покоя: «дыхание», бегущая волна; при росте щупальце выстреливает из корня с пружинкой. */
-    private static void kaguneRestPose(float[] tn, int style, float timeSec, float grow, float[][] out) {
-        float ph = tn[12];
-        float sway = style == 4 ? 2.6f : 1.0f;
-        float[] root = {tn[0], tn[1], tn[2]};
-        float[] c1 = {tn[3] + (float) Math.sin(timeSec * 0.8f + ph) * 0.03f, tn[4], tn[5]};
-        float[] c2 = {
-                tn[6] + (float) Math.sin(timeSec * 1.2f + ph) * 0.10f * sway,
-                tn[7] + (float) Math.cos(timeSec * 0.9f + ph) * 0.08f,
-                tn[8] + (float) Math.sin(timeSec * 0.7f + ph) * 0.06f};
-        float[] tip = {
-                tn[9] + (float) Math.sin(timeSec * 0.95f + ph * 1.3f) * 0.16f * sway,
-                tn[10] + (float) Math.sin(timeSec * 1.35f + ph) * 0.14f,
-                tn[11] + (float) Math.cos(timeSec * 0.8f + ph) * 0.10f};
-        float g = Math.max(0.0f, easeOutBack(grow));
-        for (int i = 0; i < KAG_PTS; i++) {
-            float t = i / (float) (KAG_PTS - 1);
-            float[] p = cubicBezier(root, c1, c2, tip, t);
-            float wave = (float) Math.sin(timeSec * 3.1f - t * 5.0f + ph) * 0.045f * t;
-            out[i][0] = root[0] + (p[0] + wave - root[0]) * g;
-            out[i][1] = root[1] + (p[1] + wave * 0.6f - root[1]) * g;
-            out[i][2] = root[2] + (p[2] - root[2]) * g;
+    /**
+     * Поза-цель: углы направления меняются вдоль длины, по ним бежит волна от корня к кончику.
+     * motion — бег (волна чаще, отростки чуть прижаты назад), water — вода (волна шире и медленнее,
+     * как у угря), swim — горизонтальная поза плавания и ползания (отростки вытягиваются вдоль тела назад).
+     * При появлении отросток «выстреливает» из спины: длина звеньев растёт с пружинкой.
+     */
+    private static void kaguneRestPose(Tendril td, double phase, float grow, float motion, float water, float swim,
+                                       float crouch, float strike, float aimPitch, float[][] out) {
+        float calm = (1.0f - 0.30f * crouch) * (1.0f - 0.75f * strike);
+        float ampP = MathHelper.lerp(water, MathHelper.lerp(motion, 22.0f, 17.0f), MathHelper.lerp(motion, 34.0f, 28.0f)) * calm;
+        float ampY = MathHelper.lerp(water, MathHelper.lerp(motion, 26.0f, 19.0f), MathHelper.lerp(motion, 38.0f, 30.0f)) * calm;
+        float k = (float) (Math.PI * 2.0) * MathHelper.lerp(water, 0.75f, 1.05f);
+        float spread = 1.0f - 0.14f * crouch;
+        float yaw0 = td.yaw0() * MathHelper.lerp(swim, 1.0f, 0.75f) * spread;
+        float yaw1 = td.yaw1() * MathHelper.lerp(swim, 1.0f - 0.10f * motion, 0.50f) * spread;
+        float breathe = 6.0f * (float) Math.sin(phase * 0.31 + td.phase() * 0.5f);
+        float pitch0 = MathHelper.lerp(swim, td.pitch0(), -35.0f);
+        float pitch1 = MathHelper.lerp(swim, td.pitch1() - 14.0f * motion - 16.0f * crouch + breathe, -86.0f);
+        float curl = td.curl() * (1.0f - swim) * (1.0f - 0.35f * motion);
+        if (strike > 0.0f) {
+            // Выпад: отросток поднимается над плечом и бьёт вперёд, туда, куда смотрит игрок.
+            // Конец уводим чуть в сторону от головы — удар идёт мимо неё, а не сквозь
+            float side = Math.signum(td.yaw1()) == 0.0f ? 1.0f : Math.signum(td.yaw1());
+            float aim = MathHelper.clamp(172.0f + 0.7f * aimPitch, 130.0f, 225.0f);
+            // Центральный хвост бьёт со стороны, иначе он прошёл бы сквозь голову
+            boolean center = Math.abs(td.rx()) < 0.02f;
+            pitch0 = MathHelper.lerp(strike, pitch0, 58.0f);
+            pitch1 = MathHelper.lerp(strike, pitch1, aim);
+            yaw0 = MathHelper.lerp(strike, yaw0, center ? side * 34.0f : yaw0 * 0.55f);
+            yaw1 = MathHelper.lerp(strike, yaw1, side * (center ? 34.0f : 16.0f));
+            curl = MathHelper.lerp(strike, curl, 8.0f);
         }
+        float g = Math.max(0.02f, easeOutBack(grow));
+        float seg = td.length() * g / (KAG_PTS - 1);
+        float deg = (float) (Math.PI / 180.0);
+        float x = td.rx(), y = td.ry(), z = td.rz();
+        out[0][0] = x; out[0][1] = y; out[0][2] = z;
+        for (int i = 0; i < KAG_PTS - 1; i++) {
+            float t = (i + 0.5f) / (KAG_PTS - 1);
+            float e = t * t * (3.0f - 2.0f * t);
+            float hook = MathHelper.clamp((t - 0.5f) / 0.5f, 0.0f, 1.0f);
+            hook = hook * hook * (3.0f - 2.0f * hook);
+            float env = 0.22f + 0.78f * t;
+            double tk = t * k;
+            float wP = (float) (Math.sin(phase - tk + td.phase())
+                    + 0.35 * Math.sin(phase * 1.87 - tk * 1.6 + td.phase() * 2.3));
+            float wY = (float) (Math.sin(phase * 0.83 - tk * 0.92 + td.phase() * 1.7 + 1.1)
+                    + 0.30 * Math.sin(phase * 1.53 - tk * 1.4 + td.phase() * 0.7));
+            float pitch = (pitch0 + (pitch1 - pitch0) * e + curl * hook + ampP * env * wP) * deg;
+            float yaw = (yaw0 + (yaw1 - yaw0) * e + ampY * env * wY) * deg;
+            float cp = (float) Math.cos(pitch);
+            // В выпаде конец перехлёстывает через плечо вперёд, но остаётся на своей стороне от головы
+            float cpx = cp + strike * (Math.abs(cp) - cp);
+            x += (float) Math.sin(yaw) * cpx * seg;
+            y += (float) Math.sin(pitch) * seg;
+            z += (float) Math.cos(yaw) * cp * seg;
+            out[i + 1][0] = x; out[i + 1][1] = y; out[i + 1][2] = z;
+        }
+    }
+
+    /** Система корпуса для кагуне — как у модели игрока, вместе с наклоном в плавании и ползании. */
+    private static Matrix4f kaguneFrame(ClientPlayerEntity player, Body body, float tickDelta) {
+        MatrixStack local = new MatrixStack();
+        float lean = player.getLeaningPitch(tickDelta);
+        if (lean > 0.0f) {
+            // Повтор PlayerEntityRenderer.setupTransforms: поворот корпуса, наклон вперёд, сдвиг позы плавания
+            local.scale(body.scale(), body.scale(), body.scale());
+            local.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - body.bodyYaw()));
+            float target = player.isTouchingWater() ? -90.0f - player.getPitch(tickDelta) : -90.0f;
+            local.multiply(RotationAxis.POSITIVE_X.rotationDegrees(MathHelper.lerp(lean, 0.0f, target)));
+            if (player.isInSwimmingPose()) local.translate(0.0f, -1.0f, 0.3f);
+            local.translate(0.0f, NECK_Y, 0.0f);
+        } else {
+            anchorBodyTop(local, new Body(0.0, 0.0, 0.0, body.bodyYaw(), body.headYaw(), body.headPitch(),
+                    body.sneak(), body.scale(), body.helmet(), body.chest()));
+        }
+        return new Matrix4f(local.peek().getPositionMatrix());
     }
 
     private static void renderKaguneWorld(MatrixStack matrices, ClientPlayerEntity player, Body body, int style,
                                           float grow, float dt, float timeSec, float tickDelta) {
-        float[][] spec = kaguneSpec(style);
+        Tendril[] spec = kaguneSpec(style);
         int n = spec.length;
 
-        // Система корпуса (поворот, присяд, масштаб) → смещение от ног по осям мира
-        MatrixStack local = new MatrixStack();
-        anchorBodyTop(local, new Body(0.0, 0.0, 0.0, body.bodyYaw(), body.headYaw(), body.headPitch(),
-                body.sneak(), body.scale(), body.helmet(), body.chest()));
-        Matrix4f bodyM = local.peek().getPositionMatrix();
+        // Система корпуса (поворот, присяд, плавание, масштаб) → смещение от ног по осям мира
+        Matrix4f bodyM = kaguneFrame(player, body, tickDelta);
         Matrix4f bodyInv = new Matrix4f(bodyM).invert();
 
         double wx = MathHelper.lerp(tickDelta, player.prevX, player.getX());
@@ -1086,7 +1498,7 @@ public final class CosmeticsRenderer {
         double wz = MathHelper.lerp(tickDelta, player.prevZ, player.getZ());
         boolean reset = !kagHasLast || kagSimStyle != style || kagPos.length != n;
         if (!reset) {
-            // Игрок сдвинулся — точки остаются на месте в мире, поэтому щупальца тянутся следом
+            // Игрок сдвинулся — точки остаются на месте в мире, поэтому отростки тянутся следом
             float sx = (float) (wx - kagLastX), sy = (float) (wy - kagLastY), sz = (float) (wz - kagLastZ);
             if (sx * sx + sy * sy + sz * sz > 16.0f) {
                 reset = true;
@@ -1097,7 +1509,7 @@ public final class CosmeticsRenderer {
                     }
                 }
                 // Скорость корпуса (сглаженная): внутреннее трение считается относительно неё,
-                // а встречный воздух — относительно мира, поэтому на бегу кончики плавно тянутся назад
+                // а встречный воздух и вода — относительно мира, поэтому на бегу кончики тянутся назад
                 float inv = 1.0f / Math.max(0.004f, dt);
                 float k = 1.0f - (float) Math.exp(-12.0f * dt);
                 kagBodyVX += (sx * inv - kagBodyVX) * k;
@@ -1108,11 +1520,49 @@ public final class CosmeticsRenderer {
         kagLastX = wx; kagLastY = wy; kagLastZ = wz;
         kagHasLast = true;
 
+        // Состояние: бег, вода, горизонтальная поза — всё плавно, без щелчков при смене
+        float lean = MathHelper.clamp(player.getLeaningPitch(tickDelta), 0.0f, 1.0f);
+        float waterT = player.isSubmergedInWater() ? 1.0f : (player.isTouchingWater() ? 0.55f : 0.0f);
+        float vy2 = waterT > 0.0f ? kagBodyVY * kagBodyVY : 0.0f;
+        float speed = (float) Math.sqrt(kagBodyVX * kagBodyVX + kagBodyVZ * kagBodyVZ + vy2);
+        if (reset) {
+            kagSwim = lean;
+            kagWater = waterT;
+            kagMotion = 0.0f;
+        } else {
+            float ke = 1.0f - (float) Math.exp(-3.5f * dt);
+            kagSwim += (lean - kagSwim) * (1.0f - (float) Math.exp(-7.0f * dt));
+            kagWater += (waterT - kagWater) * ke;
+            kagMotion += (MathHelper.clamp(speed / 5.6f, 0.0f, 1.0f) - kagMotion) * ke;
+        }
+        kagCrouch += ((body.sneak() ? 1.0f : 0.0f) - kagCrouch) * (1.0f - (float) Math.exp(-6.0f * dt));
+
+        // Удар: новый взмах рукой по сущности или в воздух (копание блоков отростки не трогает)
+        boolean swing = player.handSwinging;
+        int swingTicks = player.handSwingTicks;
+        if (swing && (!kagLastSwing || swingTicks < kagLastSwingTicks) && kagStrikeAge > 0.30f && kagSwim < 0.3f) {
+            HitResult aimed = MinecraftClient.getInstance().crosshairTarget;
+            if (aimed == null || aimed.getType() != HitResult.Type.BLOCK) {
+                kagStrikeAge = 0.0f;
+                kagStrikeSide = -kagStrikeSide;
+            }
+        }
+        kagLastSwing = swing;
+        kagLastSwingTicks = swing ? swingTicks : 0;
+        kagStrikeAge = Math.min(10.0f, kagStrikeAge + dt);
+        float strikeEnv = kaguneStrikeEnvelope(kagStrikeAge / KAG_STRIKE_TIME);
+        float[] strikeW = kaguneStrikeWeights(style, n, kagStrikeSide);
+
+        // Частота волны: в покое медленно «дышат», на бегу живее, в воде — широкие плавные гребки
+        float freq = MathHelper.lerp(kagWater, MathHelper.lerp(kagMotion, 1.55f, 2.6f), MathHelper.lerp(kagMotion, 1.1f, 3.2f));
+        kagPhase += dt * freq;
+
         float[][][] targets = new float[n][KAG_PTS][3];
         float[][] rest = new float[KAG_PTS][3];
         Vector3f v = new Vector3f();
         for (int k = 0; k < n; k++) {
-            kaguneRestPose(spec[k], style, timeSec, grow, rest);
+            kaguneRestPose(spec[k], kagPhase, grow, kagMotion, kagWater, kagSwim, kagCrouch,
+                    strikeEnv * strikeW[k], body.headPitch(), rest);
             for (int i = 0; i < KAG_PTS; i++) {
                 v.set(rest[i][0], rest[i][1], rest[i][2]);
                 bodyM.transformPosition(v);
@@ -1129,14 +1579,43 @@ public final class CosmeticsRenderer {
             kagBodyVX = kagBodyVY = kagBodyVZ = 0.0f;
             kagSimStyle = style;
         } else {
-            float floor = player.isOnGround() ? 0.05f : -3.0f;
-            simulateKagune(targets, bodyInv, bodyM, style, dt, floor);
+            float floor = player.isOnGround() ? 0.04f : -3.0f;
+            float[] boost = new float[n];
+            for (int k = 0; k < n; k++) boost[k] = strikeEnv * strikeW[k];
+            simulateKagune(targets, bodyInv, bodyM, kaguneParams(style), kagWater, dt, floor, boost);
         }
 
         matrices.push();
         matrices.translate(body.x(), body.y(), body.z());
-        drawKagune(matrices, kagPos, spec, style, grow, timeSec);
+        float[] eye = {(float) -body.x(), (float) -body.y(), (float) -body.z()};
+        drawKagune(matrices, kagPos, spec, style, grow, timeSec, eye);
         matrices.pop();
+    }
+
+    /** Огибающая выпада 0..1: резкий вынос (пик на 28%), короткое удержание и плавный возврат. */
+    private static float kaguneStrikeEnvelope(float x) {
+        if (x <= 0.0f || x >= 1.0f) return 0.0f;
+        if (x < 0.28f) {
+            float a = x / 0.28f;
+            return a * a * (3.0f - 2.0f * a);
+        }
+        if (x < 0.42f) return 1.0f;
+        float b = (x - 0.42f) / 0.58f;
+        return 1.0f - b * b * (3.0f - 2.0f * b);
+    }
+
+    /** Кто бьёт: верхние отростки по очереди (остальные подтягиваются следом), осколки — веером, хвост — жалом. */
+    private static float[] kaguneStrikeWeights(int style, int n, int side) {
+        float[] w = new float[n];
+        if (style == 4 || n == 1) {
+            java.util.Arrays.fill(w, 1.0f);
+        } else if (style == 3) {
+            for (int k = 0; k < n; k++) w[k] = k < 2 ? 0.75f : 0.35f;
+        } else {
+            int main = side > 0 ? 0 : 1;
+            for (int k = 0; k < n; k++) w[k] = k == main ? 1.0f : (k < 2 ? 0.12f : 0.22f);
+        }
+        return w;
     }
 
     /**
@@ -1145,87 +1624,100 @@ public final class CosmeticsRenderer {
      */
     private static float[] kaguneParams(int style) {
         return switch (style) {
-            case 2 -> new float[]{1100f, 110f, 0.50f, 0.60f, 0.20f, 2.6f, 0.9f};   // Двойные: мощные и упругие
-            case 3 -> new float[]{1700f, 340f, 0.68f, 0.72f, 0.38f, 0.8f, 0.5f};   // Осколки: жёсткие кристаллы
-            case 4 -> new float[]{820f, 48f, 0.38f, 0.50f, 0.09f, 4.2f, 1.3f};     // Хвост: тяжёлый, хлёсткий
-            default -> new float[]{900f, 72f, 0.45f, 0.58f, 0.13f, 2.0f, 1.1f};   // Щупальца: гибкие, живые
+            case 2 -> new float[]{1250f, 100f, 0.48f, 0.62f, 0.18f, 1.9f, 0.8f};   // Двойные: мощные и упругие
+            case 3 -> new float[]{1700f, 320f, 0.66f, 0.72f, 0.36f, 0.7f, 0.5f};   // Осколки: жёсткие кристаллы
+            case 4 -> new float[]{900f, 46f, 0.38f, 0.50f, 0.08f, 3.0f, 1.1f};     // Хвост: тяжёлый, хлёсткий
+            default -> new float[]{980f, 62f, 0.42f, 0.56f, 0.11f, 1.5f, 0.9f};   // Ринкаку: гибкие, живые
         };
     }
 
     /**
-     * Цепочка на силах с ограничением длины звеньев. Каждая точка тянется к «форме» — позе, приложенной
-     * к уже посчитанному соседу ближе к корню, — поэтому изгиб от поворота корпуса бежит волной к кончику,
-     * как у хлыста. Слабое притяжение к абсолютной позе не даёт форме «уплыть». Точки не заходят
-     * внутрь корпуса и под ноги.
+     * Цепочка на силах + «следование за лидером» с поправкой скорости (DFTL). Каждая точка тянется к форме
+     * позы, приложенной к соседу ближе к корню, — изгиб от поворота корпуса бежит к кончику волной, как у
+     * хлыста; длина звеньев не меняется, а поправка скорости гасит дрожь от ограничений. Корень и первое
+     * звено закреплены в спине. В воде вместо тяжести — лёгкая плавучесть, сильное сопротивление и мягкая
+     * упругость. Точки не заходят в корпус, голову и под ноги.
      */
-    private static void simulateKagune(float[][][] targets, Matrix4f bodyInv, Matrix4f bodyM, int style,
-                                       float dt, float floor) {
-        float[] pr = kaguneParams(style);
-        float kRoot = pr[0], kTip = pr[1], zeta = pr[2], absRoot = pr[3], absTip = pr[4], grav = pr[5], air = pr[6];
-        int steps = Math.max(1, Math.min(9, (int) Math.ceil(dt * 180.0f)));
-        float h = dt / steps;
+    private static void simulateKagune(float[][][] targets, Matrix4f bodyInv, Matrix4f bodyM, float[] pr,
+                                       float water, float dt, float floor, float[] boost) {
+        float soft = MathHelper.lerp(water, 1.0f, 0.55f);
+        float kRoot = pr[0] * soft, kTip = pr[1] * soft;
+        float zeta = MathHelper.lerp(water, pr[2], 0.34f);
+        float absRoot = pr[3], absTip = MathHelper.lerp(water, pr[4], pr[4] * 0.6f);
+        float grav = MathHelper.lerp(water, pr[5], -0.45f);
+        float drag = MathHelper.lerp(water, pr[6], 5.0f);
+        int steps = Math.max(1, Math.min(10, (int) Math.ceil(dt * 200.0f)));
+        float h = dt / steps, invH = 1.0f / h;
         float[] bodyV = {kagBodyVX, kagBodyVY, kagBodyVZ};
         float[][] next = new float[KAG_PTS][3];
+        float[][] corr = new float[KAG_PTS][3];
         float[] restLen = new float[KAG_PTS];
+        float[] kk = new float[KAG_PTS], cc = new float[KAG_PTS], aw = new float[KAG_PTS];
+        for (int i = 2; i < KAG_PTS; i++) {
+            float t = i / (float) (KAG_PTS - 1);
+            kk[i] = MathHelper.lerp((float) Math.pow(t, 0.7), kRoot, kTip);
+            cc[i] = 2.0f * zeta * (float) Math.sqrt(kk[i]);
+            aw[i] = MathHelper.lerp(t, absRoot, absTip);
+        }
         Vector3f tmp = new Vector3f();
 
         for (int k = 0; k < targets.length; k++) {
-            float[][] tg = targets[k];
+            float[][] tg = targets[k], p = kagPos[k], vel = kagVel[k];
+            // Выпад: отросток на время удара становится упругим, как хлыст, и догоняет позу быстрее
+            float bst = boost == null ? 0.0f : boost[k];
+            float kMul = 1.0f + 2.6f * bst;
+            float cMul = (float) Math.sqrt(kMul);
             for (int i = 1; i < KAG_PTS; i++) {
                 float rx = tg[i][0] - tg[i - 1][0], ry = tg[i][1] - tg[i - 1][1], rz = tg[i][2] - tg[i - 1][2];
                 restLen[i] = (float) Math.sqrt(rx * rx + ry * ry + rz * rz);
             }
-            float[][] p = kagPos[k], vel = kagVel[k];
             for (int s = 0; s < steps; s++) {
-                System.arraycopy(tg[0], 0, p[0], 0, 3);
-                System.arraycopy(bodyV, 0, vel[0], 0, 3);
-                System.arraycopy(tg[0], 0, next[0], 0, 3);
-
-                for (int i = 1; i < KAG_PTS; i++) {
-                    float t = i / (float) (KAG_PTS - 1);
-                    float kk = MathHelper.lerp((float) Math.pow(t, 0.8), kRoot, kTip);
-                    float w = (float) Math.sqrt(kk);
-                    float c = 2.0f * zeta * w;
-                    float absW = MathHelper.lerp(t, absRoot, absTip);
+                for (int i = 0; i < 2; i++) {
+                    System.arraycopy(tg[i], 0, p[i], 0, 3);
+                    System.arraycopy(tg[i], 0, next[i], 0, 3);
+                    System.arraycopy(bodyV, 0, vel[i], 0, 3);
+                }
+                for (int i = 2; i < KAG_PTS; i++) {
                     for (int a = 0; a < 3; a++) {
                         float shape = p[i - 1][a] + (tg[i][a] - tg[i - 1][a]);
-                        float goal = shape + (tg[i][a] - shape) * absW;
-                        float acc = kk * (goal - p[i][a]) - c * (vel[i][a] - bodyV[a]) - air * vel[i][a];
+                        float goal = shape + (tg[i][a] - shape) * MathHelper.lerp(bst, aw[i], 0.85f);
+                        float acc = kk[i] * kMul * (goal - p[i][a]) - cc[i] * cMul * (vel[i][a] - bodyV[a]) - drag * vel[i][a];
                         if (a == 1) acc -= grav;
                         vel[i][a] += acc * h;
                         next[i][a] = p[i][a] + vel[i][a] * h;
                     }
                 }
 
-                // Длина звеньев как у позы: щупальце гнётся, но не растягивается
-                for (int i = 1; i < KAG_PTS; i++) {
+                // Длина звеньев как у позы: отросток гнётся, но не тянется; поправки запоминаем для DFTL
+                for (int i = 2; i < KAG_PTS; i++) {
                     float dx = next[i][0] - next[i - 1][0], dy = next[i][1] - next[i - 1][1], dz = next[i][2] - next[i - 1][2];
                     float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-                    if (len < 1e-5f) continue;
+                    if (len < 1e-5f) { corr[i][0] = corr[i][1] = corr[i][2] = 0.0f; continue; }
                     float f = restLen[i] / len;
-                    next[i][0] = next[i - 1][0] + dx * f;
-                    next[i][1] = next[i - 1][1] + dy * f;
-                    next[i][2] = next[i - 1][2] + dz * f;
+                    float nx = next[i - 1][0] + dx * f, ny = next[i - 1][1] + dy * f, nz = next[i - 1][2] + dz * f;
+                    corr[i][0] = nx - next[i][0]; corr[i][1] = ny - next[i][1]; corr[i][2] = nz - next[i][2];
+                    next[i][0] = nx; next[i][1] = ny; next[i][2] = nz;
                 }
 
-                // Столкновения: корпус и ноги (в системе тела — коробка перед спиной) и земля под ногами
+                // Столкновения: корпус с руками и ногами, голова (в системе тела) и земля под ногами
                 for (int i = 2; i < KAG_PTS; i++) {
                     tmp.set(next[i][0], next[i][1], next[i][2]);
                     bodyInv.transformPosition(tmp);
-                    if (tmp.z < 0.15f && tmp.z > -0.20f && Math.abs(tmp.x) < 0.33f && tmp.y < 0.10f && tmp.y > -1.45f) {
-                        tmp.z = 0.15f;
+                    boolean hit = pushOutOfBox(tmp, -0.40f, 0.40f, -1.45f, 0.02f, -0.19f, 0.15f);
+                    hit |= pushOutOfBox(tmp, -0.27f, 0.27f, 0.0f, 0.52f, -0.27f, 0.27f);
+                    if (hit) {
                         bodyM.transformPosition(tmp);
                         next[i][0] = tmp.x; next[i][1] = tmp.y; next[i][2] = tmp.z;
                     }
                     if (next[i][1] < floor) next[i][1] = floor;
                 }
 
-                // Скорость по фактическому сдвигу (поправки ограничений гасятся, а не разгоняют цепочку)
-                float invH = 1.0f / h;
-                for (int i = 1; i < KAG_PTS; i++) {
+                // Скорость по фактическому сдвигу минус поправка следующего звена: цепочка не дрожит
+                for (int i = 2; i < KAG_PTS; i++) {
                     for (int a = 0; a < 3; a++) {
-                        float moved = (next[i][a] - p[i][a]) * invH;
-                        vel[i][a] = vel[i][a] + (moved - vel[i][a]) * 0.85f;
+                        float vv = (next[i][a] - p[i][a]) * invH;
+                        if (i < KAG_PTS - 1) vv -= 0.9f * corr[i + 1][a] * invH;
+                        vel[i][a] = vv;
                         p[i][a] = next[i][a];
                     }
                 }
@@ -1233,48 +1725,89 @@ public final class CosmeticsRenderer {
         }
     }
 
-    private static float kaguneRadius(int style, float thick, float t, float grow) {
-        float g = 0.35f + 0.65f * MathHelper.clamp(grow, 0.0f, 1.0f);
-        float base = switch (style) {
-            case 2 -> (1.0f - 0.80f * t) * (1.0f + 0.16f * (float) Math.abs(Math.sin(t * Math.PI * 10.0)));
-            case 3 -> 0.42f * (1.0f - 0.75f * t);
-            case 4 -> (1.0f - 0.68f * t) * (1.0f + 0.20f * (float) Math.abs(Math.sin(t * Math.PI * 12.0)));
-            default -> (1.0f - 0.86f * (float) Math.pow(t, 0.9)) * (1.0f + 0.25f * (float) Math.exp(-t * 12.0));
-        };
-        return thick * base * g + 0.006f;
+    /** Выталкивание точки из коробки по кратчайшей оси; наружу через спину — с приоритетом. */
+    private static boolean pushOutOfBox(Vector3f p, float x0, float x1, float y0, float y1, float z0, float z1) {
+        if (p.x <= x0 || p.x >= x1 || p.y <= y0 || p.y >= y1 || p.z <= z0 || p.z >= z1) return false;
+        float back = (z1 - p.z) * 0.7f, front = p.z - z0;
+        float right = x1 - p.x, left = p.x - x0, up = y1 - p.y, down = p.y - y0;
+        float m = Math.min(Math.min(back, front), Math.min(Math.min(right, left), Math.min(up, down)));
+        if (m == back) p.z = z1;
+        else if (m == right) p.x = x1;
+        else if (m == left) p.x = x0;
+        else if (m == front) p.z = z0;
+        else if (m == up) p.y = y1;
+        else p.y = y0;
+        return true;
     }
 
-    private static void drawKagune(MatrixStack matrices, float[][][] chains, float[][] spec, int style, float grow, float timeSec) {
+    /** Частота «чешуек» вдоль отростка; 0 — гладкий (кристаллы). */
+    private static float kaguneBands(int style) {
+        return switch (style) {
+            case 2 -> 17.0f;
+            case 3 -> 0.0f;
+            case 4 -> 13.0f;
+            default -> 15.0f;
+        };
+    }
+
+    /** Толщина: наплыв у корня, долгое сужение и чешуйки внахлёст (у переднего края каждая чуть толще). */
+    private static float kaguneRadius(int style, float thick, float t, float grow) {
+        float g = 0.35f + 0.65f * MathHelper.clamp(grow, 0.0f, 1.0f);
+        float bands = kaguneBands(style);
+        float bulge = 1.0f;
+        if (bands > 0.0f) {
+            float sp = t * bands - (float) Math.floor(t * bands);
+            bulge = 1.0f + 0.11f * (1.0f - sp) * (1.0f - sp);
+        }
+        float base = switch (style) {
+            case 2 -> (1.0f - 0.80f * (float) Math.pow(t, 1.1)) * (1.0f + 0.32f * (float) Math.exp(-t * 9.0));
+            case 3 -> 0.42f * (1.0f - 0.75f * t);
+            case 4 -> (1.0f - 0.70f * t) * (1.0f + 0.26f * (float) Math.exp(-t * 8.0));
+            default -> (1.0f - 0.84f * (float) Math.pow(t, 0.95)) * (1.0f + 0.36f * (float) Math.exp(-t * 10.0));
+        };
+        return thick * base * bulge * g + 0.008f;
+    }
+
+    /**
+     * eye — положение камеры в координатах цепочек (для мягкого контурного света), null — без него (превью).
+     */
+    private static void drawKagune(MatrixStack matrices, float[][][] chains, Tendril[] spec, int style, float grow,
+                                   float timeSec, float[] eye) {
         int col = SnowlessClient.CONFIG.getKaguneColor();
         int r = (col >> 16) & 0xFF, g = (col >> 8) & 0xFF, b = col & 0xFF;
-        int sides = Math.max(6, SnowlessClient.CONFIG.getQualitySegments(10));
+        int sides = Math.max(8, SnowlessClient.CONFIG.getQualitySegments(12));
         Matrix4f m = matrices.peek().getPositionMatrix();
+        float bands = kaguneBands(style);
 
         int n = chains.length;
         float[][][] smooth = new float[n][][];
         float[][] radii = new float[n][];
         for (int k = 0; k < n; k++) {
-            smooth[k] = smoothChain(chains[k], 3);
+            smooth[k] = smoothChain(chains[k], 4);
             radii[k] = new float[smooth[k].length];
             for (int j = 0; j < smooth[k].length; j++) {
-                radii[k][j] = kaguneRadius(style, spec[k][13], j / (float) (smooth[k].length - 1), grow);
+                float t = j / (float) (smooth[k].length - 1);
+                // Живая пульсация: по отростку от корня к кончику бегут мягкие утолщения
+                float pulseR = style == 3 ? 1.0f
+                        : 1.0f + 0.07f * (float) Math.sin(t * 11.0f - timeSec * 2.6f + spec[k].phase()) * (0.4f + 0.6f * t);
+                radii[k][j] = kaguneRadius(style, spec[k].thick(), t, grow) * pulseR;
             }
         }
 
-        // Основной проход: глянцевые трубки с затенением по нормали
+        // Основной проход: чешуйчатые глянцевые трубки
         RenderSystem.depthMask(true);
         RenderSystem.defaultBlendFunc();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
         for (int k = 0; k < n; k++) {
-            float ridgeFreq = style == 2 ? 10.0f : (style == 4 ? 12.0f : 0.0f);
-            drawGlossTube(buf, m, smooth[k], radii[k], sides, r, g, b, ridgeFreq, style != 3);
+            drawKaguneTube(buf, m, smooth[k], radii[k], sides, r, g, b, bands, eye, style != 3);
+            if (style == 2 || style == 4) drawKaguneSpines(buf, m, smooth[k], radii[k], r, g, b, bands);
             if (style == 3) drawKaguneShards(buf, m, smooth[k], radii[k], r, g, b, timeSec, k);
             if (style == 4) drawTailBlade(buf, m, smooth[k], radii[k], r, g, b);
         }
         BuiltBuffer built = buf.endNullable();
         if (built != null) BufferRenderer.drawWithGlobalProgram(built);
 
-        // Аддитивное свечение к кончикам и огоньки на остриях
+        // Аддитивное свечение: оболочка с бегущими от корня импульсами, искры на остриях, «какухо» у корня
         RenderSystem.depthMask(false);
         RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
         BufferBuilder glow = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
@@ -1282,13 +1815,12 @@ public final class CosmeticsRenderer {
         float pulse = 0.75f + 0.25f * (float) Math.sin(timeSec * 3.2f);
         for (int k = 0; k < n; k++) {
             float[][] pts = smooth[k];
-            int last = pts.length - 1;
-            float[] shell = new float[pts.length];
-            for (int j = 0; j < pts.length; j++) shell[j] = radii[k][j] * 1.85f;
-            int from = Math.round(last * 0.5f);
-            drawGlowShell(glow, m, pts, shell, from, sides, hiR, hiG, hiB, Math.round(62 * pulse));
-            float[] tipP = pts[last];
-            drawOctahedron(glow, m, tipP[0], tipP[1], tipP[2], 0.030f, 0.042f, hiR, hiG, hiB, Math.round(200 * pulse));
+            drawKaguneGlow(glow, m, pts, radii[k], sides, hiR, hiG, hiB, timeSec, spec[k].phase());
+            float[] tipP = pts[pts.length - 1];
+            drawOctahedron(glow, m, tipP[0], tipP[1], tipP[2], 0.032f, 0.046f, hiR, hiG, hiB, Math.round(200 * pulse));
+            float[] root = pts[0];
+            float rr = radii[k][0];
+            drawOctahedron(glow, m, root[0], root[1], root[2], rr * 1.25f, rr * 1.4f, hiR, hiG, hiB, Math.round(70 * pulse));
         }
         if (grow < 0.999f) {
             // Вспышка в месте прорыва из спины
@@ -1351,40 +1883,60 @@ public final class CosmeticsRenderer {
         return new float[][][]{tan, nor, bin};
     }
 
-    private static void drawGlossTube(BufferBuilder buf, Matrix4f m, float[][] pts, float[] radii, int sides,
-                                      int r, int g, int b, float ridgeFreq, boolean pointedTip) {
+    /**
+     * Трубка отростка: тёмный корень → насыщенная середина → светлый кончик, чешуйки внахлёст (светлый
+     * передний край, тёмный задний), четыре продольных «жилы», мягкий диффуз, узкий блик и контурный свет.
+     */
+    private static void drawKaguneTube(BufferBuilder buf, Matrix4f m, float[][] pts, float[] radii, int sides,
+                                       int r, int g, int b, float bands, float[] eye, boolean pointedTip) {
         int count = pts.length;
         float[][][] fr = tubeFrames(pts);
-        float[][] nor = fr[1], bin = fr[2], tan = fr[0];
-        // Свет сверху-сзади: мягкий диффуз + узкий блик даёт «глянец»
+        float[][] tan = fr[0], nor = fr[1], bin = fr[2];
         float lx = 0.30f, ly = 0.86f, lz = 0.41f;
-        int dkR = darken(r, 0.38f), dkG = darken(g, 0.38f), dkB = darken(b, 0.38f);
-        int hiR = brighten(r, 0.42f), hiG = brighten(g, 0.42f), hiB = brighten(b, 0.42f);
+        int dkR = darken(r, 0.28f), dkG = darken(g, 0.28f), dkB = darken(b, 0.28f);
+        int hiR = brighten(r, 0.40f), hiG = brighten(g, 0.40f), hiB = brighten(b, 0.40f);
+        float[] cosA = new float[sides], sinA = new float[sides], groove = new float[sides];
+        for (int s = 0; s < sides; s++) {
+            double ang = Math.PI * 2.0 * s / sides;
+            cosA[s] = (float) Math.cos(ang);
+            sinA[s] = (float) Math.sin(ang);
+            groove[s] = 1.0f - 0.20f * (float) Math.pow(Math.abs(Math.cos(ang * 2.0)), 6.0);
+        }
 
         float[][][] ring = new float[count][sides][3];
         int[][][] rc = new int[count][sides][3];
         for (int j = 0; j < count; j++) {
             float t = j / (float) (count - 1);
-            float ridge = ridgeFreq > 0.0f ? (float) Math.abs(Math.sin(t * Math.PI * ridgeFreq)) : 0.0f;
-            float cr = t < 0.6f ? MathHelper.lerp(t / 0.6f, dkR, r) : MathHelper.lerp((t - 0.6f) / 0.4f, r, hiR);
-            float cg = t < 0.6f ? MathHelper.lerp(t / 0.6f, dkG, g) : MathHelper.lerp((t - 0.6f) / 0.4f, g, hiG);
-            float cb = t < 0.6f ? MathHelper.lerp(t / 0.6f, dkB, b) : MathHelper.lerp((t - 0.6f) / 0.4f, b, hiB);
-            cr += (255 - cr) * ridge * 0.22f; cg += (255 - cg) * ridge * 0.22f; cb += (255 - cb) * ridge * 0.22f;
+            float band = 1.0f;
+            if (bands > 0.0f) {
+                float sp = t * bands - (float) Math.floor(t * bands);
+                band = 0.74f + 0.38f * (1.0f - sp);
+            }
+            float cr = t < 0.55f ? MathHelper.lerp(t / 0.55f, dkR, r) : MathHelper.lerp((t - 0.55f) / 0.45f, r, hiR);
+            float cg = t < 0.55f ? MathHelper.lerp(t / 0.55f, dkG, g) : MathHelper.lerp((t - 0.55f) / 0.45f, g, hiG);
+            float cb = t < 0.55f ? MathHelper.lerp(t / 0.55f, dkB, b) : MathHelper.lerp((t - 0.55f) / 0.45f, b, hiB);
             for (int s = 0; s < sides; s++) {
-                double ang = Math.PI * 2.0 * s / sides;
-                float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-                float dx = nor[j][0] * cs + bin[j][0] * sn;
-                float dy = nor[j][1] * cs + bin[j][1] * sn;
-                float dz = nor[j][2] * cs + bin[j][2] * sn;
-                ring[j][s][0] = pts[j][0] + dx * radii[j];
-                ring[j][s][1] = pts[j][1] + dy * radii[j];
-                ring[j][s][2] = pts[j][2] + dz * radii[j];
+                float dx = nor[j][0] * cosA[s] + bin[j][0] * sinA[s];
+                float dy = nor[j][1] * cosA[s] + bin[j][1] * sinA[s];
+                float dz = nor[j][2] * cosA[s] + bin[j][2] * sinA[s];
+                float px = pts[j][0] + dx * radii[j], py = pts[j][1] + dy * radii[j], pz = pts[j][2] + dz * radii[j];
+                ring[j][s][0] = px; ring[j][s][1] = py; ring[j][s][2] = pz;
                 float dot = dx * lx + dy * ly + dz * lz;
-                float shade = 0.40f + 0.60f * Math.max(0.0f, dot * 0.5f + 0.5f);
-                float spec = (float) Math.pow(Math.max(0.0f, dot), 12.0) * 0.55f;
-                rc[j][s][0] = Math.min(255, Math.round(cr * shade + 255 * spec));
-                rc[j][s][1] = Math.min(255, Math.round(cg * shade + 255 * spec));
-                rc[j][s][2] = Math.min(255, Math.round(cb * shade + 255 * spec));
+                float shade = (0.30f + 0.70f * Math.max(0.0f, dot * 0.5f + 0.5f)) * band * groove[s];
+                float spec = (float) Math.pow(Math.max(0.0f, dot), 16.0) * 0.55f;
+                float rim = 0.0f;
+                if (eye != null) {
+                    float vx = eye[0] - px, vy = eye[1] - py, vz = eye[2] - pz;
+                    float vl = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+                    if (vl > 1e-4f) {
+                        float ndv = Math.abs(dx * vx + dy * vy + dz * vz) / vl;
+                        float f = 1.0f - ndv;
+                        rim = f * f * f * 0.75f;
+                    }
+                }
+                rc[j][s][0] = Math.min(255, Math.round(cr * shade + 255 * spec + hiR * rim));
+                rc[j][s][1] = Math.min(255, Math.round(cg * shade + 255 * spec + hiG * rim));
+                rc[j][s][2] = Math.min(255, Math.round(cb * shade + 255 * spec + hiB * rim));
             }
         }
         for (int j = 0; j < count - 1; j++) {
@@ -1396,7 +1948,7 @@ public final class CosmeticsRenderer {
         }
         // Острый кончик-конус
         int last = count - 1;
-        float len = pointedTip ? radii[last] * 4.0f : radii[last] * 1.2f;
+        float len = pointedTip ? radii[last] * 5.0f : radii[last] * 1.3f;
         float[] apex = {pts[last][0] + tan[last][0] * len, pts[last][1] + tan[last][1] * len, pts[last][2] + tan[last][2] * len};
         int[] ac = {brighten(hiR, 0.4f), brighten(hiG, 0.4f), brighten(hiB, 0.4f)};
         for (int s = 0; s < sides; s++) {
@@ -1405,24 +1957,26 @@ public final class CosmeticsRenderer {
         }
     }
 
-    private static void drawGlowShell(BufferBuilder buf, Matrix4f m, float[][] pts, float[] radii, int from, int sides,
-                                      int r, int g, int b, int alpha) {
+    /** Свечение: полупрозрачная оболочка, ярче к кончику, по ней бегут от корня импульсы света. */
+    private static void drawKaguneGlow(BufferBuilder buf, Matrix4f m, float[][] pts, float[] radii, int sides,
+                                       int r, int g, int b, float timeSec, float phase) {
         int count = pts.length;
-        if (from >= count - 1 || alpha <= 2) return;
         float[][][] fr = tubeFrames(pts);
         float[][] nor = fr[1], bin = fr[2];
         float[][] prev = null;
         int prevA = 0;
-        for (int j = from; j < count; j++) {
-            float t = (j - from) / (float) Math.max(1, count - 1 - from);
-            int a = Math.round(alpha * (float) Math.sin(t * Math.PI * 0.5));
+        for (int j = 0; j < count; j++) {
+            float t = j / (float) (count - 1);
+            float wave = 0.5f + 0.5f * (float) Math.sin(t * 16.0f - timeSec * 4.2f + phase);
+            int a = Math.round(62.0f * (0.12f + 0.88f * t * t) * (0.40f + 0.60f * wave * wave));
+            float rad = radii[j] * (1.55f + 0.25f * wave);
             float[][] cur = new float[sides][3];
             for (int s = 0; s < sides; s++) {
                 double ang = Math.PI * 2.0 * s / sides;
                 float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-                for (int c = 0; c < 3; c++) cur[s][c] = pts[j][c] + (nor[j][c] * cs + bin[j][c] * sn) * radii[j];
+                for (int c = 0; c < 3; c++) cur[s][c] = pts[j][c] + (nor[j][c] * cs + bin[j][c] * sn) * rad;
             }
-            if (prev != null) {
+            if (prev != null && (a > 1 || prevA > 1)) {
                 for (int s = 0; s < sides; s++) {
                     int s1 = (s + 1) % sides;
                     buf.vertex(m, prev[s][0], prev[s][1], prev[s][2]).color(r, g, b, prevA);
@@ -1438,11 +1992,31 @@ public final class CosmeticsRenderer {
         }
     }
 
+    /** Шипы по хребту: по одному у переднего края каждой чешуйки, наклонены к кончику. */
+    private static void drawKaguneSpines(BufferBuilder buf, Matrix4f m, float[][] pts, float[] radii,
+                                         int r, int g, int b, float bands) {
+        int count = pts.length;
+        float[][][] fr = tubeFrames(pts);
+        int sr = brighten(r, 0.30f), sg = brighten(g, 0.30f), sb = brighten(b, 0.30f);
+        for (int j = 3; j < count - 4; j++) {
+            float t0 = j / (float) (count - 1) * bands, t1 = (j + 1) / (float) (count - 1) * bands;
+            if ((int) Math.floor(t0) == (int) Math.floor(t1)) continue;
+            float t = j / (float) (count - 1);
+            float rad = radii[j];
+            float[] tn = fr[0][j], nn = fr[1][j], bn = fr[2][j];
+            float[] axis = {nn[0] * 0.82f + tn[0] * 0.57f, nn[1] * 0.82f + tn[1] * 0.57f, nn[2] * 0.82f + tn[2] * 0.57f};
+            if (!normalize(axis)) continue;
+            float[] c = {pts[j][0] + nn[0] * rad * 0.8f, pts[j][1] + nn[1] * rad * 0.8f, pts[j][2] + nn[2] * rad * 0.8f};
+            drawSpindle(buf, m, c, axis, bn, cross(axis, bn), rad * 0.15f, rad * (1.1f + 0.6f * (1.0f - t)),
+                    rad * 0.30f, rad * 0.12f, 0.0f, sr, sg, sb, 250);
+        }
+    }
+
     /** Кристаллы-осколки нанизаны на тонкий стержень и медленно поворачиваются вокруг него. */
     private static void drawKaguneShards(BufferBuilder buf, Matrix4f m, float[][] pts, float[] radii,
                                          int r, int g, int b, float timeSec, int seed) {
         float[][][] fr = tubeFrames(pts);
-        for (int j = 3; j < pts.length; j += 3) {
+        for (int j = 4; j < pts.length - 1; j += 4) {
             float t = j / (float) (pts.length - 1);
             float len = 0.17f * (1.0f - 0.55f * t) + 0.04f;
             float wide = 0.060f * (1.0f - 0.65f * t) + 0.014f;
@@ -1569,28 +2143,26 @@ public final class CosmeticsRenderer {
                     Body b = previewBody(0.58f - NECK_Y, 180.0f + yawDeg);
                     drawMannequin(matrices, b, true, true, true);
                     if (style > 0) {
-                        // Лёгкое колыхание: волна бежит от плеч к низу, как у настоящей ткани
-                        float[] ang = new float[CAPE_SEGS];
-                        for (int i = 0; i < CAPE_SEGS; i++) {
-                            float t = i / (float) (CAPE_SEGS - 1);
-                            ang[i] = Math.max(CAPE_MIN_REL, 8.0f + t * 7.0f
-                                    + (float) Math.sin(timeSec * 1.6f - t * 2.2f) * (1.5f + 4.0f * t));
-                        }
-                        renderCape(matrices, b, style, 1.0f, ang, 0.0f, (float) Math.sin(timeSec * 1.1f) * 0.05f,
-                                0.0f, timeSec);
+                        matrices.push();
+                        anchorBodyTop(matrices, b);
+                        drawCapeMesh(matrices, previewCapeGrid(timeSec), style, timeSec, CAPE_LIGHT_PREVIEW, 1.0f);
+                        matrices.pop();
                     }
                 }
                 case PREVIEW_KAGUNE -> {
-                    matrices.scale(0.54f, 0.54f, 0.54f);
-                    Body b = previewBody(0.15f - NECK_Y, 180.0f + yawDeg);
+                    // Отростки длинные и широкие — сцена мельче, чтобы веер целиком влезал в карточку
+                    matrices.scale(0.42f, 0.42f, 0.42f);
+                    Body b = previewBody(0.05f - NECK_Y, 180.0f + yawDeg);
                     drawMannequin(matrices, b, true, true, true);
                     if (style > 0) {
-                        float[][] spec = kaguneSpec(style);
+                        Tendril[] spec = kaguneSpec(style);
                         float[][][] chains = new float[spec.length][KAG_PTS][3];
-                        for (int k = 0; k < spec.length; k++) kaguneRestPose(spec[k], style, timeSec, 1.0f, chains[k]);
+                        for (int k = 0; k < spec.length; k++) {
+                            kaguneRestPose(spec[k], timeSec * 1.55, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, chains[k]);
+                        }
                         matrices.push();
                         anchorBodyTop(matrices, b);
-                        drawKagune(matrices, chains, spec, style, 1.0f, timeSec);
+                        drawKagune(matrices, chains, spec, style, 1.0f, timeSec, null);
                         matrices.pop();
                     }
                 }
@@ -1656,16 +2228,6 @@ public final class CosmeticsRenderer {
     private static float easeOutBack(float t) {
         float c = MathHelper.clamp(t, 0.0f, 1.0f) - 1.0f;
         return 1.0f + 2.70158f * c * c * c + 1.70158f * c * c;
-    }
-
-    private static float[] cubicBezier(float[] p0, float[] p1, float[] p2, float[] p3, float t) {
-        float u = 1.0f - t;
-        float b0 = u * u * u, b1 = 3.0f * u * u * t, b2 = 3.0f * u * t * t, b3 = t * t * t;
-        return new float[]{
-                p0[0] * b0 + p1[0] * b1 + p2[0] * b2 + p3[0] * b3,
-                p0[1] * b0 + p1[1] * b1 + p2[1] * b2 + p3[1] * b3,
-                p0[2] * b0 + p1[2] * b1 + p2[2] * b2 + p3[2] * b3
-        };
     }
 
     // ==================== 3D-ПРИМИТИВЫ ====================

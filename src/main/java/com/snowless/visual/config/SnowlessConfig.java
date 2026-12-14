@@ -65,7 +65,11 @@ public class SnowlessConfig {
     public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
     public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom"};
     public static final String[] KAGUNE_STYLE_NAMES = {"Без кагуне", "Щупальца", "Двойные", "Осколки", "Хвост"};
-    public static final String[] THEME_NAMES = {"Snowless", "Неон", "Закат", "Изумруд", "Багрянец", "Моно", "Золото", "Океан"};
+    public static final String[] THEME_NAMES = {"Snowless", "Неон", "Закат", "Изумруд", "Багрянец", "Моно", "Золото", "Океан", "Рябина"};
+    /** «Рябина»: морозное графитовое стекло, рябиново-алый акцент и снежно-белые эффекты — основная тема визуала. */
+    public static final int THEME_ROWAN = 8;
+    /** Версия палитры по умолчанию: при обновлении старые конфиги один раз перекрашиваются в основную тему. */
+    private static final int THEME_VERSION = 2;
 
     /**
      * Полные цветовые палитры «перекрас всего».
@@ -97,11 +101,17 @@ public class SnowlessConfig {
                     0xFFE8A23A, 0xFFFFD97A, 0xFFFFE8A8, 0xFF3A2A14, 0xFFFFD97A, 0xFFE8A23A, 0xFF1F160A, 0xFFFFD97A, 0xFFFFC148},
             {0xFF2BD9C8, 0xDC0C1416, 0xFFE8FFFD, 0xFFFF4A6E, 0xFFFFB84C, 0xFF5BE8FF, 0xFF5BE8FF, 0xFF2BD9C8,
                     0xFF45D6E8, 0xFFE0FBFF, 0xFF122E33, 0xFF2BD9C8, 0xFFE8FFFD, 0xFFFF2450, 0xFF5BE8FF, 0xFF5BE8FF,
-                    0xFF2BB6D9, 0xFF5BE8FF, 0xFFFFD452, 0xFF0E2A33, 0xFF5BE8FF, 0xFF2BD9C8, 0xFF081A20, 0xFF5BE8FF, 0xFF3AE8D9}
+                    0xFF2BB6D9, 0xFF5BE8FF, 0xFFFFD452, 0xFF0E2A33, 0xFF5BE8FF, 0xFF2BD9C8, 0xFF081A20, 0xFF5BE8FF, 0xFF3AE8D9},
+            // Рябина: алые ягоды на снегу. Акцент и «боевые» цвета — рябиновый алый, мир и эффекты — снег и иней,
+            // стекло — холодный графит с инеем, кагуне — глубокий кровавый кармин
+            {0xFFE5383B, 0xDA454A55, 0xFFFFFFFF, 0xFFE5383B, 0xFFF2A65A, 0xFFF2F5FA, 0xFFE5383B, 0xFFF0F3F8,
+                    0xFFF4F7FB, 0xFFFFFFFF, 0xFF262931, 0xFFE5383B, 0xFFF5F7FA, 0xFFFF2D3A, 0xFFF4F6FA, 0xFFE5383B,
+                    0xFFB3202A, 0xFFE5383B, 0xFFFFD452, 0xFF22252D, 0xFFC9D3E0, 0xFF7A8497, 0xFF16181E, 0xFFE5383B, 0xFFD3142A}
     };
 
     public boolean english = true;
-    public int lastTheme = 0;
+    public int lastTheme = THEME_ROWAN;
+    public int themeVersion = 0;
 
     // Бинды клавиш
     public int keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
@@ -478,6 +488,12 @@ public class SnowlessConfig {
         this.skyGradColor3 = p[22];
         this.handOutlineColor = p[23];
         this.kaguneColor = p[24];
+        // Виджеты HUD тоже берут акцент темы
+        int acc = (p[0] & 0x00FFFFFF) | 0xCC000000;
+        for (HudWidgetConfig w : new HudWidgetConfig[]{widgetWatermark, widgetHotkeys, widgetCooldowns, widgetPotions,
+                widgetTargetHud, widgetAdvisor, widgetTargetCooldowns}) {
+            if (w != null) w.color = acc;
+        }
         save();
     }
 
@@ -724,13 +740,22 @@ public class SnowlessConfig {
                     if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
+                    cfg.upgradeTheme();
                     return cfg;
                 }
             } catch (Exception ignored) {}
         }
         SnowlessConfig cfg = new SnowlessConfig();
+        cfg.upgradeTheme();
         cfg.save();
         return cfg;
+    }
+
+    /** Один раз переводит палитру на основную тему «Рябина»; дальше выбор темы остаётся за игроком. */
+    private void upgradeTheme() {
+        if (themeVersion >= THEME_VERSION) return;
+        themeVersion = THEME_VERSION;
+        applyTheme(THEME_ROWAN);
     }
 
     public void save() {
