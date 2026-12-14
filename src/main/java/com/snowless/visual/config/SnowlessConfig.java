@@ -46,7 +46,7 @@ public class SnowlessConfig {
     public static final String[] HAT_STYLE_NAMES = {"Без шляпы", "China Hat", "Нимб", "Корона", "Рога"};
     public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
     // Старые 3D-модели мечей и яблок удалены; слоты оставлены под новые модели
-    public static final String[] SWORD_STYLE_NAMES = {"Стандарт"};
+    public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Iron Blade", "Royal Blue", "Pink Scythe"};
     public static final String[] APPLE_STYLE_NAMES = {"Стандарт"};
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад", "Нова"};

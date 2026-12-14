@@ -1884,8 +1884,14 @@ public class ClickGuiScreen extends Screen {
             }
             return;
         }
-        if (i == 0 && c.preview == CosmeticsRenderer.PREVIEW_SWORD) {
-            drawVanillaItem(ctx, new ItemStack(Items.DIAMOND_SWORD), x, y, size * 0.62f);
+        if (c.preview == CosmeticsRenderer.PREVIEW_SWORD) {
+            // Каждый вариант рисуется настоящей моделью скина (0 — ванильный меч)
+            com.snowless.visual.util.SwordSkins.forcedStyle = i;
+            try {
+                drawVanillaItem(ctx, new ItemStack(Items.NETHERITE_SWORD), x, y, size * 0.62f);
+            } finally {
+                com.snowless.visual.util.SwordSkins.forcedStyle = -1;
+            }
             return;
         }
         if (i == 0 && c.preview == CosmeticsRenderer.PREVIEW_APPLE) {

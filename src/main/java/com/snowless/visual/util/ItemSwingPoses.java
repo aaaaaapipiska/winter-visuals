@@ -156,17 +156,11 @@ public final class ItemSwingPoses {
         float apparent = hs / -oz;
         float fit = Math.min(1.0f, DEF_APPARENT / apparent);
 
-        float relX = -0.12f - 0.10f * q;
-        float relY = 0.26f + 0.14f * h;
-        float relZ = 0.0f;
-        // Если рука крупнее стандартной — ставим вращение туда же на экране, где оно при стандартной
-        float depth = oz / DEF_OZ;
-        float anX = ((DEF_OX + DEF_S * relX) * depth - ox) / hs;
-        float anY = ((DEF_OY + DEF_S * relY) * depth - oy) / hs;
-        float anZ = ((DEF_OZ + DEF_S * relZ) * depth - oz) / hs;
-        float w = MathHelper.clamp((apparent / DEF_APPARENT - 1.0f) / 0.15f, 0.0f, 1.0f);
-
-        m.translate(side * MathHelper.lerp(w, relX, anX), MathHelper.lerp(w, relY, anY), MathHelper.lerp(w, relZ, anZ));
+        // Поза задаётся относительно руки и плавно ужимается, если рука крупнее стандартной:
+        // никаких переключений между режимами — при любой дальности/размере движение одинаковое
+        float relX = (-0.12f - 0.10f * q) * fit;
+        float relY = (0.26f + 0.14f * h) * fit + (1.0f - fit) * 0.10f;
+        m.translate(side * relX, relY, 0.0f);
         m.multiply(new Quaternionf().rotationY(side * -15.0f * DEG));
         m.multiply(new Quaternionf().rotationZ(side * th * DEG));
         float s = (1.0f - 0.15f * h) * Math.min(1.0f, 0.72f / itemScale) * fit;
