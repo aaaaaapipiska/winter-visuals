@@ -37,36 +37,38 @@ import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /**
- * Меню клиента: квадратное «глянцевое» окно справа, слева — компактная навигация по категориям,
- * подкаталоги — плитки по 4 в ряд с выдвижными панелями настроек. Пока меню открыто, камера
- * разворачивается к игроку, и модель стоит в свободной левой части экрана.
+ * Меню клиента: компактное глянцевое окно-прямоугольник (≈ 13:10) справа, слева в нём — текстовая
+ * навигация по категориям, подкаталоги — плитки по 4 в ряд с выдвижными панелями настроек.
+ * Иконки только у «Боя», «Погоды» и всей «Косметики». Пока меню открыто, камера встаёт
+ * напротив лица игрока, а модель стоит в свободной левой части экрана.
  */
 public class ClickGuiScreen extends Screen {
-    /** 3 — превью меча в руке, 4 — превью яблока, -1 — ничего (читает CosmeticsRenderer). */
-    public static int activeCosmeticTab = -1;
     private static Category lastCategory = Category.HUD;
     // Открытый подкаталог в каждой категории переживает повторное открытие меню
     private static final Map<Category, String> OPEN_GROUP = new HashMap<>();
     private static final Map<Category, Boolean> VISITED = new HashMap<>();
 
     private enum Category {
-        STYLE("Оформление", "Style", "Style", "palette"),
-        HUD("Интерфейс", "HUD", "HUD", "hud"),
+        STYLE("Оформление", "Style", "Style", null),
+        HUD("Интерфейс", "HUD", "HUD", null),
         COMBAT("Бой", "Combat FX", "Combat", "swords"),
-        PLAYER("Игрок", "Player FX", "Player", "user"),
-        HANDS("Руки", "Hands & Items", "Hands", "hand"),
+        PLAYER("Игрок", "Player FX", "Player", null),
+        HANDS("Руки", "Hands & Items", "Hands", null),
         COSMETICS("Косметика", "Cosmetics", "Cosmetics", "crown"),
-        WORLD("Мир", "World", "World", "globe"),
-        SKY("Небо и погода", "Sky & Weather", "Sky", "cloud"),
-        GRAPHICS("Графика", "Graphics", "Graphics", "sparkle"),
-        UTILITIES("Утилиты", "Utilities", "Utilities", "gear"),
-        PROGRAMS("Программы", "Programs", "Programs", "code"),
-        BINDS("Бинды", "Keybinds", "Binds", "key");
+        WORLD("Мир", "World", "World", null),
+        SKY("Погода и небо", "Weather & Sky", "Weather", "cloud"),
+        GRAPHICS("Графика", "Graphics", "Graphics", null),
+        UTILITIES("Утилиты", "Utilities", "Utilities", null),
+        PROGRAMS("Программы", "Programs", "Programs", null),
+        BINDS("Бинды", "Keybinds", "Binds", null);
 
-        final String ru, en, shortName, icon;
+        final String ru, en, shortName;
+        /** Иконка только у «Боя», «Погоды» и «Косметики»; у остальных кнопок — чистый текст. */
+        final String icon;
         Category(String ru, String en, String shortName, String icon) {
             this.ru = ru; this.en = en; this.shortName = shortName; this.icon = icon;
         }
+        boolean iconed() { return icon != null; }
         String title() { return Lang.tr(ru, en); }
     }
 
@@ -161,7 +163,7 @@ public class ClickGuiScreen extends Screen {
         Group(String ru, String en, Category cat) {
             this.ru = ru; this.en = en; this.cat = cat;
             this.key = cat.name() + "/" + en;
-            this.icon = groupIcon(en, cat);
+            this.icon = cat.iconed() ? groupIcon(en, cat) : null;
         }
         String title() { return Lang.tr(ru, en); }
     }
@@ -174,16 +176,15 @@ public class ClickGuiScreen extends Screen {
         final IntSupplier get;
         final IntConsumer set;
         final IntSupplier color;
-        final int tab;
         final List<Item> extras = new ArrayList<>();
         float hover;
         float tx, ty, tw, th;
         float[] cellHover, cellSpin, cellX, cellY;
         float cellW, cellH;
 
-        Cosm(String title, String art, int preview, String[] names, IntSupplier get, IntConsumer set, IntSupplier color, int tab) {
+        Cosm(String title, String art, int preview, String[] names, IntSupplier get, IntConsumer set, IntSupplier color) {
             this.title = title; this.art = art; this.preview = preview; this.names = names;
-            this.get = get; this.set = set; this.color = color; this.tab = tab;
+            this.get = get; this.set = set; this.color = color;
             this.cellHover = new float[names.length];
             this.cellSpin = new float[names.length];
             this.cellX = new float[names.length];
@@ -195,14 +196,20 @@ public class ClickGuiScreen extends Screen {
     private record View(Group group, List<Item> items) {}
     private record Pal(int accent, int bright, int dark) {}
 
-    private static final float RAIL_W = 66f;
+    // Окно: вытянутый квадрат ≈ 13:10, плотная «рамка» — кнопки внутри прежнего размера
+    private static final float WIN_MAX_H = 288f;
+    private static final float WIN_RATIO = 1.30f;
+    private static final float WIN_PAD = 6f;
+    private static final float HEADER_H = 36f;
+    private static final float RAIL_W = 62f;
+    private static final float BRAND_H = 26f;
     private static final float TILE_GAP = 6f;
     private static final float TILE_H = 56f;
     private static final float CARD_H = 30f;
     private static final float CARD_GAP = 5f;
     private static final float PANEL_PAD = 7f;
     private static final float DRAWER_H = 110f;
-    private static final float WIN_R = 14f;
+    private static final float WIN_R = 13f;
 
     private final List<Group> groups = new ArrayList<>();
     private final List<Cosm> cosmetics = new ArrayList<>();
@@ -248,8 +255,6 @@ public class ClickGuiScreen extends Screen {
         if (!VISITED.getOrDefault(selected, false)) openFirstGroup(selected);
     }
 
-    public static boolean isCosmeticsTabOpen() { return lastCategory == Category.COSMETICS; }
-
     private void group(String ru, String en, Category cat) {
         curGroup = new Group(ru, en, cat);
         groups.add(curGroup);
@@ -278,39 +283,15 @@ public class ClickGuiScreen extends Screen {
         return Item.expand(en, en, Category.COSMETICS, null, null, null, null, get, set);
     }
 
+    /** Иконки плиток — только в категориях со значками («Бой», «Погода»). */
     private static String groupIcon(String en, Category cat) {
         return switch (en) {
-            case "Preset Palettes" -> "palette";
-            case "Menu" -> "window";
-            case "General", "View Model" -> "sliders";
-            case "Combat HUD", "Compact Items" -> "shield";
-            case "Health & Hunger" -> "heart";
-            case "Crosshair & Inventory" -> "crosshair";
-            case "Target ESP", "FlexAura", "Impact Mode", "Crush Aura", "Target" -> "target";
+            case "Target ESP" -> "target";
             case "On Hit" -> "burst";
             case "On Kill" -> "kill";
-            case "Trail" -> "swoosh";
-            case "Landing" -> "waves";
-            case "Footsteps" -> "steps";
-            case "Animation" -> "hand";
-            case "Outline" -> "glow";
-            case "Visibility" -> "eye";
-            case "Blocks" -> "cube";
-            case "Fog" -> "fog";
-            case "Particles" -> "sparkle";
-            case "X-Ray" -> "xray";
             case "Weather" -> "rain";
             case "Sky" -> "sun";
             case "Time & Light" -> "moon";
-            case "Color Grading" -> "contrast";
-            case "Display & Quality" -> "monitor";
-            case "Performance" -> "bolt";
-            case "Camera" -> "camera";
-            case "Inventory" -> "grid";
-            case "Projectiles" -> "arrow";
-            case "Automation" -> "gear";
-            case "Menu & Utilities" -> "key";
-            case "Programs" -> "code";
             default -> cat.icon;
         };
     }
@@ -472,14 +453,6 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Кагуне", "Kagune", Category.COSMETICS, null, null,
                 d -> { c.kaguneStyle = Math.floorMod(c.kaguneStyle + d, SnowlessConfig.KAGUNE_STYLE_NAMES.length); c.save(); },
                 c::getKaguneStyleName, () -> c.kaguneColor, v -> { c.kaguneColor = v; c.save(); }));
-        group("3D-предметы", "3D Items", Category.COSMETICS);
-        add(Item.expand("3D-Мечи", "3D Swords", Category.COSMETICS, null, null,
-                d -> { activeCosmeticTab = 3; c.swordStyle = Math.floorMod(c.swordStyle + d, SnowlessConfig.SWORD_STYLE_NAMES.length); c.save(); },
-                c::getSwordStyleName, () -> c.swordColor, v -> { c.swordColor = v; c.save(); }));
-        add(Item.expand("3D-Яблоки", "3D Apples", Category.COSMETICS, null, null,
-                d -> { activeCosmeticTab = 4; c.appleStyle = Math.floorMod(c.appleStyle + d, SnowlessConfig.APPLE_STYLE_NAMES.length); c.save(); },
-                c::getAppleStyleName, () -> c.appleColor, v -> { c.appleColor = v; c.save(); }));
-
         // ===== WORLD =====
         group("Видимость", "Visibility", Category.WORLD);
         add(Item.toggle("Яркость в пещерах (Fullbright)", "Cave Fullbright", Category.WORLD,
@@ -747,24 +720,24 @@ public class ClickGuiScreen extends Screen {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
         Cosm wings = new Cosm("Wings", "wings", CosmeticsRenderer.PREVIEW_WINGS, Lang.WINGS_EN,
-                c::getWingsStyle, v -> { c.wingsStyle = v; c.save(); }, c::getWingsColor, -1);
+                c::getWingsStyle, v -> { c.wingsStyle = v; c.save(); }, c::getWingsColor);
         wings.extras.add(colorItem("Wings Color", () -> c.wingsColor, v -> { c.wingsColor = v; c.save(); }));
         wings.extras.add(wingsScaleSlider(c));
         cosmetics.add(wings);
 
         Cosm hats = new Cosm("Hats", "hat", CosmeticsRenderer.PREVIEW_HAT, Lang.HAT_EN,
-                c::getHatStyle, v -> { c.hatStyle = v; c.save(); }, c::getHatColor, -1);
+                c::getHatStyle, v -> { c.hatStyle = v; c.save(); }, c::getHatColor);
         hats.extras.add(colorItem("Hat Color", () -> c.hatColor, v -> { c.hatColor = v; c.save(); }));
         hats.extras.add(hatOpacitySlider(c));
         cosmetics.add(hats);
 
         Cosm capes = new Cosm("Capes", "cape", CosmeticsRenderer.PREVIEW_CAPE, Lang.CAPE_EN,
-                c::getCapeStyle, v -> { c.capeStyle = v; c.save(); }, c::getCapeColor, -1);
+                c::getCapeStyle, v -> { c.capeStyle = v; c.save(); }, c::getCapeColor);
         capes.extras.add(colorItem("Cape Color", () -> c.capeColor, v -> { c.capeColor = v; c.save(); }));
         cosmetics.add(capes);
 
         Cosm kagune = new Cosm("Kagune", "kagune", CosmeticsRenderer.PREVIEW_KAGUNE, Lang.KAGUNE_EN,
-                c::getKaguneStyle, v -> { c.kaguneStyle = v; c.save(); }, c::getKaguneColor, -1);
+                c::getKaguneStyle, v -> { c.kaguneStyle = v; c.save(); }, c::getKaguneColor);
         kagune.extras.add(colorItem("Kagune Color", () -> c.kaguneColor, v -> { c.kaguneColor = v; c.save(); }));
         cosmetics.add(kagune);
 
@@ -774,7 +747,7 @@ public class ClickGuiScreen extends Screen {
         Cosm trails = new Cosm("Trails", "trail", -1, trailNames,
                 () -> c.playerTrail ? c.getTrailMode() + 1 : 0,
                 v -> { if (v == 0) c.playerTrail = false; else { c.playerTrail = true; c.trailMode = v - 1; } c.save(); },
-                c::getTrailColor, -1);
+                c::getTrailColor);
         trails.extras.add(colorItem("Trail Color", () -> c.trailColor, v -> { c.trailColor = v; c.save(); }));
         trails.extras.add(Item.expand("Particle Shape", "Particle Shape", Category.COSMETICS, null, null,
                 d -> { c.trailParticleShape = Math.floorMod(c.trailParticleShape + d, SnowlessConfig.TRAIL_PARTICLE_NAMES.length); c.save(); },
@@ -785,15 +758,11 @@ public class ClickGuiScreen extends Screen {
                 () -> String.format(Locale.US, "%.2fs", c.getTrailHologramInterval())));
         cosmetics.add(trails);
 
-        Cosm swords = new Cosm("Swords", "sword", CosmeticsRenderer.PREVIEW_SWORD, Lang.SWORD_EN,
-                c::getSwordStyle, v -> { c.swordStyle = v; c.save(); }, c::getSwordColor, 3);
-        swords.extras.add(colorItem("Sword Color", () -> c.swordColor, v -> { c.swordColor = v; c.save(); }));
-        cosmetics.add(swords);
-
-        Cosm apples = new Cosm("Apples", "apple", CosmeticsRenderer.PREVIEW_APPLE, Lang.APPLE_EN,
-                c::getAppleStyle, v -> { c.appleStyle = v; c.save(); }, c::getAppleColor, 4);
-        apples.extras.add(colorItem("Apple Color", () -> c.appleColor, v -> { c.appleColor = v; c.save(); }));
-        cosmetics.add(apples);
+        // Мечи и яблоки: старые модели удалены, карточки оставлены как места под новые
+        cosmetics.add(new Cosm("Swords", "sword", CosmeticsRenderer.PREVIEW_SWORD, Lang.SWORD_EN,
+                c::getSwordStyle, v -> { c.swordStyle = v; c.save(); }, c::getSwordColor));
+        cosmetics.add(new Cosm("Apples", "apple", CosmeticsRenderer.PREVIEW_APPLE, Lang.APPLE_EN,
+                c::getAppleStyle, v -> { c.appleStyle = v; c.save(); }, c::getAppleColor));
 
         String[] partNames = new String[Lang.PARTICLE_STYLE_EN.length + 1];
         partNames[0] = "None";
@@ -801,7 +770,7 @@ public class ClickGuiScreen extends Screen {
         Cosm particles = new Cosm("Particles", "particles", -2, partNames,
                 () -> c.whiteCrystals ? c.getParticleStyle() + 1 : 0,
                 v -> { if (v == 0) c.whiteCrystals = false; else { c.whiteCrystals = true; c.particleStyle = v - 1; } c.save(); },
-                c::getParticleColor, -1);
+                c::getParticleColor);
         particles.extras.add(colorItem("Particle Color", () -> c.particleColor, v -> { c.particleColor = v; c.save(); }));
         particles.extras.add(Item.slider("Particle Count", "Particle Count", Category.COSMETICS,
                 () -> c.getAmbientParticleCount() / 100.0,
@@ -815,31 +784,34 @@ public class ClickGuiScreen extends Screen {
     // ===================== Раскладка =====================
 
     private void computeLayout() {
-        float s = Math.min(this.height - 20f, 376f);
-        s = Math.max(180f, Math.min(s, this.width - 20f));
-        pw = s;
-        ph = s;
-        float margin = Math.max(10f, this.width * 0.035f);
-        sideLayout = this.width - s - margin >= s * 0.55f;
-        px = sideLayout ? this.width - s - margin : (this.width - s) * 0.5f;
-        py = (this.height - s) * 0.5f;
-        cx = px + RAIL_W + 9f;
-        cw = pw - RAIL_W - 18f;
-        listY0 = py + 44f;
-        viewH = ph - 44f - 9f;
+        ph = Math.max(190f, Math.min(this.height - 24f, WIN_MAX_H));
+        pw = Math.min(this.width - 20f, Math.round(ph * WIN_RATIO));
+        if (pw < ph) ph = Math.max(170f, pw);
+        float margin = Math.max(12f, this.width * 0.035f);
+        sideLayout = this.width - pw - margin >= Math.max(140f, pw * 0.40f);
+        px = sideLayout ? this.width - pw - margin : (this.width - pw) * 0.5f;
+        py = (this.height - ph) * 0.5f;
+        cx = px + WIN_PAD + RAIL_W + 8f;
+        cw = px + pw - 11f - cx;
+        listY0 = py + HEADER_H;
+        viewH = ph - HEADER_H - WIN_PAD - 2f;
     }
+
+    private float railX() { return px + WIN_PAD; }
+    private float railY() { return py + WIN_PAD; }
+    private float railH() { return ph - WIN_PAD * 2f; }
 
     // {y0, step, itemH}
     private float[] navMetrics() {
         int count = Category.values().length;
-        float y0 = py + 38f;
-        float step = Math.min(25f, (py + ph - 9f - y0) / count);
-        return new float[]{y0, step, step - 3f};
+        float y0 = railY() + BRAND_H + 4f;
+        float step = Math.min(23f, (railY() + railH() - 4f - y0) / count);
+        return new float[]{y0, step, step - 2.5f};
     }
 
     private float[] searchRect() {
-        float sw = Math.min(104f, cw * 0.40f);
-        return new float[]{px + pw - sw - 10f, py + 11f, sw, 16f};
+        float sw = Math.min(100f, cw * 0.36f);
+        return new float[]{px + pw - sw - 10f, py + 9f, sw, 16f};
     }
 
     private float[] popupRect() {
@@ -1108,33 +1080,40 @@ public class ClickGuiScreen extends Screen {
 
     private void drawWindow(DrawContext ctx, float ease, Pal pal) {
         int glass = SnowlessClient.CONFIG.menuGlassColor;
-        float glassOp = Math.max(0.55f, ((glass >>> 24) & 0xFF) / 255f);
+        float glassOp = Math.max(0.60f, ((glass >>> 24) & 0xFF) / 255f);
         int rgb = glass & 0x00FFFFFF;
 
-        GlassUi.drawSoftShadow(ctx, px, py, pw, ph, WIN_R, 20f, a(0x8A000000, ease));
+        GlassUi.drawSoftShadow(ctx, px, py + 3f, pw, ph, WIN_R, 22f, a(0x96000000, ease));
+        // Стекло: сверху светлее, к низу глубже
         GlassUi.drawRoundedGradient(ctx, px, py, pw, ph, WIN_R,
-                a((Math.round(glassOp * 222) << 24) | GlassUi.brighten(rgb, 0.05f), ease),
-                a((Math.round(glassOp * 238) << 24) | GlassUi.darken(rgb, 0.68f), ease));
-        // Мягкие цветные блики внутри стекла
+                a((Math.round(glassOp * 228) << 24) | GlassUi.brighten(rgb, 0.08f), ease),
+                a((Math.round(glassOp * 244) << 24) | GlassUi.darken(rgb, 0.62f), ease));
+        // Мягкие цветные рефлексы в толще стекла
         scissor(ctx, px, py, px + pw, py + ph);
-        GlassUi.drawGlowCircle(ctx, px + pw * 0.82f, py + 8f, pw * 0.36f, a(0x1C000000 | pal.accent(), ease));
-        GlassUi.drawGlowCircle(ctx, px + pw * 0.20f, py + ph, pw * 0.32f, a(0x12000000 | pal.accent(), ease));
+        GlassUi.drawGlowCircle(ctx, px + pw * 0.86f, py + 4f, pw * 0.30f, a(0x1A000000 | pal.accent(), ease));
+        GlassUi.drawGlowCircle(ctx, px + pw * 0.16f, py + ph + 6f, pw * 0.28f, a(0x10000000 | pal.accent(), ease));
         ctx.disableScissor();
-        // Глянец: светлая верхняя половина и тонкий блик по кромке
-        GlassUi.drawRoundedGradient(ctx, px, py, pw, ph * 0.44f, WIN_R, a(0x1AFFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, px, py, pw, ph, WIN_R, 0.8f, a(0x2EFFFFFF, ease));
-        GlassUi.drawTopHighlight(ctx, px, py, pw, WIN_R, a(0x60FFFFFF, ease));
+        // Лаковый глянец: широкая светлая полоса сверху, тонкая внутренняя кромка и яркий блик по верху
+        GlassUi.drawRoundedGradient(ctx, px, py, pw, ph * 0.36f, WIN_R, a(0x20FFFFFF, ease), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, px + 1f, py + 1f, pw - 2f, ph - 2f, WIN_R - 1f, 0.6f, a(0x12FFFFFF, ease));
+        GlassUi.drawRoundedOutline(ctx, px, py, pw, ph, WIN_R, 0.8f, a(0x38FFFFFF, ease));
+        GlassUi.drawTopHighlight(ctx, px, py, pw, WIN_R, a(0x88FFFFFF, ease));
     }
 
     private void renderRail(DrawContext ctx, int mx, int my, float ease, float dt, Pal pal, boolean inter) {
-        float rx = px + 6f, ry = py + 6f, rw = RAIL_W - 4f, rh = ph - 12f;
-        GlassUi.drawRoundedGradient(ctx, rx, ry, rw, rh, 10f, a(0x50000000, ease), a(0x66000000, ease));
-        GlassUi.drawRoundedGradient(ctx, rx, ry, rw, 30f, 10f, a(0x0EFFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, rx, ry, rw, rh, 10f, 0.6f, a(0x14FFFFFF, ease));
+        float rx = railX(), ry = railY(), rw = RAIL_W, rh = railH();
+        // Утопленная стеклянная колонка навигации
+        GlassUi.drawRoundedGradient(ctx, rx, ry, rw, rh, 10f, a(0x46000000, ease), a(0x62000000, ease));
+        GlassUi.drawRoundedGradient(ctx, rx, ry, rw, 22f, 10f, a(0x12FFFFFF, ease), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, rx, ry, rw, rh, 10f, 0.6f, a(0x18FFFFFF, ease));
 
-        float lx = rx + rw * 0.5f, ly = py + 21f;
-        GlassUi.drawGlowCircle(ctx, lx, ly, 13f, a(0x50000000 | pal.accent(), ease));
-        Icons.glyph(ctx, "snow", lx, ly, 6.4f, a(0xFF000000 | pal.bright(), ease), time());
+        // Марка: снежинка + имя
+        float by = ry + BRAND_H * 0.5f + 0.5f;
+        GlassUi.drawGlowCircle(ctx, rx + 12f, by, 9f, a(0x46000000 | pal.accent(), ease));
+        Icons.glyph(ctx, "snow", rx + 12f, by, 4.4f, a(0xFF000000 | pal.bright(), ease), time());
+        text(ctx, "Snowless", rx + 20.5f, by - 2.7f, a(0xFFF2F6FC, ease), 0.58f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, rx + 6f, ry + BRAND_H, rw - 12f, 0.6f, 0f,
+                a(0x26FFFFFF, ease), a(0x04FFFFFF, ease));
 
         Category[] cats = Category.values();
         float[] n = navMetrics();
@@ -1143,10 +1122,11 @@ public class ClickGuiScreen extends Screen {
 
         if (search.isEmpty()) {
             float pillY = y0 + pillIdx * step;
-            GlassUi.drawRoundedHorizontalGradient(ctx, navX, pillY, navW, ih, 7f,
-                    a(0x5A000000 | pal.accent(), ease), a(0x1C000000 | pal.accent(), ease));
-            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih * 0.5f, 7f, a(0x18FFFFFF, ease), 0x00FFFFFF);
-            GlassUi.drawRoundedOutline(ctx, navX, pillY, navW, ih, 7f, 0.7f, a(0x66000000 | pal.accent(), ease));
+            GlassUi.drawRoundedHorizontalGradient(ctx, navX, pillY, navW, ih, 6f,
+                    a(0x6A000000 | pal.accent(), ease), a(0x20000000 | pal.accent(), ease));
+            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih * 0.5f, 6f, a(0x26FFFFFF, ease), 0x00FFFFFF);
+            GlassUi.drawRoundedOutline(ctx, navX, pillY, navW, ih, 6f, 0.7f, a(0x78000000 | pal.bright(), ease));
+            GlassUi.drawRoundedRect(ctx, navX + 1.6f, pillY + ih * 0.26f, 1.8f, ih * 0.48f, 0.9f, a(0xFF000000 | pal.bright(), ease));
         }
 
         for (int i = 0; i < cats.length; i++) {
@@ -1155,19 +1135,25 @@ public class ClickGuiScreen extends Screen {
             boolean hov = inter && isInside(mx, my, navX, ty, navW, ih);
             catHover[i] = GlassUi.smooth(catHover[i], hov && !act ? 1f : 0f, 15f, dt);
             if (catHover[i] > 0.01f) {
-                GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 7f, a(0x14FFFFFF, ease * catHover[i]));
+                GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 6f, a(0x12FFFFFF, ease * catHover[i]));
             }
-            int ic = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF7F8BA2, 0xFF000000 | pal.bright(), catHover[i]);
-            Icons.glyph(ctx, cats[i].icon, navX + 8.5f, ty + ih * 0.5f, 4.3f, a(ic, ease), time());
-            int tc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF8E98AC, 0xFFE8EEF8, catHover[i]);
-            text(ctx, fit(cats[i].shortName, 0.55f, navW - 20f), navX + 16.5f + catHover[i], ty + (ih - 5.2f) * 0.5f, a(tc, ease), 0.55f);
+            boolean iconed = cats[i].iconed();
+            int tc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF8F99AD, 0xFFE8EEF8, catHover[i]);
+            float labelMax = navW - 12f - (iconed ? 10f : 0f);
+            text(ctx, fit(cats[i].shortName, 0.56f, labelMax), navX + 7f + catHover[i] * 0.8f,
+                    ty + (ih - 5.3f) * 0.5f, a(tc, ease), 0.56f);
+            if (iconed) {
+                int ic = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF7F8BA2, 0xFF000000 | pal.bright(), catHover[i]);
+                Icons.glyph(ctx, cats[i].icon, navX + navW - 7.5f, ty + ih * 0.5f, 3.6f, a(ic, ease), time());
+            }
         }
     }
 
     private void renderHeader(DrawContext ctx, float ease, Pal pal) {
         boolean searching = !search.isEmpty();
         String title = searching ? "Search" : selected.title();
-        text(ctx, title, cx + 1f, py + 12f, a(0xFFF4F7FC, ease), 0.92f);
+        float[] s = searchRect();
+        text(ctx, fit(title, 0.88f, s[0] - cx - 8f), cx + 1f, py + 10f, a(0xFFF4F7FC, ease), 0.88f);
 
         String sub;
         if (searching) {
@@ -1182,20 +1168,20 @@ public class ClickGuiScreen extends Screen {
             for (Group g : gs) n += g.items.size();
             sub = gs.size() + (gs.size() == 1 ? " section" : " sections") + " - " + n + " settings";
         }
-        text(ctx, sub, cx + 1f, py + 24.5f, a(0xFF7F8BA2, ease), 0.52f);
+        text(ctx, fit(sub, 0.50f, s[0] - cx - 8f), cx + 1f, py + 21.5f, a(0xFF7F8BA2, ease), 0.50f);
 
-        float[] s = searchRect();
         float sx = s[0], sy = s[1], sw = s[2], sh = s[3];
         GlassUi.drawRoundedRect(ctx, sx, sy, sw, sh, 8f, a(GlassUi.lerpColor(0x7A121620, 0xB01A2130, searchAnim), ease));
-        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh * 0.5f, 8f, a(0x0EFFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 8f, 0.7f, a(GlassUi.lerpColor(0x1EFFFFFF, 0x90000000 | pal.accent(), searchAnim), ease));
+        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh * 0.5f, 8f, a(0x10FFFFFF, ease), 0x00FFFFFF);
+        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 8f, 0.7f, a(GlassUi.lerpColor(0x20FFFFFF, 0x90000000 | pal.accent(), searchAnim), ease));
         Icons.glyph(ctx, "search", sx + 9f, sy + sh * 0.5f, 3.4f, a(GlassUi.lerpColor(0xFF6B7488, 0xFF000000 | pal.bright(), searchAnim), ease), 0f);
         boolean blink = searchFocus && ((System.currentTimeMillis() / 500L) % 2L == 0L);
         String sTxt = search.isEmpty() && !searchFocus ? "Search..." : search + (blink ? "|" : "");
         text(ctx, fit(sTxt, 0.62f, sw - 22f), sx + 16f, sy + 4.9f,
                 a(search.isEmpty() && !searchFocus ? 0xFF6B7488 : 0xFFF0F4FC, ease), 0.62f);
 
-        GlassUi.drawRoundedHorizontalGradient(ctx, cx, py + 37f, cw, 0.7f, 0f, a(0x30FFFFFF, ease), a(0x02FFFFFF, ease));
+        GlassUi.drawRoundedHorizontalGradient(ctx, cx, py + HEADER_H - 3.5f, px + pw - 10f - cx, 0.7f, 0f,
+                a(0x30FFFFFF, ease), a(0x02FFFFFF, ease));
     }
 
     private float renderContent(DrawContext ctx, Category cat, boolean searching, float x, float y, float w,
@@ -1251,26 +1237,35 @@ public class ClickGuiScreen extends Screen {
 
         if (hv > 0.02f) GlassUi.drawSoftShadow(ctx, x, ty + 2f, w, h, 10f, 5f * hv, a(0x50000000, alpha * hv));
         GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 10f,
-                a(GlassUi.lerpColor(0xB61F2636, 0xCC283245, hv), alpha),
-                a(GlassUi.lerpColor(0xC2141924, 0xD61A2130, hv), alpha));
+                a(GlassUi.lerpColor(0xB8202838, 0xCE29334A, hv), alpha),
+                a(GlassUi.lerpColor(0xC6131823, 0xD8192030, hv), alpha));
         if (open > 0.01f) {
             GlassUi.drawRoundedGradient(ctx, x, ty, w, h, 10f,
-                    a(0x48000000 | pal.accent(), alpha * open), a(0x12000000 | pal.accent(), alpha * open));
+                    a(0x4C000000 | pal.accent(), alpha * open), a(0x12000000 | pal.accent(), alpha * open));
         }
-        GlassUi.drawRoundedGradient(ctx, x, ty, w, h * 0.5f, 10f, a(0x14FFFFFF, alpha), 0x00FFFFFF);
-        int border = GlassUi.lerpColor(GlassUi.lerpColor(0x1AFFFFFF, 0x3CFFFFFF, hv), 0x90000000 | pal.bright(), open);
+        // Глянец: светлая верхняя половина и тонкий блик по кромке
+        GlassUi.drawRoundedGradient(ctx, x, ty, w, h * 0.48f, 10f, a(0x18FFFFFF, alpha), 0x00FFFFFF);
+        int border = GlassUi.lerpColor(GlassUi.lerpColor(0x1CFFFFFF, 0x40FFFFFF, hv), 0x90000000 | pal.bright(), open);
         GlassUi.drawRoundedOutline(ctx, x, ty, w, h, 10f, 0.75f, a(border, alpha));
-        GlassUi.drawTopHighlight(ctx, x, ty, w, 10f, a(0x30FFFFFF, alpha));
+        GlassUi.drawTopHighlight(ctx, x, ty, w, 10f, a(0x3CFFFFFF, alpha));
 
-        float iconY = ty + 16f;
-        GlassUi.drawGlowCircle(ctx, x + w * 0.5f, iconY, 13f, a(0x30000000 | pal.accent(), alpha * (0.35f + 0.65f * Math.max(open, hv))));
-        int ic = GlassUi.lerpColor(GlassUi.lerpColor(0xFF8D99AF, 0xFF000000 | pal.bright(), hv * 0.8f), 0xFFFFFFFF, open);
-        Icons.glyph(ctx, g.icon, x + w * 0.5f, iconY, 7.0f, a(ic, alpha), time());
-
-        String[] lines = wrap2(g.title(), 0.56f, w - 8f);
-        float tyy = lines.length == 1 ? ty + 29.5f : ty + 27f;
         int tc = GlassUi.lerpColor(0xFFC4CDDD, 0xFFFFFFFF, Math.max(open, hv));
-        for (int i = 0; i < lines.length; i++) textC(ctx, lines[i], x + w * 0.5f, tyy + i * 7.4f, a(tc, alpha), 0.56f);
+        if (g.icon != null) {
+            float iconY = ty + 16f;
+            GlassUi.drawGlowCircle(ctx, x + w * 0.5f, iconY, 13f, a(0x30000000 | pal.accent(), alpha * (0.35f + 0.65f * Math.max(open, hv))));
+            int ic = GlassUi.lerpColor(GlassUi.lerpColor(0xFF8D99AF, 0xFF000000 | pal.bright(), hv * 0.8f), 0xFFFFFFFF, open);
+            Icons.glyph(ctx, g.icon, x + w * 0.5f, iconY, 7.0f, a(ic, alpha), time());
+
+            String[] lines = wrap2(g.title(), 0.56f, w - 8f);
+            float tyy = lines.length == 1 ? ty + 29.5f : ty + 27f;
+            for (int i = 0; i < lines.length; i++) textC(ctx, lines[i], x + w * 0.5f, tyy + i * 7.4f, a(tc, alpha), 0.56f);
+        } else {
+            // Без иконки: название по центру плитки, чуть крупнее
+            String[] lines = wrap2(g.title(), 0.60f, w - 10f);
+            float block = 5.6f + (lines.length - 1) * 8.0f;
+            float tyy = ty + (h - 12f) * 0.5f - block * 0.5f + 1.5f;
+            for (int i = 0; i < lines.length; i++) textC(ctx, lines[i], x + w * 0.5f, tyy + i * 8.0f, a(tc, alpha), 0.60f);
+        }
 
         int total = 0, onCnt = 0;
         for (Item it : g.items) {
@@ -1551,8 +1546,12 @@ public class ClickGuiScreen extends Screen {
         float y = y0;
         float clipT = listY0, clipB = listY0 + viewH;
         for (View v : views) {
-            Icons.glyph(ctx, v.group().icon, x + 5f, y + 4f, 3.6f, a(0xFF000000 | pal.bright(), alpha), 0f);
-            text(ctx, v.group().cat.title() + "  /  " + v.group().title(), x + 13f, y + 1.5f, a(0xFF9AA6BA, alpha), 0.56f);
+            float hx = x + 2f;
+            if (v.group().icon != null) {
+                Icons.glyph(ctx, v.group().icon, x + 5f, y + 4f, 3.6f, a(0xFF000000 | pal.bright(), alpha), 0f);
+                hx = x + 13f;
+            }
+            text(ctx, v.group().cat.title() + "  /  " + v.group().title(), hx, y + 1.5f, a(0xFF9AA6BA, alpha), 0.56f);
             y += 12f;
             y += renderItems(ctx, v.items(), x, y, w, mx, my, inter && my >= clipT && my <= clipB, alpha, dt, upd, pal, clipT, clipB);
             y += 10f;
@@ -1631,7 +1630,6 @@ public class ClickGuiScreen extends Screen {
         popupAnim = 0f;
         popScroll = 0f;
         popScrollTarget = 0f;
-        activeCosmeticTab = c.tab;
         expanded = null;
         dragPickerPart = 0;
         listenBind = null;
@@ -1654,7 +1652,6 @@ public class ClickGuiScreen extends Screen {
         if (popupClosing && popupAnim <= 0.001f) {
             popup = null;
             popupClosing = false;
-            activeCosmeticTab = -1;
             return;
         }
         Cosm c = popup;
@@ -1687,7 +1684,8 @@ public class ClickGuiScreen extends Screen {
 
         Icons.cosmeticArt(ctx, c.art, bx + 18f, by + 17f, 8.5f, item, light, t, 0.3f, al);
         text(ctx, c.title, bx + 32f, by + 10f, a(0xFFF4F7FC, al), 0.86f);
-        text(ctx, c.names.length + " styles - click one to equip", bx + 32f, by + 21f, a(0xFF8390A6, al), 0.52f);
+        String hint = c.names.length > 1 ? c.names.length + " styles - click one to equip" : "Slot reserved for new models";
+        text(ctx, hint, bx + 32f, by + 21f, a(0xFF8390A6, al), 0.52f);
         float cbx = bx + bw - 18f, cby = by + 16f;
         boolean closeHov = inter && Math.hypot(mx - cbx, my - cby) <= 9.0;
         GlassUi.drawCircle(ctx, cbx, cby, 8f, a(closeHov ? 0x40FFFFFF : 0x1EFFFFFF, al));
@@ -1721,9 +1719,11 @@ public class ClickGuiScreen extends Screen {
         }
         int rows = (n + cols - 1) / cols;
         y += rows * (cellH + gap) - gap + 10f;
-        text(ctx, "SETTINGS", bodyX + 2f, y, a(0xFF7D8AA2, al), 0.50f);
-        y += 10f;
-        y += renderItems(ctx, c.extras, bodyX, y, bodyW, mx, my, bodyInter, al, dt, true, pal, bodyY, bodyY + bodyH);
+        if (!c.extras.isEmpty()) {
+            text(ctx, "SETTINGS", bodyX + 2f, y, a(0xFF7D8AA2, al), 0.50f);
+            y += 10f;
+            y += renderItems(ctx, c.extras, bodyX, y, bodyW, mx, my, bodyInter, al, dt, true, pal, bodyY, bodyY + bodyH);
+        }
         y += 6f;
         popContentH = y + popScroll - bodyY;
         ctx.disableScissor();
@@ -1886,7 +1886,7 @@ public class ClickGuiScreen extends Screen {
 
         Category[] cats = Category.values();
         float[] n = navMetrics();
-        float navX = px + 9f, navW = RAIL_W - 10f;
+        float navX = railX() + 3f, navW = RAIL_W - 6f;
         if (button == 0) {
             for (int i = 0; i < cats.length; i++) {
                 if (isInside(mx, my, navX, n[0] + i * n[1], navW, n[2])) {
@@ -1940,7 +1940,6 @@ public class ClickGuiScreen extends Screen {
             for (int i = 0; i < c.names.length; i++) {
                 if (isInside(mx, my, c.cellX[i], c.cellY[i], c.cellW, c.cellH)) {
                     c.set.accept(i);
-                    activeCosmeticTab = c.tab;
                     playClick();
                     return;
                 }

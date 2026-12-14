@@ -69,10 +69,12 @@ public abstract class CameraMixin {
 
         if (dist > 0.01f) {
             float d = this.clipToSpace(dist);
-            // Сдвиг вбок пропорционален дистанции — игрок стоит в левой части экрана при любом зуме
-            float side = InspectCamera.getSideFactor(client) * d * menuK;
             float up = -0.36f * menuK * ease;
-            this.moveBy(-d, up, side);
+            // Камера стоит ровно напротив лица, а в левую часть экрана игрока уводит доворот,
+            // а не сдвиг вбок: так модель всегда смотрит прямо в камеру при любом зуме
+            this.moveBy(-d, up, 0.0f);
+            float turn = InspectCamera.getSideAngle(client) * menuK;
+            if (Math.abs(turn) > 0.01f) this.setRotation(InspectCamera.getYaw() + turn, InspectCamera.getPitch());
         }
     }
 }

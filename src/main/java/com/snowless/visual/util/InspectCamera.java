@@ -110,13 +110,25 @@ public final class InspectCamera {
         }
 
         if (menu) {
+            // Корпус стоя может быть повёрнут до 50° от головы — разворачиваем его к взгляду,
+            // иначе камера смотрит в лицо, а грудь и плечи остаются боком. Только визуально, на сервер не уходит.
+            float bodyDiff = MathHelper.wrapDegrees(player.getYaw() - player.bodyYaw);
+            if (Math.abs(bodyDiff) > 0.05f) {
+                float nb = player.bodyYaw + bodyDiff * (1.0f - (float) Math.exp(-7.0f * dt));
+                player.bodyYaw = nb;
+                player.prevBodyYaw = nb;
+            }
+
             // Мягкий облёт к лицу игрока; доворот продолжается всегда, чтобы перетаскивание было плавным
             progress = Math.min(1.0f, progress + dt * 1.9f);
             float targetYaw = MathHelper.wrapDegrees(player.getYaw() + 180.0f + menuDragYaw);
             float targetPitch = MENU_PITCH + menuDragPitch;
             float r = 1.0f - (float) Math.exp(-5.2f * dt);
-            camYaw += MathHelper.wrapDegrees(targetYaw - camYaw) * r;
-            camPitch += (targetPitch - camPitch) * r;
+            float yawErr = MathHelper.wrapDegrees(targetYaw - camYaw);
+            float pitchErr = targetPitch - camPitch;
+            // Экспонента в конце почти замирает — добираем остаток, чтобы камера встала ровно напротив
+            camYaw += Math.abs(yawErr) < 0.6f ? yawErr * Math.min(1.0f, r * 3.0f) : yawErr * r;
+            camPitch += Math.abs(pitchErr) < 0.6f ? pitchErr * Math.min(1.0f, r * 3.0f) : pitchErr * r;
         } else if (active) {
             progress = Math.min(1.0f, progress + dt * 3.0f);
             if (progress < 0.98f) {
@@ -170,6 +182,15 @@ public final class InspectCamera {
         if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.aspect43) aspect = Math.min(aspect, 4.0f / 3.0f);
         float tanH = (float) Math.tan(vfov * 0.5) * aspect;
         return tanH * (1.0f - 2.0f * menuFocusX);
+    }
+
+    /**
+     * Доворот камеры вправо (в градусах), при котором игрок встаёт в точку menuFocusX экрана.
+     * Камера при этом остаётся ровно напротив лица: раньше её сдвигали вбок параллельно,
+     * и игрок был виден под углом ~35°, будто камера «не довернулась».
+     */
+    public static float getSideAngle(MinecraftClient client) {
+        return (float) Math.toDegrees(Math.atan(getSideFactor(client)));
     }
 
     public static float getYaw() { return camYaw; }

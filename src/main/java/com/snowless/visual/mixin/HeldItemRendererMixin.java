@@ -3,6 +3,7 @@ package com.snowless.visual.mixin;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.util.OffhandSwapManager;
+import com.snowless.visual.util.SwordSwingAnimator;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.item.HeldItemRenderer;
@@ -35,10 +36,6 @@ public abstract class HeldItemRendererMixin {
     @Unique
     private ItemStack snowless$currentItem = ItemStack.EMPTY;
 
-    /** true, пока рисуется кастомный 3D-меч (ванильный сдвиг руки при ударе тогда не применяется) */
-    @Unique
-    private boolean snowless$customPath = false;
-
     @Inject(method = "renderFirstPersonItem", at = @At("HEAD"), cancellable = true)
     private void snowless$customFirstPersonItems(
             AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
@@ -58,41 +55,17 @@ public abstract class HeldItemRendererMixin {
         }
 
         this.snowless$currentItem = item;
+        Arm arm = (hand == Hand.MAIN_HAND) ? player.getMainArm() : player.getMainArm().getOpposite();
+        // Пружины анимации идут всегда, даже без меча в руке, — так при смене предмета нет рывков
+        SwordSwingAnimator.update(player, hand, arm);
 
-        boolean customSword = item.isIn(ItemTags.SWORDS) && SnowlessClient.CONFIG.getSwordStyle() > 0;
-        boolean customApple = (item.isOf(Items.GOLDEN_APPLE) || item.isOf(Items.ENCHANTED_GOLDEN_APPLE))
-                && SnowlessClient.CONFIG.getAppleStyle() > 0;
-
-        if (customSword || customApple) {
-            Arm arm = (hand == Hand.MAIN_HAND) ? player.getMainArm() : player.getMainArm().getOpposite();
-            int side = (arm == Arm.RIGHT) ? 1 : -1;
-
+        // Место под будущие 3D-модели предметов в руке (мечи, яблоки): пока моделей нет — рисует ванилла
+        if (CosmeticsRenderer.hasHeldModel(item)) {
             matrices.push();
-            this.snowless$customPath = true;
-            if (customApple && player.isUsingItem() && player.getActiveHand() == hand) {
-                float left = (float) player.getItemUseTimeLeft() - tickDelta + 1.0f;
-                float prog = left / (float) Math.max(1, item.getMaxUseTime(player));
-                if (prog < 0.8f) {
-                    float bob = MathHelper.abs(MathHelper.cos(left / 4.0f * (float) Math.PI) * 0.09f);
-                    matrices.translate(0.0f, bob, 0.0f);
-                }
-                float ease = 1.0f - (float) Math.pow(MathHelper.clamp(prog, 0.0f, 1.0f), 27.0);
-                matrices.translate(side * (0.56f - ease * 0.34f), -0.52f + ease * 0.14f, -0.72f + ease * 0.14f);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * ease * 45.0f));
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(ease * 12.0f));
-            } else {
-                this.applyEquipOffset(matrices, arm, equipProgress);
-                this.applySwingOffset(matrices, arm, swingProgress);
-            }
-
-            if (customSword) {
-                CosmeticsRenderer.renderCustomSword3D(matrices, false, side);
-            } else {
-                CosmeticsRenderer.renderCustomApple3D(matrices, false, item.isOf(Items.ENCHANTED_GOLDEN_APPLE));
-            }
-
+            this.applyEquipOffset(matrices, arm, equipProgress);
+            this.applySwingOffset(matrices, arm, swingProgress);
+            CosmeticsRenderer.renderHeldModel(matrices, item, (arm == Arm.RIGHT) ? 1 : -1);
             matrices.pop();
-            this.snowless$customPath = false;
             this.snowless$currentItem = ItemStack.EMPTY;
             ci.cancel();
         }
@@ -129,7 +102,6 @@ public abstract class HeldItemRendererMixin {
             matrices.translate(side * 0.05f, -0.15f, -0.08f);
             matrices.scale(0.62f, 0.62f, 0.62f);
         }
-
     }
 
     @Inject(method = "applySwingOffset", at = @At("HEAD"), cancellable = true)
@@ -139,47 +111,25 @@ public abstract class HeldItemRendererMixin {
 
         ci.cancel();
         int side = (arm == Arm.RIGHT) ? 1 : -1;
-        int style = SnowlessClient.CONFIG.getSwingStyle();
-        float sp = MathHelper.clamp(swingProgress, 0.0f, 1.0f);
+        // Ванильный рывок всей руки при ударе убираем всегда: именно он уносил меч за край экрана.
+        // Дальше всё движение задаёт только наша анимация, и она не выходит за пределы кадра.
+        snowless$undoVanillaBob(matrices, side, MathHelper.clamp(swingProgress, 0.0f, 1.0f));
 
-        // Mode 2 / Mode 3 держат меч в собственной позе, поэтому позу надо применять и без удара
-        if (style == 2) {
-            snowless$undoVanillaBob(matrices, side, sp);
-            snowless$swingMode2(matrices, side, sp);
-            return;
-        }
-        if (style == 3) {
-            snowless$undoVanillaBob(matrices, side, sp);
-            snowless$swingMode3(matrices, side, sp);
-            return;
-        }
-
-        if (sp <= 0.0f) return;
-        float smooth = MathHelper.sin(MathHelper.sqrt(sp) * (float) Math.PI);
-
-        if (style == 0) {
-            // Default: широкий удар влево, клинок уходит в диагональ ~50°
-            matrices.translate(side * (-0.24f * smooth), 0.05f * smooth, -0.12f * smooth);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (50.0f * smooth)));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0f * smooth));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (12.0f * smooth)));
-        } else {
-            // Mode 1: компактный вариант — рука почти на месте, клинок клюёт влево-вниз
-            matrices.translate(side * (-0.03f * smooth), -0.04f * smooth, -0.06f * smooth);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (36.0f * smooth)));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-6.0f * smooth));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * (5.0f * smooth)));
+        switch (SnowlessClient.CONFIG.getSwingStyle()) {
+            case 1 -> snowless$swingMode1(matrices, side, SwordSwingAnimator.pulse(arm));
+            case 2 -> snowless$swingMode2(matrices, arm, side);
+            case 3 -> snowless$swingMode3(matrices, arm, side);
+            default -> snowless$swingDefault(matrices, side, SwordSwingAnimator.pulse(arm));
         }
     }
 
     /**
-     * Ванилла перед applyEquipOffset сдвигает всю руку при ударе (влево-вверх-вперёд) —
-     * именно из-за этого меч «улетал» за экран. Для Mode 2/3 этот сдвиг компенсируется,
-     * и всё движение задаёт только наша анимация.
+     * Ванилла перед applyEquipOffset сдвигает руку при ударе влево-вверх-вперёд (до 0.4 блока).
+     * Компенсируем ровно этот сдвиг; делим на масштаб ViewModel, который применён после него.
      */
     @Unique
     private void snowless$undoVanillaBob(MatrixStack matrices, int side, float sp) {
-        if (this.snowless$customPath || sp <= 0.0f) return;
+        if (sp <= 0.0f) return;
         float sq = MathHelper.sqrt(sp);
         float bx = -0.4f * MathHelper.sin(sq * (float) Math.PI);
         float by = 0.2f * MathHelper.sin(sq * (float) (Math.PI * 2.0));
@@ -189,64 +139,77 @@ public abstract class HeldItemRendererMixin {
         matrices.translate(-side * bx / sc, -by / sc, -bz / sc);
     }
 
+    /** Default: широкий рубящий взмах — клинок уходит влево-вперёд по диагонали и мягко возвращается. */
+    @Unique
+    private void snowless$swingDefault(MatrixStack matrices, int side, float p) {
+        if (p <= 0.0005f) return;
+        matrices.translate(side * -0.07f * p, 0.03f * p, -0.05f * p);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -10.0f * p));
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 48.0f * p));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0f * p));
+    }
+
+    /** Mode 1: компактный клевок — рука почти на месте, клинок коротко бьёт влево-вниз. */
+    @Unique
+    private void snowless$swingMode1(MatrixStack matrices, int side, float p) {
+        if (p <= 0.0005f) return;
+        matrices.translate(side * -0.025f * p, -0.03f * p, -0.04f * p);
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 30.0f * p));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-9.0f * p));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 4.0f * p));
+    }
+
     /**
-     * Mode 2: меч лежит горизонтально (клинок влево). Удар — плавное покачивание клинка
-     * вниз и обратно с лёгким перехлёстом вверх. Ось вращения проходит через рукоять,
-     * поэтому рукоять почти не двигается, а лезвие ходит по дуге в градусах.
+     * Mode 2: меч лежит горизонтально (клинок к центру экрана). Удар толкает маятник:
+     * клинок качается вниз, возвращается с перехлёстом вверх и затухает. Ось — через рукоять,
+     * поэтому рукоять почти не двигается, а лезвие ходит по дуге. В покое — едва заметное «дыхание».
      */
     @Unique
-    private void snowless$swingMode2(MatrixStack matrices, int side, float sp) {
+    private void snowless$swingMode2(MatrixStack matrices, Arm arm, int side) {
         float poseX = side * -0.08f, poseY = -0.16f, poseZ = -0.06f;
         Quaternionf pose = new Quaternionf()
                 .rotateY((float) Math.toRadians(side * 56.0f))
                 .rotateX((float) Math.toRadians(-76.0f))
                 .rotateZ((float) Math.toRadians(side * 22.0f));
 
-        if (sp > 0.0f) {
-            // Точка хвата: у ванильной модели она чуть смещена от начала координат
-            Vector3f grip = this.snowless$customPath ? new Vector3f() : new Vector3f(side * 0.07f, -0.02f, -0.04f);
-            pose.transform(grip);
-            float pvX = poseX + grip.x, pvY = poseY + grip.y, pvZ = poseZ + grip.z;
+        float t = SwordSwingAnimator.idleTime(arm);
+        float rock = SwordSwingAnimator.rock(arm) + 1.1f * MathHelper.sin(t * 1.7f);
+        float p = SwordSwingAnimator.pulse(arm);
 
-            // Затухающее покачивание: вниз (пик ~24°) -> обратно -> небольшой перехлёст вверх -> 0
-            float decay = (float) Math.pow(1.0f - sp, 1.2);
-            float rock = 36.0f * MathHelper.sin(sp * (float) Math.PI * 1.6f) * decay;
-            float bell = MathHelper.sin(sp * (float) Math.PI);
+        // Точка хвата ванильной модели после позы — вокруг неё и качается клинок
+        Vector3f grip = new Vector3f(side * 0.07f, -0.02f, -0.04f);
+        pose.transform(grip);
+        float pvX = poseX + grip.x, pvY = poseY + grip.y, pvZ = poseZ + grip.z;
 
-            matrices.translate(pvX, pvY, pvZ);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * rock));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 7.0f * bell));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-4.0f * bell));
-            matrices.translate(-pvX, -pvY, -pvZ);
-            matrices.translate(0.0f, 0.0f, -0.035f * bell);
-        }
+        matrices.translate(0.0f, 0.004f * MathHelper.sin(t * 1.7f + 0.9f), -0.03f * p);
+        matrices.translate(pvX, pvY, pvZ);
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * rock));
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 6.0f * p));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-4.0f * p));
+        matrices.translate(-pvX, -pvY, -pvZ);
 
         matrices.translate(poseX, poseY, poseZ);
         matrices.multiply(pose);
     }
 
     /**
-     * Mode 3: меч стоит ровно вертикально, плоскостью к камере. Удар — полный оборот
-     * вокруг оси взгляда (вперёд) вокруг центра клинка, с плавным разгоном и торможением.
-     * Во время оборота меч подаётся к центру экрана, чтобы его было хорошо видно.
+     * Mode 3: меч стоит вертикально плоскостью к камере. Каждый удар добавляет полный оборот
+     * вокруг центра клинка; угол догоняет цель пружиной — разгон и торможение плавные, а частые
+     * клики просто продолжают вращение. Пока меч крутится, он чуть подаётся к центру экрана.
      */
     @Unique
-    private void snowless$swingMode3(MatrixStack matrices, int side, float sp) {
-        float bell = sp > 0.0f ? MathHelper.sin(sp * (float) Math.PI) : 0.0f;
-        // smootherstep: мягкий старт и мягкая остановка без рывка в конце
-        float e = sp * sp * sp * (sp * (sp * 6.0f - 15.0f) + 10.0f);
-        float spin = 360.0f * e;
+    private void snowless$swingMode3(MatrixStack matrices, Arm arm, int side) {
+        float speed = SwordSwingAnimator.spinSpeed(arm);
+        float present = speed * speed * (3.0f - 2.0f * speed);
+        float t = SwordSwingAnimator.idleTime(arm);
+        float sway = 1.2f * MathHelper.sin(t * 1.5f) * (1.0f - present);
 
-        matrices.translate(side * (-0.06f - 0.10f * bell), 0.22f + 0.04f * bell, 0.02f - 0.06f * bell);
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * spin));
+        matrices.translate(side * (-0.06f - 0.08f * present), 0.22f + 0.03f * present + 0.004f * MathHelper.sin(t * 1.5f + 1.1f),
+                0.02f - 0.05f * present);
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * (SwordSwingAnimator.spin(arm) + sway)));
 
-        if (this.snowless$customPath) {
-            // 3D-меч: рукоять в начале координат, клинок вдоль +Y — вращаем вокруг середины клинка
-            matrices.translate(0.0f, -0.30f, 0.0f);
-            return;
-        }
-        // Ванильная модель: компенсируем поворот firstperson-трансформа так, чтобы клинок
-        // встал строго вертикально плоскостью к камере, а центр модели — в точку вращения
+        // Компенсируем поворот firstperson-трансформа ванильной модели: клинок строго вертикально,
+        // плоскостью к камере, а его центр — в точке вращения
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(45.0f - 25.0f * side));
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90.0f * side));
         matrices.translate(-side * 1.13f / 16.0f, -3.2f / 16.0f, -1.13f / 16.0f);
