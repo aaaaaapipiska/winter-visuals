@@ -17,8 +17,6 @@
     "HeldItemRendererMixin",
     "ItemModelManagerMixin",
     "ArmorFeatureRendererMixin",
-    "ItemRenderStateAccessor",
-    "LayerRenderStateAccessor",
     "CameraMixin",
     "EntityMixin",
     "LivingEntityMixin",

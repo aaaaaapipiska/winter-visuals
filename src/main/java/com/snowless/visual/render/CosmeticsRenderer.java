@@ -509,8 +509,16 @@ public final class CosmeticsRenderer {
     private static final float CAPE_HALF_W = 0.27f;
     private static final float CAPE_GRAV = 15.0f;          // блоков/с²: ткань легче «игровой» гравитации
     private static final float CAPE_CN = 0.62f;            // сопротивление по нормали (квадратичное)
-    private static final float CAPE_CT = 0.22f;            // трение воздуха вдоль ткани
-    private static final int CAPE_ITERS = 5;
+    private static final float CAPE_CT = 0.30f;            // трение воздуха вдоль ткани
+    private static final int CAPE_ITERS = 8;
+    // Ткань живёт в системе, которая следует за игроком не полностью: по горизонтали отстаёт на 40%
+    // движения, по вертикали на 35%. Так плащ мягко колышется по инерции, но прыжок и падение
+    // больше не швыряют его через голову (в чистом мировом пространстве отставание было полным).
+    private static final float CAPE_INERTIA_H = 0.40f, CAPE_INERTIA_V = 0.35f;
+    /** «Память формы»: мягкое притяжение к свободно висящей позе (у плеч сильнее, у подола слабее). */
+    private static final float CAPE_SHAPE = 8.0f;
+    private static final float CAPE_DAMP = 2.2f;
+    private static final float CAPE_VCAP = 14.0f;
     private static final float LEG_Y = 0.703125f;          // тазобедренный шарнир над ногами (12px × 0.9375)
     private static final float[] CAPE_X = new float[CAPE_N], CAPE_Y = new float[CAPE_N], CAPE_Z = new float[CAPE_N];
     private static final float[] CAPE_VX = new float[CAPE_N], CAPE_VY = new float[CAPE_N], CAPE_VZ = new float[CAPE_N];
@@ -519,7 +527,9 @@ public final class CosmeticsRenderer {
     private static final float[][] CAPE_ATTACH_PREV = new float[CAPE_COLS][3];
     private static final int[] CAPE_LA, CAPE_LB;
     private static final byte[] CAPE_LT;
-    private static final float[] CAPE_STIFF = {1.0f, 1.0f, 0.55f, 0.20f, 0.20f};
+    private static final float[] CAPE_STIFF = {1.0f, 1.0f, 0.55f, 0.12f, 0.12f};
+    private static final float[] CAPE_RX = new float[CAPE_N], CAPE_RY = new float[CAPE_N], CAPE_RZ = new float[CAPE_N];
+    private static float capeAirX = 0.0f, capeAirZ = 0.0f;
     private static boolean capeInit = false;
     private static double capeLastX, capeLastY, capeLastZ;
     private static float capeClock = 0.0f, capeRun = 0.0f, capeBackLift = 0.0f;
@@ -599,7 +609,12 @@ public final class CosmeticsRenderer {
             if (sx * sx + sy * sy + sz * sz > 16.0f) {
                 reset = true;
             } else {
-                // Игрок сдвинулся — ткань остаётся на месте в мире, верхний ряд тянет её за собой
+                // Встречный воздух — от сглаженной скорости игрока (та часть, что не ушла в инерцию ткани)
+                float inv = 1.0f / Math.max(0.004f, dt), ka = 1.0f - (float) Math.exp(-10.0f * dt);
+                capeAirX += (sx * inv * (1.0f - CAPE_INERTIA_H) - capeAirX) * ka;
+                capeAirZ += (sz * inv * (1.0f - CAPE_INERTIA_H) - capeAirZ) * ka;
+                // Игрок сдвинулся — ткань отстаёт лишь на долю этого сдвига, верхний ряд тянет её за собой
+                sx *= CAPE_INERTIA_H; sy *= CAPE_INERTIA_V; sz *= CAPE_INERTIA_H;
                 for (int i = 0; i < CAPE_N; i++) {
                     CAPE_X[i] -= sx; CAPE_Y[i] -= sy; CAPE_Z[i] -= sz;
                 }
@@ -623,6 +638,17 @@ public final class CosmeticsRenderer {
             }
             for (int c = 0; c < CAPE_COLS; c++) System.arraycopy(attach[c], 0, CAPE_ATTACH_PREV[c], 0, 3);
             capeInit = true;
+            capeAirX = capeAirZ = 0.0f;
+        }
+
+        // Поза свободного вида (к ней ткань мягко возвращается)
+        for (int r = 0; r < CAPE_ROWS; r++) {
+            for (int c = 0; c < CAPE_COLS; c++) {
+                int i = r * CAPE_COLS + c;
+                v.set(-CAPE_HALF_W * wide + c * dx, -r * dy, backZ + 0.004f + r * dy * 0.07f);
+                bodyM.transformPosition(v);
+                CAPE_RX[i] = v.x; CAPE_RY[i] = v.y; CAPE_RZ[i] = v.z;
+            }
         }
 
         // Ветер: на бегу ткань полощется чаще и сильнее, в покое едва «дышит»
@@ -635,7 +661,7 @@ public final class CosmeticsRenderer {
 
         int steps = Math.max(1, Math.min(12, (int) Math.ceil(dt * 240.0f)));
         float h = dt / steps, invH = 1.0f / h;
-        float damp = (float) Math.exp(-0.7f * h);
+        float damp = (float) Math.exp(-CAPE_DAMP * h);
         float floor = p.isOnGround() ? 0.02f : -64.0f;
         for (int s = 0; s < steps; s++) {
             float f = (s + 1) / (float) steps;
@@ -650,18 +676,20 @@ public final class CosmeticsRenderer {
                 float vx = CAPE_VX[i], vy = CAPE_VY[i], vz = CAPE_VZ[i];
                 float nx = CAPE_NX[i], ny = CAPE_NY[i], nz = CAPE_NZ[i];
                 // Воздух давит на ткань по нормали (квадратично), вдоль неё — лишь слегка тормозит
-                float vn = vx * nx + vy * ny + vz * nz;
+                float avx = vx + capeAirX, avz = vz + capeAirZ;
+                float vn = avx * nx + vy * ny + avz * nz;
                 float fn = -CAPE_CN * vn * Math.abs(vn)
                         + turb * t * MathHelper.sin(capeClock * 2.6f - r * 0.75f + c * 0.45f);
-                float ax = fn * nx - CAPE_CT * vx;
-                float ay = fn * ny - CAPE_CT * vy - CAPE_GRAV;
-                float az = fn * nz - CAPE_CT * vz;
+                float shape = CAPE_SHAPE * (1.0f - 0.6f * t);
+                float ax = fn * nx - CAPE_CT * avx + (CAPE_RX[i] - CAPE_X[i]) * shape;
+                float ay = fn * ny - CAPE_CT * vy - CAPE_GRAV + (CAPE_RY[i] - CAPE_Y[i]) * shape;
+                float az = fn * nz - CAPE_CT * avz + (CAPE_RZ[i] - CAPE_Z[i]) * shape;
                 vx = (vx + ax * h) * damp;
                 vy = (vy + ay * h) * damp;
                 vz = (vz + az * h) * damp;
                 float sp2 = vx * vx + vy * vy + vz * vz;
-                if (sp2 > 900.0f) {
-                    float k = 30.0f / (float) Math.sqrt(sp2);
+                if (sp2 > CAPE_VCAP * CAPE_VCAP) {
+                    float k = CAPE_VCAP / (float) Math.sqrt(sp2);
                     vx *= k; vy *= k; vz *= k;
                 }
                 CAPE_VX[i] = vx; CAPE_VY[i] = vy; CAPE_VZ[i] = vz;
@@ -1354,6 +1382,9 @@ public final class CosmeticsRenderer {
 
     // ==================== 6. КАГУНЕ: живые отростки «как в аниме» с физикой цепочки ====================
     private static final int KAG_PTS = 20;
+    // Как у плаща: точки отстают лишь от части движения игрока — инерция видна, но прыжки и рывки
+    // не раскидывают отростки во все стороны
+    private static final float KAG_INERTIA_H = 0.45f, KAG_INERTIA_V = 0.30f;
     // Точки цепочек хранятся относительно ног игрока по осям мира: инерция настоящая, точность float не теряется
     private static float[][][] kagPos = new float[0][][];
     private static float[][][] kagVel = new float[0][][];
@@ -1503,6 +1534,7 @@ public final class CosmeticsRenderer {
             if (sx * sx + sy * sy + sz * sz > 16.0f) {
                 reset = true;
             } else {
+                sx *= KAG_INERTIA_H; sy *= KAG_INERTIA_V; sz *= KAG_INERTIA_H;
                 for (int k = 0; k < n; k++) {
                     for (int i = 0; i < KAG_PTS; i++) {
                         kagPos[k][i][0] -= sx; kagPos[k][i][1] -= sy; kagPos[k][i][2] -= sz;
@@ -1523,8 +1555,10 @@ public final class CosmeticsRenderer {
         // Состояние: бег, вода, горизонтальная поза — всё плавно, без щелчков при смене
         float lean = MathHelper.clamp(player.getLeaningPitch(tickDelta), 0.0f, 1.0f);
         float waterT = player.isSubmergedInWater() ? 1.0f : (player.isTouchingWater() ? 0.55f : 0.0f);
-        float vy2 = waterT > 0.0f ? kagBodyVY * kagBodyVY : 0.0f;
-        float speed = (float) Math.sqrt(kagBodyVX * kagBodyVX + kagBodyVZ * kagBodyVZ + vy2);
+        // kagBodyV — скорость корпуса относительно точек (доля от настоящей), отсюда настоящая скорость
+        float bvx = kagBodyVX / KAG_INERTIA_H, bvz = kagBodyVZ / KAG_INERTIA_H, bvy = kagBodyVY / KAG_INERTIA_V;
+        float vy2 = waterT > 0.0f ? bvy * bvy : 0.0f;
+        float speed = (float) Math.sqrt(bvx * bvx + bvz * bvz + vy2);
         if (reset) {
             kagSwim = lean;
             kagWater = waterT;
@@ -1624,10 +1658,11 @@ public final class CosmeticsRenderer {
      */
     private static float[] kaguneParams(int style) {
         return switch (style) {
-            case 2 -> new float[]{1250f, 100f, 0.48f, 0.62f, 0.18f, 1.9f, 0.8f};   // Двойные: мощные и упругие
-            case 3 -> new float[]{1700f, 320f, 0.66f, 0.72f, 0.36f, 0.7f, 0.5f};   // Осколки: жёсткие кристаллы
-            case 4 -> new float[]{900f, 46f, 0.38f, 0.50f, 0.08f, 3.0f, 1.1f};     // Хвост: тяжёлый, хлёсткий
-            default -> new float[]{980f, 62f, 0.42f, 0.56f, 0.11f, 1.5f, 0.9f};   // Ринкаку: гибкие, живые
+            // Демпфирование близко к критическому: отросток плавно догоняет позу, не пружиня и не дрожа
+            case 2 -> new float[]{820f, 70f, 0.80f, 0.62f, 0.28f, 1.2f, 1.0f};    // Двойные: мощные
+            case 3 -> new float[]{1300f, 260f, 0.85f, 0.72f, 0.45f, 0.5f, 0.8f};  // Осколки: жёсткие кристаллы
+            case 4 -> new float[]{700f, 40f, 0.75f, 0.50f, 0.22f, 2.0f, 1.2f};    // Хвост: тяжёлый, плавный
+            default -> new float[]{700f, 50f, 0.80f, 0.56f, 0.26f, 1.0f, 1.1f};   // Ринкаку: гибкие, живые
         };
     }
 
@@ -1710,6 +1745,15 @@ public final class CosmeticsRenderer {
                         next[i][0] = tmp.x; next[i][1] = tmp.y; next[i][2] = tmp.z;
                     }
                     if (next[i][1] < floor) next[i][1] = floor;
+                    // Не дальше разумного от своей позы: у корня почти вплотную, к кончику — свободнее
+                    float t = i / (float) (KAG_PTS - 1);
+                    float maxd = 0.10f + 0.55f * t;
+                    float ddx = next[i][0] - tg[i][0], ddy = next[i][1] - tg[i][1], ddz = next[i][2] - tg[i][2];
+                    float dd = ddx * ddx + ddy * ddy + ddz * ddz;
+                    if (dd > maxd * maxd) {
+                        float f = maxd / (float) Math.sqrt(dd);
+                        next[i][0] = tg[i][0] + ddx * f; next[i][1] = tg[i][1] + ddy * f; next[i][2] = tg[i][2] + ddz * f;
+                    }
                 }
 
                 // Скорость по фактическому сдвигу минус поправка следующего звена: цепочка не дрожит

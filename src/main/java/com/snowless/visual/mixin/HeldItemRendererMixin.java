@@ -19,6 +19,8 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import net.minecraft.client.network.ClientPlayerEntity;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HeldItemRenderer.class)
@@ -71,6 +73,18 @@ public abstract class HeldItemRendererMixin {
     @Inject(method = "renderFirstPersonItem", at = @At("RETURN"))
     private void snowless$clearCurrentItem(CallbackInfo ci) {
         this.snowless$currentItem = ItemStack.EMPTY;
+    }
+
+    /**
+     * После удара ванилла опускает предмет вниз, пока перезаряжается атака (equipProgress следует за
+     * кулдауном). С нашими анимациями это выглядело как «меч улетает вниз за экран». Смена предмета
+     * в руке по-прежнему анимируется — она идёт другой веткой.
+     */
+    @Redirect(method = "updateHeldItems", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/network/ClientPlayerEntity;getAttackCooldownProgress(F)F"))
+    private float snowless$noCooldownDip(ClientPlayerEntity player, float baseTime) {
+        if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.customSwing) return 1.0f;
+        return player.getAttackCooldownProgress(baseTime);
     }
 
     @Inject(method = "applyEquipOffset", at = @At("TAIL"))

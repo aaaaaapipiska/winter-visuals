@@ -36,6 +36,8 @@ public final class ItemSwingAnimator {
         long lastKickNanos;
         int kicksSinceDown;
         boolean hold;
+        /** Плавный вес зажатой ЛКМ 0..1: поза перетекает в непрерывное качание и обратно без рывков. */
+        float holdW;
     }
 
     private static final State[] STATES = {new State(), new State()};
@@ -70,6 +72,8 @@ public final class ItemSwingAnimator {
         }
         // Зажатая ЛКМ: ванилла сама повторяет удары, пока ломается блок. Один клик в воздух — не зажим.
         s.hold = keyDown && s.kicksSinceDown >= 2 && now - s.lastKickNanos < HOLD_WINDOW_NS;
+        s.holdW += ((s.hold ? 1.0f : 0.0f) - s.holdW) * (1.0f - (float) Math.exp(-dt * 6.0f));
+        if (s.holdW < 0.001f) s.holdW = 0.0f;
 
         long cycle = (long) Math.floor(s.phase);
         if (kick) {
@@ -102,6 +106,11 @@ public final class ItemSwingAnimator {
         State s = of(arm);
         if (s.phase >= s.target) return 0.0f;
         return (float) (s.phase - Math.floor(s.phase));
+    }
+
+    /** Плавный вес зажатой ЛКМ (0 — одиночные удары, 1 — непрерывная добыча). */
+    public static float holdWeight(Arm arm) {
+        return of(arm).holdW;
     }
 
     /** Идёт ли сейчас анимация (цикл не закончен). */
