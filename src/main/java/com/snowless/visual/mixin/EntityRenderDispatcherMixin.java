@@ -1,6 +1,7 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.render.ShatterEffect;
 import com.snowless.visual.util.TargetTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Frustum;
@@ -24,6 +25,11 @@ public class EntityRenderDispatcherMixin {
             E entity, Frustum frustum, double x, double y, double z, CallbackInfoReturnable<Boolean> cir
     ) {
         if (SnowlessClient.CONFIG == null) return;
+        // Тело, разлетевшееся эффектом «Распад», не рисуется
+        if (ShatterEffect.isHidden(entity)) {
+            cir.setReturnValue(false);
+            return;
+        }
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || entity == mc.player) return;
 

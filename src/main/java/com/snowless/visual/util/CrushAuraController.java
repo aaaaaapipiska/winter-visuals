@@ -81,7 +81,7 @@ public final class CrushAuraController {
             reset();
         }
         if (client != null && client.player != null) {
-            String st = SnowlessClient.CONFIG.crushAura ? "§aвключена" : "§7выключена";
+            String st = SnowlessClient.CONFIG.crushAura ? "§aON" : "§7OFF";
             client.player.sendMessage(Text.literal("§bSnowless §7• §fCrush Aura " + st), true);
         }
     }

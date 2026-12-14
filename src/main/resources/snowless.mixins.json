@@ -26,7 +26,9 @@
     "LightmapTextureManagerMixin",
     "BlockMixin",
     "AbstractBlockStateMixin",
-    "ChunkOcclusionDataBuilderMixin"
+    "ChunkOcclusionDataBuilderMixin",
+    "ModelPartAccessor",
+    "LivingEntityRendererInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

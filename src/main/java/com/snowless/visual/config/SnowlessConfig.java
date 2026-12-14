@@ -49,7 +49,7 @@ public class SnowlessConfig {
     public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Кристалл", "Рубин", "Изумруд", "Космос"};
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад", "Нова"};
-    public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "HMI"};
+    public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
     public static final String[] PARTICLE_STYLE_NAMES = {"Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"};
@@ -63,6 +63,7 @@ public class SnowlessConfig {
     public static final String[] HIT_SOUND_NAMES = {"Выкл", "Кристалл", "Колокол", "Щелчок", "Басс"};
     public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
     public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom"};
+    public static final String[] KAGUNE_STYLE_NAMES = {"Без кагуне", "Щупальца", "Двойные", "Осколки", "Хвост"};
     public static final String[] THEME_NAMES = {"Snowless", "Неон", "Закат", "Изумруд", "Багрянец", "Моно", "Золото", "Океан"};
 
     /**
@@ -98,7 +99,7 @@ public class SnowlessConfig {
                     0xFF2BB6D9, 0xFF5BE8FF, 0xFFFFD452, 0xFF0E2A33, 0xFF5BE8FF, 0xFF2BD9C8, 0xFF081A20, 0xFF5BE8FF, 0xFF3AE8D9}
     };
 
-    public boolean english = false;
+    public boolean english = true;
     public int lastTheme = 0;
 
     // Бинды клавиш
@@ -172,8 +173,8 @@ public class SnowlessConfig {
     public int handOutlineColor = 0xFF52D0FF;
     public float handOutlineWidth = 1.6f;
 
-    // Кагуне (Токийский гуль): четыре щупальца из-за спины
-    public boolean kagune = true;
+    // Кагуне: стиль 0 = выключено, остальные — варианты из KAGUNE_STYLE_NAMES
+    public int kaguneStyle = 0;
     public int kaguneColor = 0xFFE8324A;
 
     // Небо: глянцевое (блики и мерцание звёзд) или матовое (мягкий плоский градиент)
@@ -286,7 +287,8 @@ public class SnowlessConfig {
     public boolean autoSprint = true;
 
     // Камера и визуалы
-    public boolean menuCameraTurn = false;
+    /** Камера плавно разворачивается к игроку, пока открыто меню */
+    public boolean menuCamera = true;
     public boolean inspectCamera = true;
     public float inspectDistance = 3.5f;
 
@@ -313,6 +315,7 @@ public class SnowlessConfig {
     public float targetEspGlow = 0.55f;
     public boolean killEffect = true;
     public int killEffectStyle = 0;
+    public int killEffectColor = 0xFF45D6FF;
 
     public boolean pearlTrajectory = true;
     public boolean pearlTrails = true;
@@ -455,6 +458,7 @@ public class SnowlessConfig {
         this.hungerColor = p[4];
         this.trailColor = p[5];
         this.targetEspColor = p[6];
+        this.killEffectColor = p[6];
         this.landingWaveColor = p[7];
         this.particleColor = p[8];
         this.arrowSmokeColor = p[9];
@@ -530,6 +534,8 @@ public class SnowlessConfig {
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
     public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
     public int getHandOutlineColor() { return handOutlineColor & 0x00FFFFFF; }
+    public int getKaguneStyle() { return Math.floorMod(kaguneStyle, KAGUNE_STYLE_NAMES.length); }
+    public String getKaguneStyleName() { return Lang.pick(KAGUNE_STYLE_NAMES, Lang.KAGUNE_EN, kaguneStyle); }
     public int getKaguneColor() { return kaguneColor & 0x00FFFFFF; }
     public float getHandOutlineWidth() { return Math.max(0.8f, Math.min(4.0f, handOutlineWidth)); }
 
@@ -634,6 +640,7 @@ public class SnowlessConfig {
     public String getParticleStyleName() { return Lang.pick(PARTICLE_STYLE_NAMES, Lang.PARTICLE_STYLE_EN, particleStyle); }
     public int getParticleColor() { return particleColor & 0x00FFFFFF; }
     public int getTargetEspColor() { return targetEspColor & 0x00FFFFFF; }
+    public int getKillEffectColor() { return killEffectColor & 0x00FFFFFF; }
     public float getTargetEspGlow() { return Math.max(0f, Math.min(1f, targetEspGlow)); }
     public int getTrailColor() { return trailColor & 0x00FFFFFF; }
     public int getHitCrystalCount() { return Math.max(0, Math.min(20, hitCrystalCount)); }

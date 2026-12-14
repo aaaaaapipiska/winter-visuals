@@ -1,12 +1,11 @@
 package com.snowless.visual.ui;
 
-import com.snowless.visual.SnowlessClient;
-
 public final class Lang {
     private Lang() {}
 
+    /** Клиент полностью на английском (переключатель RU/ENG убран из меню) */
     public static boolean isEn() {
-        return SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.english;
+        return true;
     }
 
     public static String tr(String ru, String en) {
@@ -21,6 +20,7 @@ public final class Lang {
     public static final String[] WINGS_EN = {"None", "Angel", "Demon", "Crystal", "Phoenix"};
     public static final String[] HAT_EN = {"None", "China Hat", "Halo", "Crown", "Horns"};
     public static final String[] CAPE_EN = {"None", "Winter", "Starry", "Neon", "Gradient"};
+    public static final String[] KAGUNE_EN = {"None", "Tendrils", "Twin Tails", "Shards", "Tail"};
     public static final String[] SWORD_EN = {"Vanilla", "Katana", "Claymore", "Dagger", "Scythe"};
     public static final String[] APPLE_EN = {"Vanilla", "Crystal", "Ruby", "Emerald", "Cosmos"};
     public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners", "Vortex", "Scanner"};

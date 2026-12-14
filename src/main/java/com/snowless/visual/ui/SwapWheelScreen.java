@@ -153,7 +153,7 @@ public class SwapWheelScreen extends Screen {
                 }
             }
         } else {
-            String empty = "Нет талисманов / сфер";
+            String empty = "No talismans / spheres";
             float ew = GlassUi.getTextWidth(this.textRenderer, empty, 0.66f);
             GlassUi.drawText(context, this.textRenderer, empty, cx - ew * 0.5f, cy + outerR - 20f,
                     GlassUi.applyAlpha(0xFF7D879B, ease), 0.66f);
@@ -165,7 +165,7 @@ public class SwapWheelScreen extends Screen {
         if (!offhand.isEmpty()) {
             context.drawItem(offhand, Math.round(cx) - 8, Math.round(cy) - 8);
         } else {
-            String lh = "Рука";
+            String lh = "Hand";
             float lhw = GlassUi.getTextWidth(this.textRenderer, lh, 0.62f);
             GlassUi.drawText(context, this.textRenderer, lh, cx - lhw * 0.5f, cy - 3f,
                     GlassUi.applyAlpha(0xFF6B7488, ease), 0.62f);
@@ -176,7 +176,7 @@ public class SwapWheelScreen extends Screen {
             OffhandSwapManager.SwappableEntry hovEntry = items.get(hoveredIndex);
             String title = hovEntry.stack.getName().getString();
             if (title.length() > 26) title = title.substring(0, 26);
-            String hint = hovEntry.isTotem ? "ЛКМ — в руку   •   ПКМ — в автосвап" : "ЛКМ — взять сферу в левую руку";
+            String hint = hovEntry.isTotem ? "LMB — to hand   •   RMB — to auto-swap" : "LMB — sphere to offhand";
 
             float tw = GlassUi.getTextWidth(this.textRenderer, title, 0.78f);
             float hw = GlassUi.getTextWidth(this.textRenderer, hint, 0.62f);
@@ -221,14 +221,14 @@ public class SwapWheelScreen extends Screen {
                     GlassUi.applyAlpha(0xFF565E70, ease));
         }
 
-        String autoTitle = autoStack.isEmpty() ? "Слот автосвапа" : autoStack.getName().getString();
+        String autoTitle = autoStack.isEmpty() ? "Auto-swap slot" : autoStack.getName().getString();
         if (autoTitle.length() > 15) autoTitle = autoTitle.substring(0, 15);
         GlassUi.drawText(context, this.textRenderer, autoTitle, boxX + boxS + 7f, slotY + 6.5f,
                 GlassUi.applyAlpha(0xFFF3F6FC, ease), 0.70f);
 
         String sub = autoOn
-                ? ("Авто-тотем • ≤" + Math.round(SnowlessClient.CONFIG.getAutoTotemHealth()) + " HP")
-                : "Авто-тотем выключен";
+                ? ("Auto-totem • ≤" + Math.round(SnowlessClient.CONFIG.getAutoTotemHealth()) + " HP")
+                : "Auto-totem is off";
         GlassUi.drawText(context, this.textRenderer, sub, boxX + boxS + 7f, slotY + 17.5f,
                 GlassUi.applyAlpha(autoOn ? (0xEE000000 | accentBright) : 0xFF7D879B, ease), 0.60f);
 

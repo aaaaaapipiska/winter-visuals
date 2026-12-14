@@ -302,7 +302,8 @@ public final class KillEffectRenderer {
         ACTIVE.removeIf(k -> now - k.startMs > 220L);
 
         int style = SnowlessClient.CONFIG.getKillEffectStyle();
-        int col = (style == 1) ? 0xFFB838 : SnowlessClient.CONFIG.getTargetEspColor();
+        int col = SnowlessClient.CONFIG.getKillEffectColor();
+        if (style == 2 && ShatterEffect.spawn(mc.player, col, false)) return;
         ACTIVE.add(new ActiveKill(
                 mc.player.getX(), mc.player.getY(), mc.player.getZ(),
                 style, col,
@@ -333,6 +334,7 @@ public final class KillEffectRenderer {
             TRACKED.clear();
             TRIGGERED.clear();
             ACTIVE.clear();
+            ShatterEffect.clear();
             return;
         }
         if (lastWorldRef != client.world) {
@@ -340,6 +342,7 @@ public final class KillEffectRenderer {
             TRACKED.clear();
             TRIGGERED.clear();
             ACTIVE.clear();
+            ShatterEffect.clear();
         }
 
         long now = System.currentTimeMillis();
@@ -375,7 +378,9 @@ public final class KillEffectRenderer {
                 toRemove.add(id);
                 if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.killEffect) {
                     int style = SnowlessClient.CONFIG.getKillEffectStyle();
-                    int col = (style == 1) ? 0xFFB838 : SnowlessClient.CONFIG.getTargetEspColor();
+                    int col = SnowlessClient.CONFIG.getKillEffectColor();
+                    // «Распад»: настоящая модель жертвы разлетается на части; запасной вариант — кубы
+                    if (style == 2 && live != null && ShatterEffect.spawn(live, col, true)) continue;
                     ACTIVE.add(new ActiveKill(
                             tv.lastPos.x, tv.lastPos.y, tv.lastPos.z,
                             style, col,
@@ -388,7 +393,12 @@ public final class KillEffectRenderer {
     }
 
     public static void render(WorldRenderContext context) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.killEffect || ACTIVE.isEmpty()) return;
+        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.killEffect) {
+            ShatterEffect.clear();
+            return;
+        }
+        ShatterEffect.render(context);
+        if (ACTIVE.isEmpty()) return;
         MatrixStack matrices = context.matrixStack();
         if (matrices == null) return;
 
@@ -635,10 +645,16 @@ public final class KillEffectRenderer {
     // ==================== 1. САНСТРАЙК ИЗ DOTA 2 (ЗАРЯД + ОГНЕННАЯ ВСПЫШКА) ====================
     private static void renderSunStrikeFlash(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
                                              ActiveKill kill, float bx, float by, float bz, float t, float sec) {
-        int coreR = 255, coreG = 252, coreB = 228;
-        int goldR = 255, goldG = 200, goldB = 72;
-        int fireR = 255, fireG = 104, fireB = 24;
-        int deepR = 215, deepG = 42,  deepB = 10;
+        // Палитра строится из цвета эффекта: основной -> «огонь» (сдвиг оттенка, насыщеннее)
+        // -> «глубина» (ещё темнее) -> почти белое ядро. Для золотого цвета даёт классический санстрайк.
+        int[] gold = rgb3(kill.colorRgb);
+        int[] fire = rgb3(shiftHsv(kill.colorRgb, -0.058f, 0.30f, 1.00f));
+        int[] deep = rgb3(shiftHsv(kill.colorRgb, -0.105f, 0.40f, 0.84f));
+        int[] core = rgb3(mixRgb(kill.colorRgb, 0xFFFFFF, 0.86f));
+        int coreR = core[0], coreG = core[1], coreB = core[2];
+        int goldR = gold[0], goldG = gold[1], goldB = gold[2];
+        int fireR = fire[0], fireG = fire[1], fireB = fire[2];
+        int deepR = deep[0], deepG = deep[1], deepB = deep[2];
 
         float blastT = 0.18f; // момент детонации Санстрайка
 
@@ -1263,5 +1279,42 @@ public final class KillEffectRenderer {
         int g = Math.round(((c1 >> 8) & 0xFF) * (1f - t) + ((c2 >> 8) & 0xFF) * t);
         int b = Math.round((c1 & 0xFF) * (1f - t) + (c2 & 0xFF) * t);
         return (MathHelper.clamp(r, 0, 255) << 16) | (MathHelper.clamp(g, 0, 255) << 8) | MathHelper.clamp(b, 0, 255);
+    }
+
+    private static int[] rgb3(int rgb) {
+        return new int[]{(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF};
+    }
+
+    /** Сдвиг оттенка (доля круга), прибавка насыщенности и множитель яркости в HSV */
+    private static int shiftHsv(int rgb, float dHue, float dSat, float valMul) {
+        float r = ((rgb >> 16) & 0xFF) / 255f, g = ((rgb >> 8) & 0xFF) / 255f, b = (rgb & 0xFF) / 255f;
+        float max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+        float d = max - min;
+        float h = 0f;
+        if (d > 1e-5f) {
+            if (max == r) h = ((g - b) / d) / 6f;
+            else if (max == g) h = ((b - r) / d + 2f) / 6f;
+            else h = ((r - g) / d + 4f) / 6f;
+        }
+        float sat = max > 1e-5f ? d / max : 0f;
+        // Для почти серых цветов сдвиг оттенка бессмыслен — только затемняем
+        if (sat > 0.08f) sat = MathHelper.clamp(sat + dSat, 0f, 1f);
+        h = h + dHue;
+        h -= (float) Math.floor(h);
+        float v = MathHelper.clamp(max * valMul, 0f, 1f);
+        float hh = h * 6f;
+        int i = (int) Math.floor(hh) % 6;
+        float f = hh - (float) Math.floor(hh);
+        float p = v * (1f - sat), q = v * (1f - f * sat), t = v * (1f - (1f - f) * sat);
+        float rr, gg, bb;
+        switch (i) {
+            case 0 -> { rr = v; gg = t; bb = p; }
+            case 1 -> { rr = q; gg = v; bb = p; }
+            case 2 -> { rr = p; gg = v; bb = t; }
+            case 3 -> { rr = p; gg = q; bb = v; }
+            case 4 -> { rr = t; gg = p; bb = v; }
+            default -> { rr = v; gg = p; bb = q; }
+        }
+        return (Math.round(rr * 255f) << 16) | (Math.round(gg * 255f) << 8) | Math.round(bb * 255f);
     }
 }

@@ -62,15 +62,17 @@ public abstract class CameraMixin {
         this.setPos(eyeX, eyeY, eyeZ);
         this.setRotation(InspectCamera.getYaw(), InspectCamera.getPitch());
 
-        boolean menuMode = InspectCamera.isMenuPreviewActive(client);
-        float maxDist = menuMode
-                ? 3.45f
-                : (SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getInspectDistance() : 3.5f);
-        float dist = maxDist * ease;
-        float side = InspectCamera.getSideOffset();
+        // Обычный осмотр (V) и камера меню плавно смешиваются по menuBlend
+        float menuK = InspectCamera.getMenuBlend();
+        float baseDist = SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getInspectDistance() : 3.5f;
+        float dist = MathHelper.lerp(menuK, baseDist, InspectCamera.getMenuDistance()) * ease;
 
-        if (dist > 0.01f || side > 0.005f) {
-            this.moveBy(-this.clipToSpace(dist), menuMode ? -0.22f * ease : 0.0f, side);
+        if (dist > 0.01f) {
+            float d = this.clipToSpace(dist);
+            // Сдвиг вбок пропорционален дистанции — игрок стоит в левой части экрана при любом зуме
+            float side = InspectCamera.getSideFactor(client) * d * menuK;
+            float up = -0.36f * menuK * ease;
+            this.moveBy(-d, up, side);
         }
     }
 }

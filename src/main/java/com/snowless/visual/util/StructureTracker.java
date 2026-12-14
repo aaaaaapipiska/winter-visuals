@@ -85,24 +85,24 @@ public final class StructureTracker {
 
                     if (be instanceof MobSpawnerBlockEntity spawner) {
                         String mob = getSpawnerMobName(spawner, world, pos);
-                        String title = mob.isEmpty() ? "Спавнер" : ("Спавнер: " + mob);
+                        String title = mob.isEmpty() ? "Spawner" : ("Spawner: " + mob);
                         mergeOrAdd(found, "spawner_" + mob, title, 0xFF4757, pos, dist, 5.0);
                     } else if (be instanceof TrialSpawnerBlockEntity || be instanceof VaultBlockEntity) {
-                        mergeOrAdd(found, "trial", "Дворец испытаний", 0xFF9F43, pos, dist, 52.0);
+                        mergeOrAdd(found, "trial", "Trial Chambers", 0xFF9F43, pos, dist, 52.0);
                     } else if (be instanceof EndPortalBlockEntity) {
-                        mergeOrAdd(found, "stronghold", "Портал в Энд", 0xA855FF, pos, dist, 40.0);
+                        mergeOrAdd(found, "stronghold", "End Portal", 0xA855FF, pos, dist, 40.0);
                     } else if ((be instanceof SculkShriekerBlockEntity || be instanceof SculkCatalystBlockEntity)
                             && pos.getY() < 0) {
-                        mergeOrAdd(found, "ancient_city", "Древний город", 0x2EE6D6, pos, dist, 56.0);
+                        mergeOrAdd(found, "ancient_city", "Ancient City", 0x2EE6D6, pos, dist, 56.0);
                     } else if (be instanceof BrushableBlockEntity) {
-                        mergeOrAdd(found, "trail_ruins", "Руины тропы", 0xD4A373, pos, dist, 36.0);
+                        mergeOrAdd(found, "trail_ruins", "Trail Ruins", 0xD4A373, pos, dist, 36.0);
                     } else if (be instanceof ChestBlockEntity || be instanceof TrappedChestBlockEntity) {
                         if (isOverworld && pos.getY() < 54) {
-                            mergeOrAdd(found, "ug_chest", "Подзем. сундук", 0xFFD452, pos, dist, 20.0);
+                            mergeOrAdd(found, "ug_chest", "Buried Chest", 0xFFD452, pos, dist, 20.0);
                         } else if (isNether) {
-                            mergeOrAdd(found, "nether_chest", "Бастион / Крепость", 0xFFCA3A, pos, dist, 36.0);
+                            mergeOrAdd(found, "nether_chest", "Bastion / Fortress", 0xFFCA3A, pos, dist, 36.0);
                         } else if (!isOverworld) {
-                            mergeOrAdd(found, "end_chest", "Город Энда", 0xC77DFF, pos, dist, 36.0);
+                            mergeOrAdd(found, "end_chest", "End City", 0xC77DFF, pos, dist, 36.0);
                         }
                     }
                 }
@@ -114,7 +114,7 @@ public final class StructureTracker {
             if (e instanceof ChestMinecartEntity) {
                 BlockPos pos = e.getBlockPos();
                 double dist = Math.sqrt(pos.getSquaredDistance(playerPos));
-                mergeOrAdd(found, "mineshaft", "Шахта (вагонетка)", 0x7BED9F, pos, dist, 42.0);
+                mergeOrAdd(found, "mineshaft", "Mineshaft", 0x7BED9F, pos, dist, 42.0);
             }
         }
 

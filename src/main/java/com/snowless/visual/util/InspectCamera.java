@@ -1,6 +1,7 @@
 package com.snowless.visual.util;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.ui.ClickGuiScreen;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.util.math.MathHelper;
@@ -12,6 +13,17 @@ public final class InspectCamera {
     private static float camPitch = 9.0f;
     private static boolean initialized = false;
     private static long lastNanos = System.nanoTime();
+
+    // Режим меню: камера разворачивается к лицу игрока, модель уходит в левую часть экрана
+    private static boolean menuWanted = false;
+    private static boolean menuWas = false;
+    private static float menuBlend = 0.0f;
+    private static float menuFocusX = 0.27f;
+    private static float menuDragYaw = 0.0f, menuDragPitch = 0.0f;
+    private static float menuZoom = 3.0f, menuZoomTarget = 3.0f;
+
+    private static final float MENU_PITCH = 6.0f;
+    private static final float MENU_ZOOM_MIN = 1.7f, MENU_ZOOM_MAX = 4.6f;
 
     private InspectCamera() {}
 
@@ -35,6 +47,7 @@ public final class InspectCamera {
             active = false;
             initialized = false;
             progress = 0.0f;
+            menuBlend = 0.0f;
             return;
         }
         if (SnowlessClient.CONFIG != null && !SnowlessClient.CONFIG.inspectCamera) {
@@ -42,25 +55,69 @@ public final class InspectCamera {
         }
     }
 
-    // Разворот камеры при открытии меню полностью отключён
-    public static boolean isMenuPreviewActive(MinecraftClient client) {
-        return false;
+    /** Меню сообщает каждый кадр: нужна ли камера и где на экране (доля ширины) должен стоять игрок. */
+    public static void setMenuWanted(boolean wanted, float focusX) {
+        menuWanted = wanted;
+        if (wanted) menuFocusX = MathHelper.clamp(focusX, 0.08f, 0.5f);
     }
 
-    public static void addMenuDrag(float dx, float dy) {}
+    public static boolean isMenuPreviewActive(MinecraftClient client) {
+        return menuWanted
+                && SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.menuCamera
+                && client.currentScreen instanceof ClickGuiScreen
+                && client.player != null && client.world != null;
+    }
+
+    /** Перетаскивание мышью в свободной части экрана — облёт вокруг игрока. */
+    public static void addMenuDrag(float dx, float dy) {
+        menuDragYaw = MathHelper.wrapDegrees(menuDragYaw + dx * 0.55f);
+        menuDragPitch = MathHelper.clamp(menuDragPitch + dy * 0.35f, -24.0f, 40.0f);
+    }
+
+    public static void addMenuZoom(float amount) {
+        menuZoomTarget = MathHelper.clamp(menuZoomTarget + amount, MENU_ZOOM_MIN, MENU_ZOOM_MAX);
+    }
+
+    public static void resetMenuView() {
+        menuDragYaw = 0.0f;
+        menuDragPitch = 0.0f;
+        menuZoomTarget = 3.0f;
+    }
 
     public static void updateFrame(ClientPlayerEntity player) {
         long now = System.nanoTime();
         float dt = Math.min(0.05f, Math.max(0.001f, (now - lastNanos) / 1_000_000_000f));
         lastNanos = now;
 
-        if (active && !initialized) {
+        boolean menu = isMenuPreviewActive(MinecraftClient.getInstance());
+        if (menu && !menuWas) {
+            if (progress <= 0.01f) {
+                camYaw = player.getYaw();
+                camPitch = player.getPitch();
+                initialized = true;
+            }
+            resetMenuView();
+            menuZoom = menuZoomTarget;
+        }
+        menuWas = menu;
+        menuBlend += ((menu ? 1.0f : 0.0f) - menuBlend) * (1.0f - (float) Math.exp(-(menu ? 4.5f : 6.0f) * dt));
+        menuZoom += (menuZoomTarget - menuZoom) * (1.0f - (float) Math.exp(-10.0f * dt));
+
+        if ((active || menu) && !initialized) {
             camYaw = player.getYaw();
             camPitch = player.getPitch();
             initialized = true;
         }
 
-        if (active) {
+        if (menu) {
+            // Мягкий облёт к лицу игрока; доворот продолжается всегда, чтобы перетаскивание было плавным
+            progress = Math.min(1.0f, progress + dt * 1.9f);
+            float targetYaw = MathHelper.wrapDegrees(player.getYaw() + 180.0f + menuDragYaw);
+            float targetPitch = MENU_PITCH + menuDragPitch;
+            float r = 1.0f - (float) Math.exp(-5.2f * dt);
+            camYaw += MathHelper.wrapDegrees(targetYaw - camYaw) * r;
+            camPitch += (targetPitch - camPitch) * r;
+        } else if (active) {
             progress = Math.min(1.0f, progress + dt * 3.0f);
             if (progress < 0.98f) {
                 float targetYaw = MathHelper.wrapDegrees(player.getYaw() + 180.0f);
@@ -90,13 +147,31 @@ public final class InspectCamera {
     }
 
     public static boolean isActive() { return active; }
-    public static boolean isRendering() { return active || progress > 0.002f; }
+    public static boolean isRendering() {
+        return active || progress > 0.002f || isMenuPreviewActive(MinecraftClient.getInstance());
+    }
     public static float getProgress() { return progress; }
     public static float getEasedProgress() {
         float t = MathHelper.clamp(progress, 0.0f, 1.0f);
         return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
     }
-    public static float getSideOffset() { return 0.0f; }
+    /** 0..1: насколько сейчас действует раскладка камеры меню (дистанция, сдвиг вбок). */
+    public static float getMenuBlend() { return menuBlend; }
+    public static float getMenuDistance() { return menuZoom; }
+
+    /**
+     * Сдвиг камеры вправо на единицу дистанции, при котором игрок окажется в точке menuFocusX экрана.
+     * Половина горизонтального угла обзора: tan(vfov/2) * aspect.
+     */
+    public static float getSideFactor(MinecraftClient client) {
+        double vfov = Math.toRadians(client.options.getFov().getValue());
+        float aspect = client.getWindow().getFramebufferWidth() / (float) Math.max(1, client.getWindow().getFramebufferHeight());
+        // Режим 4:3 растягивает картинку — горизонтальный угол обзора как у 4:3
+        if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.aspect43) aspect = Math.min(aspect, 4.0f / 3.0f);
+        float tanH = (float) Math.tan(vfov * 0.5) * aspect;
+        return tanH * (1.0f - 2.0f * menuFocusX);
+    }
+
     public static float getYaw() { return camYaw; }
     public static float getPitch() { return camPitch; }
 }
