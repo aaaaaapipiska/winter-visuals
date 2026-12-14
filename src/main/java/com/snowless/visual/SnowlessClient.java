@@ -241,6 +241,8 @@ public class SnowlessClient implements ClientModInitializer {
             CrystalParticleRenderer.render(context);
             WeatherRenderer.renderWorld(context);
         });
+        // Оверлейные ESP (Уголки) — после воды/стекла/частиц, чтобы не конфликтовать с их текстурами
+        WorldRenderEvents.LAST.register(TargetEspRenderer::renderOverlay);
 
         HudRenderCallback.EVENT.register((context, tickCounter) -> {
             WeatherRenderer.renderScreenOverlay(context, tickCounter);

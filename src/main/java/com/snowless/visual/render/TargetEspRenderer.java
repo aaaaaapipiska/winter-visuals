@@ -22,13 +22,68 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Random;
 
+/**
+ * Target ESP.
+ * <p>
+ * Обновление состояния и объёмные стили рисуются в {@link #render} (AFTER_ENTITIES, с depth-тестом).
+ * «Уголки» рисуются отдельно в {@link #renderOverlay} (LAST) — после воды, стекла и частиц,
+ * поэтому больше не перекрываются чужими полупрозрачными текстурами.
+ */
 public final class TargetEspRenderer {
+    public static final int STYLE_SPHERES = 0;
+    public static final int STYLE_LIGHTNING = 1;
+    public static final int STYLE_CRYSTALS = 2;
+    public static final int STYLE_STAR = 3;
+    public static final int STYLE_CORNERS = 4;
+    public static final int STYLE_VORTEX = 5;
+    public static final int STYLE_SCANNER = 6;
+
+    private static final int GL_LEQUAL = 0x0203;
+    private static final int GL_GREATER = 0x0204;
+
     private static LivingEntity fadeTarget = null;
     private static float alphaAnim = 0f;
     private static long lastNanos = System.nanoTime();
     private static long previewUntilMs = 0L;
+
+    /** Накопленное время анимации: без скачков (раньше было currentTimeMillis % 100000 -> рывок раз в 100 с) */
+    private static double animTime = 0.0;
+
+    /** Плавный перелёт ESP при смене цели: смещение от старой позиции, затухающее к нулю */
+    private static float switchOffX, switchOffY, switchOffZ;
+    private static float lastDispX, lastDispY, lastDispZ;
+    private static boolean hasLastDisp = false;
+
+    /** Сглаженные размеры (при смене цели на моба другого роста не прыгают) */
+    private static float smoothH = -1f, smoothR = -1f;
+
+    /** Плавная вспышка урона (hurtTime тиковый -> рывки; здесь непрерывная кривая) */
+    private static float hurtFlash = 0f;
+
+    // Кадр, подготовленный в render() для renderOverlay()
+    private static boolean overlayReady = false;
+    private static float ovCx, ovCy, ovCz, ovRadius, ovH, ovAlpha, ovTime;
+    private static int ovR, ovG, ovB;
+
+    // Яркий «белый» оттенок, подкрашенный цветом ESP (чистый белый на снегу выжигал глаза)
+    private static int hiR = 255, hiG = 255, hiB = 255;
+
+    // Частицы следа «Сканера» (мировые координаты)
+    private static final List<Spark> SPARKS = new ArrayList<>();
+    private static final int MAX_SPARKS = 320;
+    private static final Random RNG = new Random();
+    private static float sparkSpawnAcc = 0f;
+
+    private static final class Spark {
+        double x, y, z;
+        float vx, vy, vz;
+        float age, life, size, seed;
+    }
 
     private TargetEspRenderer() {}
 
@@ -37,16 +92,30 @@ public final class TargetEspRenderer {
         previewUntilMs = System.currentTimeMillis() + ms;
     }
 
+    private static float expK(float rate, float dt) {
+        return 1f - (float) Math.exp(-rate * dt);
+    }
+
+    private static float smootherStep(float x) {
+        x = MathHelper.clamp(x, 0f, 1f);
+        return x * x * x * (x * (x * 6f - 15f) + 10f);
+    }
+
     public static void render(WorldRenderContext context) {
+        overlayReady = false;
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.targetEsp) {
             alphaAnim = 0f;
             fadeTarget = null;
+            hasLastDisp = false;
+            SPARKS.clear();
             return;
         }
 
         long nowNanos = System.nanoTime();
-        float dt = Math.min(0.05f, (nowNanos - lastNanos) / 1_000_000_000f);
+        float dt = MathHelper.clamp((nowNanos - lastNanos) / 1_000_000_000f, 0f, 0.05f);
         lastNanos = nowNanos;
+        animTime += dt;
+        if (animTime > 7200.0) animTime -= 7200.0; // сброс раз в 2 часа, чтобы float не терял точность
 
         LivingEntity active = TargetTracker.getEspTarget();
         // Предпросмотр: ESP показывается на самом игроке, пока не истечёт таймер
@@ -54,46 +123,165 @@ public final class TargetEspRenderer {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc != null && mc.player != null && !mc.player.isRemoved()) active = mc.player;
         }
+
+        boolean switched = false;
         if (active != null && active.isAlive() && !active.isRemoved()) {
+            if (fadeTarget != null && fadeTarget != active && alphaAnim > 0.05f) switched = true;
+            if (fadeTarget != active) hurtFlash = 0f;
             fadeTarget = active;
-            alphaAnim = Math.min(1f, alphaAnim + dt * 10.0f);
+            alphaAnim = Math.min(1f, alphaAnim + dt * 4.5f);
         } else {
-            alphaAnim = Math.max(0f, alphaAnim - dt * 6.0f);
-            if (alphaAnim <= 0.01f) {
+            alphaAnim = Math.max(0f, alphaAnim - dt * 3.2f);
+            if (alphaAnim <= 0.002f) {
                 fadeTarget = null;
-                return;
+                hasLastDisp = false;
             }
         }
 
-        if (fadeTarget == null || fadeTarget.isRemoved()) return;
         MatrixStack matrices = context.matrixStack();
-        if (matrices == null) return;
-
-        float tickDelta = context.tickCounter().getTickDelta(false);
+        Matrix4f m = matrices != null ? new Matrix4f(matrices.peek().getPositionMatrix()) : new Matrix4f();
         Vec3d cam = context.camera().getPos();
         Quaternionf camRot = context.camera().getRotation();
         Vector3f camRight = new Vector3f(1f, 0f, 0f).rotate(camRot);
         Vector3f camUp = new Vector3f(0f, 1f, 0f).rotate(camRot);
+        int style = SnowlessClient.CONFIG.getTargetEspStyle();
+        float glow = SnowlessClient.CONFIG.getTargetEspGlow();
 
+        if (fadeTarget == null || fadeTarget.isRemoved()) {
+            // Цели нет, но след сканера должен дорассыпаться
+            if (!SPARKS.isEmpty()) {
+                updateSparks(dt);
+                drawSparksOnly(m, camRight, camUp, cam, glow);
+            }
+            return;
+        }
+
+        float tickDelta = context.tickCounter().getTickDelta(false);
         float feetX = (float) (MathHelper.lerp(tickDelta, fadeTarget.prevX, fadeTarget.getX()) - cam.x);
         float feetY = (float) (MathHelper.lerp(tickDelta, fadeTarget.prevY, fadeTarget.getY()) - cam.y);
         float feetZ = (float) (MathHelper.lerp(tickDelta, fadeTarget.prevZ, fadeTarget.getZ()) - cam.z);
 
-        float entH = Math.max(1.2f, fadeTarget.getHeight());
+        boolean fresh = !hasLastDisp;
+        // Плавный перелёт на новую цель вместо телепорта
+        if (switched && hasLastDisp) {
+            switchOffX = lastDispX - feetX;
+            switchOffY = lastDispY - feetY;
+            switchOffZ = lastDispZ - feetZ;
+        }
+        float decay = 1f - expK(11f, dt);
+        switchOffX *= decay;
+        switchOffY *= decay;
+        switchOffZ *= decay;
+        if (!hasLastDisp) { switchOffX = switchOffY = switchOffZ = 0f; }
+        feetX += switchOffX;
+        feetY += switchOffY;
+        feetZ += switchOffZ;
+        lastDispX = feetX;
+        lastDispY = feetY;
+        lastDispZ = feetZ;
+        hasLastDisp = true;
+
+        float targetH = Math.max(1.2f, fadeTarget.getHeight());
+        float targetR = Math.max(0.62f, fadeTarget.getWidth() * 0.94f);
+        if (fresh || smoothH < 0f) { smoothH = targetH; smoothR = targetR; }
+        smoothH += (targetH - smoothH) * expK(9f, dt);
+        smoothR += (targetR - smoothR) * expK(9f, dt);
+        float entH = smoothH;
+        float radius = smoothR;
+
+        // Вспышка урона: непрерывная, без тиковой ступеньки
+        float hurtNow = fadeTarget.hurtTime > 0
+                ? MathHelper.clamp((fadeTarget.hurtTime - tickDelta) / Math.max(1f, fadeTarget.maxHurtTime), 0f, 1f)
+                : 0f;
+        if (hurtNow > hurtFlash) hurtFlash += (hurtNow - hurtFlash) * expK(30f, dt);
+        else hurtFlash += (hurtNow - hurtFlash) * expK(7f, dt);
+
         float cx = feetX;
         float cy = feetY + entH * 0.52f;
         float cz = feetZ;
-        float radius = Math.max(0.62f, fadeTarget.getWidth() * 0.94f);
 
-        float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
+        float timeSec = (float) animTime;
         int col = SnowlessClient.CONFIG.getTargetEspColor();
         int cr = (col >> 16) & 0xFF;
         int cg = (col >> 8) & 0xFF;
         int cb = col & 0xFF;
-        // Прозрачность ESP из редактора цвета в меню
-        float effAlpha = alphaAnim * (((SnowlessClient.CONFIG.targetEspColor >>> 24) & 0xFF) / 255f);
+        // Прозрачность ESP из редактора цвета в меню + мягкая кривая появления
+        float eased = smootherStep(alphaAnim);
+        float effAlpha = eased * (((SnowlessClient.CONFIG.targetEspColor >>> 24) & 0xFF) / 255f);
 
-        int style = SnowlessClient.CONFIG.getTargetEspStyle();
+        // Подсветка: на малом «свечении» почти цвет ESP, на большом — почти белый
+        float whiteMix = 0.42f + 0.45f * glow;
+        hiR = Math.round(cr + (255 - cr) * whiteMix);
+        hiG = Math.round(cg + (255 - cg) * whiteMix);
+        hiB = Math.round(cb + (255 - cb) * whiteMix);
+
+        if (style == STYLE_CORNERS) {
+            // Рисуется позже, в LAST (renderOverlay)
+            overlayReady = true;
+            ovCx = cx; ovCy = cy; ovCz = cz;
+            ovRadius = radius; ovH = entH; ovAlpha = effAlpha; ovTime = timeSec;
+            ovR = cr; ovG = cg; ovB = cb;
+            if (!SPARKS.isEmpty()) {
+                updateSparks(dt);
+                drawSparksOnly(m, camRight, camUp, cam, glow);
+            }
+            return;
+        }
+
+        // Аддитивные стили на ярком фоне (снег, небо) выгорают — приглушаем по «свечению»
+        float addAlpha = effAlpha * (0.55f + 0.45f * glow);
+
+        Fog prevFog = RenderSystem.getShaderFog();
+        try {
+            RenderSystem.setShaderFog(Fog.DUMMY);
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.enableBlend();
+            RenderSystem.enableDepthTest();
+            RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+
+            if (style == STYLE_SCANNER) {
+                renderScanner(m, camRight, camUp, cam, feetX, feetY, feetZ, entH, radius, timeSec, dt,
+                        cr, cg, cb, effAlpha, glow);
+            } else {
+                additiveBlend();
+                BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                if (style == STYLE_SPHERES) {
+                    renderDualSpheres(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, cr, cg, cb, addAlpha);
+                } else if (style == STYLE_LIGHTNING) {
+                    renderLightningAura(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, addAlpha);
+                } else if (style == STYLE_CRYSTALS) {
+                    renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, addAlpha);
+                } else if (style == STYLE_STAR) {
+                    renderStarAndAsh(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, addAlpha);
+                } else {
+                    renderVoidVortex(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, addAlpha);
+                }
+                BuiltBuffer built = buf.endNullable();
+                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+
+                // Если переключили стиль со сканера — дорисовываем рассыпающийся след
+                if (!SPARKS.isEmpty()) {
+                    updateSparks(dt);
+                    renderSparks(m, camRight, camUp, cam, glow, 1f);
+                }
+            }
+        } finally {
+            restoreState(prevFog);
+        }
+    }
+
+    /** Вызывается в WorldRenderEvents.LAST — после воды, стекла, частиц. */
+    public static void renderOverlay(WorldRenderContext context) {
+        if (!overlayReady) return;
+        overlayReady = false;
+        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.targetEsp) return;
+
+        MatrixStack matrices = context.matrixStack();
+        Matrix4f m = matrices != null ? new Matrix4f(matrices.peek().getPositionMatrix()) : new Matrix4f();
+        Quaternionf camRot = context.camera().getRotation();
+        Vector3f camRight = new Vector3f(1f, 0f, 0f).rotate(camRot);
+        Vector3f camUp = new Vector3f(0f, 1f, 0f).rotate(camRot);
 
         Fog prevFog = RenderSystem.getShaderFog();
         try {
@@ -102,39 +290,35 @@ public final class TargetEspRenderer {
             RenderSystem.disableCull();
             RenderSystem.enableBlend();
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-
-            Matrix4f m = matrices.peek().getPositionMatrix();
-
-            if (style == 4) {
-                // 4: Скруглённые неоновые уголки поверх модели цели (как на видео)
-                renderVideoStyleCorners(m, camRight, camUp, cx, cy, cz, radius, timeSec, fadeTarget.hurtTime, cr, cg, cb, effAlpha);
-            } else {
-                RenderSystem.enableDepthTest();
-                RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
-
-                BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-                if (style == 0) {
-                    renderDualSpheres(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, cr, cg, cb, effAlpha);
-                } else if (style == 1) {
-                    renderLightningAura(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, effAlpha);
-                } else if (style == 2) {
-                    renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, effAlpha);
-                } else if (style == 3) {
-                    renderStarAndAsh(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, effAlpha);
-                } else {
-                    renderVoidVortex(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, effAlpha);
-                }
-                BuiltBuffer built = buf.endNullable();
-                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
-            }
+            renderCorners(m, camRight, camUp, ovCx, ovCy, ovCz, ovRadius, ovH, ovTime,
+                    ovR, ovG, ovB, ovAlpha, SnowlessClient.CONFIG.getTargetEspGlow());
         } finally {
-            RenderSystem.enableDepthTest();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShaderFog(prevFog);
-            RenderSystem.depthMask(true);
-            RenderSystem.enableCull();
-            RenderSystem.disableBlend();
+            RenderSystem.depthFunc(GL_LEQUAL);
+            restoreState(prevFog);
         }
+    }
+
+    private static void restoreState(Fog prevFog) {
+        RenderSystem.enableDepthTest();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShaderFog(prevFog);
+        RenderSystem.depthMask(true);
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+    }
+
+    /** Обычный alpha-blend, не портящий альфу кадра (важно для Fabulous/шейдеров) */
+    private static void normalBlend() {
+        RenderSystem.blendFuncSeparate(
+                GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE_MINUS_SRC_ALPHA,
+                GlStateManager.SrcFactor.ZERO, GlStateManager.DstFactor.ONE);
+    }
+
+    /** Аддитивное свечение, альфа кадра не трогается */
+    private static void additiveBlend() {
+        RenderSystem.blendFuncSeparate(
+                GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE,
+                GlStateManager.SrcFactor.ZERO, GlStateManager.DstFactor.ONE);
     }
 
     // ==================== 0. ДВЕ СФЕРЫ ====================
@@ -179,7 +363,7 @@ public final class TargetEspRenderer {
         }
         Vector3f head = orbitPoint(cx, cy, cz, orbitR, headAngle, tiltX, tiltZ, precess);
         drawGlowDisc(buf, m, right, up, head.x, head.y, head.z, 0.34f, cr, cg, cb, Math.round(135f * alphaMult));
-        drawGlowDisc(buf, m, right, up, head.x, head.y, head.z, 0.16f, 255, 255, 255, Math.round(235f * alphaMult));
+        drawGlowDisc(buf, m, right, up, head.x, head.y, head.z, 0.16f, hiR, hiG, hiB, Math.round(235f * alphaMult));
     }
 
     // ==================== 1. МЯГКИЕ МОЛНИИ (плавные текучие дуги вместо рваных зигзагов) ====================
@@ -219,7 +403,7 @@ public final class TargetEspRenderer {
                     // Трёхслойный мягкий луч: широкий ореол -> тело -> тонкое яркое ядро
                     drawBeamSegment(buf, m, prev, cur, 0.075f, cr, cg, cb, Math.round(55f * alpha));
                     drawBeamSegment(buf, m, prev, cur, 0.036f, cr, cg, cb, Math.round(115f * alpha));
-                    drawBeamSegment(buf, m, prev, cur, 0.013f, 255, 255, 255, Math.round(195f * alpha));
+                    drawBeamSegment(buf, m, prev, cur, 0.013f, hiR, hiG, hiB, Math.round(195f * alpha));
                 }
                 prev = cur;
 
@@ -235,7 +419,7 @@ public final class TargetEspRenderer {
                     if (wispPrev != null) {
                         int wA = Math.round(70f * alpha * envelope);
                         drawBeamSegment(buf, m, wispPrev, wCur, 0.020f, cr, cg, cb, wA);
-                        drawBeamSegment(buf, m, wispPrev, wCur, 0.007f, 255, 255, 255, Math.round(140f * alpha * envelope));
+                        drawBeamSegment(buf, m, wispPrev, wCur, 0.007f, hiR, hiG, hiB, Math.round(140f * alpha * envelope));
                     }
                     wispPrev = wCur;
                 }
@@ -251,7 +435,7 @@ public final class TargetEspRenderer {
             float sz = fz + (float) Math.sin(a) * sr;
             float tw = 0.6f + 0.4f * (float) Math.sin(timeSec * 4.0f + i * 1.7f);
             drawGlowDisc(buf, m, right, up, sx, sy, sz, 0.15f, cr, cg, cb, Math.round(105f * tw * alpha));
-            drawGlowDisc(buf, m, right, up, sx, sy, sz, 0.055f, 255, 255, 255, Math.round(200f * tw * alpha));
+            drawGlowDisc(buf, m, right, up, sx, sy, sz, 0.055f, hiR, hiG, hiB, Math.round(200f * tw * alpha));
         }
     }
 
@@ -302,7 +486,7 @@ public final class TargetEspRenderer {
         drawCrystalMesh(buf, m, pos, dir, u, v, tipLen, tailLen, halfWidth,
                 cr, cg, cb, Math.round(215f * alpha));
         drawCrystalMesh(buf, m, pos, dir, u, v, tipLen * 0.72f, tailLen * 0.65f, halfWidth * 0.55f,
-                255, 255, 255, Math.round(235f * alpha));
+                hiR, hiG, hiB, Math.round(235f * alpha));
     }
 
     private static void drawCrystalMesh(BufferBuilder buf, Matrix4f m, Vector3f pos,
@@ -328,7 +512,7 @@ public final class TargetEspRenderer {
             int sg = Math.round(g * shade);
             int sb = Math.round(b * shade);
 
-            buf.vertex(m, tip.x, tip.y, tip.z).color(255, 255, 255, a);
+            buf.vertex(m, tip.x, tip.y, tip.z).color(hiR, hiG, hiB, a);
             buf.vertex(m, p1.x, p1.y, p1.z).color(sr, sg, sb, a);
             buf.vertex(m, p2.x, p2.y, p2.z).color(sr, sg, sb, a);
 
@@ -347,7 +531,7 @@ public final class TargetEspRenderer {
         float rot = timeSec * 1.15f;
 
         drawFlatRing(buf, m, fx, y, fz, ringR - 0.055f, ringR + 0.055f, cr, cg, cb, Math.round(145f * alpha), 40);
-        drawFlatRing(buf, m, fx, y + 0.004f, fz, ringR - 0.016f, ringR + 0.016f, 255, 255, 255, Math.round(225f * alpha), 40);
+        drawFlatRing(buf, m, fx, y + 0.004f, fz, ringR - 0.016f, ringR + 0.016f, hiR, hiG, hiB, Math.round(225f * alpha), 40);
         drawFlatRing(buf, m, fx, y, fz, ringR * 0.84f, ringR * 0.88f, cr, cg, cb, Math.round(95f * alpha), 32);
 
         Vector3f[] starPts = new Vector3f[5];
@@ -360,7 +544,7 @@ public final class TargetEspRenderer {
             Vector3f a = starPts[i];
             Vector3f b = starPts[(i + 2) % 5];
             drawFlatRibbonLine(buf, m, a, b, 0.048f, cr, cg, cb, Math.round(145f * alpha));
-            drawFlatRibbonLine(buf, m, a, b, 0.015f, 255, 255, 255, Math.round(230f * alpha));
+            drawFlatRibbonLine(buf, m, a, b, 0.015f, hiR, hiG, hiB, Math.round(230f * alpha));
         }
 
         int ashCount = 34;
@@ -381,118 +565,203 @@ public final class TargetEspRenderer {
             float ashSize = (0.045f + (i % 3) * 0.018f) * (1.0f - 0.35f * progress);
 
             drawGlowDisc(buf, m, right, up, px, py, pz, ashSize * 2.2f, cr, cg, cb, Math.round(115f * fade * alpha));
-            drawGlowDisc(buf, m, right, up, px, py, pz, ashSize * 0.85f, 255, 245, 240, Math.round(195f * fade * alpha));
+            drawGlowDisc(buf, m, right, up, px, py, pz, ashSize * 0.85f, hiR, hiG, hiB, Math.round(195f * fade * alpha));
         }
     }
 
-    // ==================== 4. СКРУГЛЁННЫЕ НЕОНОВЫЕ УГОЛКИ (КАК НА ВИДЕО) ====================
-    private static void renderVideoStyleCorners(Matrix4f m, Vector3f right, Vector3f up,
-                                                float cx, float cy, float cz, float radius, float timeSec,
-                                                int hurtTime, int cr, int cg, int cb, float alpha) {
-        float ease = 1.0f - (float) Math.pow(1.0f - MathHelper.clamp(alpha, 0.0f, 1.0f), 3.0);
-        float hurtT = MathHelper.clamp(hurtTime / 10.0f, 0.0f, 1.0f);
 
-        // Два гармоничных оттенка по углам + красная вспышка при получении урона
-        int rA = Math.round(cr + (255 - cr) * hurtT * 0.85f);
-        int gA = Math.round(cg + (48 - cg) * hurtT * 0.78f);
-        int bA = Math.round(cb + (66 - cb) * hurtT * 0.78f);
+    // ==================== 4. УГОЛКИ (переписаны) ====================
+    // Каждый уголок — ОДНА цельная сетка с профилем яркости поперёк линии
+    // (прозрачный край -> ореол -> ободок -> ядро -> ободок -> ореол -> край).
+    // Слои больше не накладываются друг на друга, поэтому нет ярких швов на стыках
+    // и «грязи» при смешивании с водой/стеклом/частицами. Рисуется в LAST:
+    // видимая часть — полной яркостью, часть за стенами — полупрозрачным призраком.
+    private static void renderCorners(Matrix4f m, Vector3f right, Vector3f up,
+                                      float cx, float cy, float cz, float radius, float h, float t,
+                                      int cr, int cg, int cb, float alpha, float glow) {
+        if (alpha <= 0.003f) return;
+        float hurt = hurtFlash;
 
-        int rB = Math.min(255, Math.round(rA + (255 - rA) * 0.28f));
-        int gB = Math.min(255, Math.round(gA + (220 - gA) * 0.18f));
-        int bB = Math.min(255, Math.round(bA + (255 - bA) * 0.32f));
+        // Основной оттенок + мягкий сдвиг в красный при уроне
+        int rA = lerpI(cr, 255, hurt * 0.80f);
+        int gA = lerpI(cg, 60, hurt * 0.70f);
+        int bA = lerpI(cb, 76, hurt * 0.70f);
+        // Второй оттенок для чередования уголков — слегка светлее, без кислотности
+        int rB = lerpI(rA, 255, 0.22f);
+        int gB = lerpI(gA, 255, 0.14f);
+        int bB = lerpI(bA, 255, 0.26f);
+        int hr = lerpI(hiR, 255, hurt * 0.3f), hg = lerpI(hiG, 235, hurt * 0.3f), hb = lerpI(hiB, 235, hurt * 0.3f);
 
-        // Плавное вращение с лёгкой пульсацией размера и ударом
-        float spin = timeSec * 1.95f + (float) Math.sin(timeSec * 2.0f) * 0.38f;
-        float breathe = 1.0f + 0.055f * (float) Math.sin(timeSec * 4.4f) + hurtT * 0.13f;
-        float half = Math.max(0.50f, radius * 0.84f) * breathe * (0.62f + 0.38f * ease);
-        float cornerR = half * 0.27f;
-        float armLen = half * 0.43f;
+        // Плоскость уголков выносится к камере на радиус цели: модель (руки, меч, броня)
+        // больше не перекрывает их при depth-тесте, а стены — перекрывают.
+        float dist = (float) Math.sqrt(cx * cx + cy * cy + cz * cz);
+        float shift = dist > 0.05f ? Math.min(radius * 1.05f, dist * 0.45f) : 0f;
+        float k = dist > 0.05f ? 1f - shift / dist : 1f;
+        float pcx = cx * k, pcy = cy * k, pcz = cz * k;
+        float planeDist = Math.max(0.05f, dist - shift);
 
-        // Строим опорную кривую одного скруглённого уголка (квадрант +X, +Y)
-        int arcSegs = 7;
-        int ptCount = arcSegs + 3;
-        float[] px = new float[ptCount];
-        float[] py = new float[ptCount];
-        float[] nx = new float[ptCount];
-        float[] ny = new float[ptCount];
+        float appear = 0.78f + 0.22f * smootherStep(alpha);
+        float spin = t * 1.55f + (float) Math.sin(t * 0.9f) * 0.32f;
+        float breathe = 1.0f + 0.035f * (float) Math.sin(t * 3.1f) + 0.11f * hurt;
+        float half = Math.max(0.50f, Math.max(radius * 0.84f, h * 0.30f)) * breathe * appear * k;
+        float cornerR = half * 0.30f;
+        float armLen = half * 0.40f;
 
-        // 0: конец горизонтального плеча
-        px[0] = half - cornerR - armLen;
-        py[0] = half;
-        nx[0] = 0.0f;
-        ny[0] = 1.0f;
+        // Ширины линий привязаны к размеру пикселя на экране -> чёткость на любой дистанции
+        float pix = planeDist * 0.00135f;
+        float coreW = Math.max(half * 0.050f, pix * 1.4f);
+        float aaW = coreW + pix * 1.3f;
+        float rimW = Math.max(half * 0.115f, aaW + pix);
+        float haloW = Math.max(rimW + pix, Math.min(half * 0.25f, cornerR * 0.92f));
+        float bloomW = cornerR * 0.95f;
 
-        // 1..arcSegs+1: гладкая четверть окружности на сгибе
-        float arcCx = half - cornerR;
-        float arcCy = half - cornerR;
+        // Опорная кривая уголка (квадрант +X +Y): плечо -> дуга -> плечо
+        int arcSegs = 10;
+        int n = arcSegs + 3;
+        float[] px = new float[n], py = new float[n], nx = new float[n], ny = new float[n];
+        px[0] = half - cornerR - armLen; py[0] = half; nx[0] = 0f; ny[0] = 1f;
+        float arcC = half - cornerR;
         for (int j = 0; j <= arcSegs; j++) {
             float ang = (float) (Math.PI * 0.5 * (1.0 - (double) j / arcSegs));
-            float c = (float) Math.cos(ang);
-            float s = (float) Math.sin(ang);
-            px[1 + j] = arcCx + c * cornerR;
-            py[1 + j] = arcCy + s * cornerR;
+            float c = (float) Math.cos(ang), s = (float) Math.sin(ang);
+            px[1 + j] = arcC + c * cornerR;
+            py[1 + j] = arcC + s * cornerR;
             nx[1 + j] = c;
             ny[1 + j] = s;
         }
+        px[n - 1] = half; py[n - 1] = half - cornerR - armLen; nx[n - 1] = 1f; ny[n - 1] = 0f;
 
-        // Последняя точка: конец вертикального плеча
-        px[ptCount - 1] = half;
-        py[ptCount - 1] = half - cornerR - armLen;
-        nx[ptCount - 1] = 1.0f;
-        ny[ptCount - 1] = 0.0f;
+        float[] radii = {0f, coreW, aaW, rimW, haloW};
+        float[] bloomRadii = {0f, coreW, bloomW};
 
-        float coreW = half * 0.082f;
-        float rimW = half * 0.185f;
-        float haloW = half * 0.34f;
-        float bloomW = half * 0.48f;
+        // Проход 1: видимое. Проход 2: за стенами — призрак 35%.
+        for (int pass = 0; pass < 2; pass++) {
+            float pa = alpha * (pass == 0 ? 1f : 0.35f);
+            if (pass == 0) {
+                RenderSystem.enableDepthTest();
+                RenderSystem.depthFunc(GL_LEQUAL);
+            } else {
+                RenderSystem.enableDepthTest();
+                RenderSystem.depthFunc(GL_GREATER);
+            }
 
-        // Поверх модели врага без обрезки руками и бронёй
-        RenderSystem.disableDepthTest();
+            normalBlend();
+            BufferBuilder solid = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+            for (int q = 0; q < 4; q++) {
+                float rot = spin + (float) (q * Math.PI * 0.5);
+                Vector3f u = rotatedAxisU(right, up, rot);
+                Vector3f v = rotatedAxisV(right, up, rot);
+                int r = (q % 2 == 0) ? rA : rB, g = (q % 2 == 0) ? gA : gB, b = (q % 2 == 0) ? bA : bB;
+                int[] rr = {hr, hr, r, r, r};
+                int[] gg = {hg, hg, g, g, g};
+                int[] bb = {hb, hb, b, b, b};
+                int[] aa = {
+                        Math.round(245f * pa),
+                        Math.round(238f * pa),
+                        Math.round(200f * pa),
+                        Math.round((70f + 60f * glow) * pa),
+                        0
+                };
+                strokeBracket(solid, m, u, v, pcx, pcy, pcz, px, py, nx, ny, n, radii, rr, gg, bb, aa);
+            }
+            BuiltBuffer sb = solid.endNullable();
+            if (sb != null) BufferRenderer.drawWithGlobalProgram(sb);
 
-        // ПРОХОД 1 (обычный alpha-blend): насыщенный цветной ореол (виден даже на снегу) + сочное белое ядро
-        RenderSystem.defaultBlendFunc();
-        BufferBuilder solidBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-        for (int k = 0; k < 4; k++) {
-            float rot = spin + (float) (k * Math.PI * 0.5);
-            Vector3f u = rotatedAxisU(right, up, rot);
-            Vector3f v = rotatedAxisV(right, up, rot);
-
-            int r = (k % 2 == 0) ? rA : rB;
-            int g = (k % 2 == 0) ? gA : gB;
-            int b = (k % 2 == 0) ? bA : bB;
-
-            // Широкая цветная подложка + яркая неоновая окантовка
-            drawFeatheredBracket(solidBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
-                    haloW, Math.min(haloW, cornerR * 0.95f), r, g, b, Math.round(115f * ease));
-            drawFeatheredBracket(solidBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
-                    rimW, Math.min(rimW, cornerR * 0.95f), r, g, b, Math.round(215f * ease));
-
-            // Чёткое плотное белое скруглённое ядро с мягким сглаживанием по краю
-            drawSolidCoreBracket(solidBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
-                    coreW, coreW * 1.28f, 255, 255, 255, Math.round(248f * ease));
+            // Мягкое неоновое свечение (аддитивно, дозируется ползунком «Свечение»)
+            if (glow > 0.02f) {
+                additiveBlend();
+                BufferBuilder bloom = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+                for (int q = 0; q < 4; q++) {
+                    float rot = spin + (float) (q * Math.PI * 0.5);
+                    Vector3f u = rotatedAxisU(right, up, rot);
+                    Vector3f v = rotatedAxisV(right, up, rot);
+                    int r = (q % 2 == 0) ? rA : rB, g = (q % 2 == 0) ? gA : gB, b = (q % 2 == 0) ? bA : bB;
+                    int ba = Math.round((40f + 50f * hurt) * glow * pa);
+                    strokeBracket(bloom, m, u, v, pcx, pcy, pcz, px, py, nx, ny, n, bloomRadii,
+                            new int[]{r, r, r}, new int[]{g, g, g}, new int[]{b, b, b}, new int[]{ba, ba, 0});
+                }
+                BuiltBuffer bb = bloom.endNullable();
+                if (bb != null) BufferRenderer.drawWithGlobalProgram(bb);
+            }
         }
-        BuiltBuffer solidBuilt = solidBuf.endNullable();
-        if (solidBuilt != null) BufferRenderer.drawWithGlobalProgram(solidBuilt);
+        RenderSystem.depthFunc(GL_LEQUAL);
+    }
 
-        // ПРОХОД 2 (аддитивный): мягкое неоновое свечение и засветка вокруг уголков
-        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
-        BufferBuilder glowBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-        for (int k = 0; k < 4; k++) {
-            float rot = spin + (float) (k * Math.PI * 0.5);
-            Vector3f u = rotatedAxisU(right, up, rot);
-            Vector3f v = rotatedAxisV(right, up, rot);
+    private static int lerpI(int a, int b, float t) {
+        return MathHelper.clamp(Math.round(a + (b - a) * t), 0, 255);
+    }
 
-            int r = (k % 2 == 0) ? rA : rB;
-            int g = (k % 2 == 0) ? gA : gB;
-            int b = (k % 2 == 0) ? bA : bB;
+    /**
+     * Обводка ломаной в плоскости (u, v) симметричным профилем.
+     * radii[0] = 0 — центральная линия, далее растущие полуширины; цвета/альфы заданы на каждой.
+     * Края — полукруглые торцы с тем же профилем. Никаких перекрытий внутри одной обводки.
+     */
+    private static void strokeBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                      float cx, float cy, float cz,
+                                      float[] px, float[] py, float[] nx, float[] ny, int n,
+                                      float[] radii, int[] rr, int[] gg, int[] bb, int[] aa) {
+        int k = radii.length;
+        if (aa[0] <= 1 && aa[1] <= 1) return;
+        int lines = 2 * k - 1;
 
-            drawFeatheredBracket(glowBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
-                    bloomW, Math.min(bloomW, cornerR * 0.95f), r, g, b, Math.round(92f * ease));
-            drawFeatheredBracket(glowBuf, m, u, v, cx, cy, cz, px, py, nx, ny, ptCount,
-                    coreW * 1.9f, coreW * 1.9f, 255, 245, 255, Math.round(85f * ease));
+        for (int i = 0; i < n - 1; i++) {
+            for (int L = 0; L < lines - 1; L++) {
+                int j0 = Math.abs(L - (k - 1));
+                int j1 = Math.abs(L + 1 - (k - 1));
+                float o0 = (L - (k - 1) < 0 ? -1f : 1f) * radii[j0];
+                float o1 = (L + 1 - (k - 1) < 0 ? -1f : 1f) * radii[j1];
+
+                float ax = px[i] + nx[i] * o0, ay = py[i] + ny[i] * o0;
+                float bx = px[i + 1] + nx[i + 1] * o0, by = py[i + 1] + ny[i + 1] * o0;
+                float qx = px[i + 1] + nx[i + 1] * o1, qy = py[i + 1] + ny[i + 1] * o1;
+                float dx = px[i] + nx[i] * o1, dy = py[i] + ny[i] * o1;
+
+                putBillboardVert(buf, m, u, v, cx, cy, cz, ax, ay, rr[j0], gg[j0], bb[j0], aa[j0]);
+                putBillboardVert(buf, m, u, v, cx, cy, cz, bx, by, rr[j0], gg[j0], bb[j0], aa[j0]);
+                putBillboardVert(buf, m, u, v, cx, cy, cz, qx, qy, rr[j1], gg[j1], bb[j1], aa[j1]);
+
+                putBillboardVert(buf, m, u, v, cx, cy, cz, ax, ay, rr[j0], gg[j0], bb[j0], aa[j0]);
+                putBillboardVert(buf, m, u, v, cx, cy, cz, qx, qy, rr[j1], gg[j1], bb[j1], aa[j1]);
+                putBillboardVert(buf, m, u, v, cx, cy, cz, dx, dy, rr[j1], gg[j1], bb[j1], aa[j1]);
+            }
         }
-        BuiltBuffer glowBuilt = glowBuf.endNullable();
-        if (glowBuilt != null) BufferRenderer.drawWithGlobalProgram(glowBuilt);
+
+        strokeCap(buf, m, u, v, cx, cy, cz, px[0], py[0], nx[0], ny[0], px[0] - px[1], py[0] - py[1], radii, rr, gg, bb, aa);
+        strokeCap(buf, m, u, v, cx, cy, cz, px[n - 1], py[n - 1], nx[n - 1], ny[n - 1],
+                px[n - 1] - px[n - 2], py[n - 1] - py[n - 2], radii, rr, gg, bb, aa);
+    }
+
+    private static void strokeCap(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
+                                  float cx, float cy, float cz, float ex, float ey, float enx, float eny,
+                                  float tx, float ty, float[] radii, int[] rr, int[] gg, int[] bb, int[] aa) {
+        float tl = (float) Math.sqrt(tx * tx + ty * ty);
+        if (tl < 1e-6f) return;
+        tx /= tl; ty /= tl;
+        int segs = 10;
+        int k = radii.length;
+        for (int s = 0; s < segs; s++) {
+            float t0 = (float) (Math.PI * s / segs), t1 = (float) (Math.PI * (s + 1) / segs);
+            float d0x = enx * (float) Math.cos(t0) + tx * (float) Math.sin(t0);
+            float d0y = eny * (float) Math.cos(t0) + ty * (float) Math.sin(t0);
+            float d1x = enx * (float) Math.cos(t1) + tx * (float) Math.sin(t1);
+            float d1y = eny * (float) Math.cos(t1) + ty * (float) Math.sin(t1);
+            for (int j = 0; j < k - 1; j++) {
+                float r0 = radii[j], r1 = radii[j + 1];
+                if (j == 0) {
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex, ey, rr[0], gg[0], bb[0], aa[0]);
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d0x * r1, ey + d0y * r1, rr[1], gg[1], bb[1], aa[1]);
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d1x * r1, ey + d1y * r1, rr[1], gg[1], bb[1], aa[1]);
+                } else {
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d0x * r0, ey + d0y * r0, rr[j], gg[j], bb[j], aa[j]);
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d0x * r1, ey + d0y * r1, rr[j + 1], gg[j + 1], bb[j + 1], aa[j + 1]);
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d1x * r1, ey + d1y * r1, rr[j + 1], gg[j + 1], bb[j + 1], aa[j + 1]);
+
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d0x * r0, ey + d0y * r0, rr[j], gg[j], bb[j], aa[j]);
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d1x * r1, ey + d1y * r1, rr[j + 1], gg[j + 1], bb[j + 1], aa[j + 1]);
+                    putBillboardVert(buf, m, u, v, cx, cy, cz, ex + d1x * r0, ey + d1y * r0, rr[j], gg[j], bb[j], aa[j]);
+                }
+            }
+        }
     }
 
     private static Vector3f rotatedAxisU(Vector3f right, Vector3f up, float ang) {
@@ -505,131 +774,6 @@ public final class TargetEspRenderer {
         return new Vector3f(-right.x * sn + up.x * cs, -right.y * sn + up.y * cs, -right.z * sn + up.z * cs);
     }
 
-    // Мягкий градиентный шлейф (alpha = centerA в центре -> 0 на краю) по всей длине скруглённого уголка + торцы
-    private static void drawFeatheredBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                             float cx, float cy, float cz,
-                                             float[] px, float[] py, float[] nx, float[] ny, int n,
-                                             float outerW, float innerW, int r, int g, int b, int centerA) {
-        if (centerA <= 1) return;
-
-        for (int i = 0; i < n - 1; i++) {
-            float x0 = px[i], y0 = py[i], x1 = px[i + 1], y1 = py[i + 1];
-            float ox0 = x0 + nx[i] * outerW, oy0 = y0 + ny[i] * outerW;
-            float ox1 = x1 + nx[i + 1] * outerW, oy1 = y1 + ny[i + 1] * outerW;
-            float ix0 = x0 - nx[i] * innerW, iy0 = y0 - ny[i] * innerW;
-            float ix1 = x1 - nx[i + 1] * innerW, iy1 = y1 - ny[i + 1] * innerW;
-
-            // Внешняя градиентная полоса (центр -> внешний край)
-            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, x0, y0, x1, y1, ox1, oy1, ox0, oy0, r, g, b, centerA, 0);
-            // Внутренняя градиентная полоса (центр -> внутренний край)
-            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, x0, y0, ix0, iy0, ix1, iy1, x1, y1, r, g, b, centerA, 0);
-        }
-
-        // Полукруглые скруглённые торцы (слева на горизонтальном плече и снизу на вертикальном)
-        drawFeatheredCap(buf, m, u, v, cx, cy, cz, px[0], py[0], outerW, innerW, true, r, g, b, centerA);
-        drawFeatheredCap(buf, m, u, v, cx, cy, cz, px[n - 1], py[n - 1], outerW, innerW, false, r, g, b, centerA);
-    }
-
-    private static void drawFeatheredCap(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                         float cx, float cy, float cz, float capX, float capY,
-                                         float outerW, float innerW, boolean leftEnd,
-                                         int r, int g, int b, int centerA) {
-        int segs = 8;
-        float startA = leftEnd ? (float) (Math.PI * 0.5) : 0.0f;
-        float endA = leftEnd ? (float) (Math.PI * 1.5) : (float) (-Math.PI);
-
-        for (int i = 0; i < segs; i++) {
-            float a0 = MathHelper.lerp((float) i / segs, startA, endA);
-            float a1 = MathHelper.lerp((float) (i + 1) / segs, startA, endA);
-            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
-            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-
-            float rad0 = leftEnd
-                    ? (s0 >= 0f ? outerW : MathHelper.lerp(-s0, outerW, innerW))
-                    : (c0 >= 0f ? outerW : MathHelper.lerp(-c0, outerW, innerW));
-            float rad1 = leftEnd
-                    ? (s1 >= 0f ? outerW : MathHelper.lerp(-s1, outerW, innerW))
-                    : (c1 >= 0f ? outerW : MathHelper.lerp(-c1, outerW, innerW));
-
-            putBillboardVert(buf, m, u, v, cx, cy, cz, capX, capY, r, g, b, centerA);
-            putBillboardVert(buf, m, u, v, cx, cy, cz, capX + c0 * rad0, capY + s0 * rad0, r, g, b, 0);
-            putBillboardVert(buf, m, u, v, cx, cy, cz, capX + c1 * rad1, capY + s1 * rad1, r, g, b, 0);
-        }
-    }
-
-    // Плотное ярко-белое ядро с округлыми концами и тонким антиалиасингом по контуру
-    private static void drawSolidCoreBracket(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                             float cx, float cy, float cz,
-                                             float[] px, float[] py, float[] nx, float[] ny, int n,
-                                             float coreW, float aaW, int r, int g, int b, int a) {
-        if (a <= 1) return;
-
-        for (int i = 0; i < n - 1; i++) {
-            float x0 = px[i], y0 = py[i], x1 = px[i + 1], y1 = py[i + 1];
-
-            float ocx0 = x0 + nx[i] * coreW, ocy0 = y0 + ny[i] * coreW;
-            float ocx1 = x1 + nx[i + 1] * coreW, ocy1 = y1 + ny[i + 1] * coreW;
-            float icx0 = x0 - nx[i] * coreW, icy0 = y0 - ny[i] * coreW;
-            float icx1 = x1 - nx[i + 1] * coreW, icy1 = y1 - ny[i + 1] * coreW;
-
-            // Плотная белая середина
-            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, icx0, icy0, icx1, icy1, ocx1, ocy1, ocx0, ocy0, r, g, b, a, a);
-
-            // Мягкая 1-пиксельная каёмка антиалиасинга снаружи и изнутри
-            float oax0 = x0 + nx[i] * aaW, oay0 = y0 + ny[i] * aaW;
-            float oax1 = x1 + nx[i + 1] * aaW, oay1 = y1 + ny[i + 1] * aaW;
-            float iax0 = x0 - nx[i] * aaW, iay0 = y0 - ny[i] * aaW;
-            float iax1 = x1 - nx[i + 1] * aaW, iay1 = y1 - ny[i + 1] * aaW;
-
-            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, ocx0, ocy0, ocx1, ocy1, oax1, oay1, oax0, oay0, r, g, b, a, 0);
-            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, icx0, icy0, iax0, iay0, iax1, iay1, icx1, icy1, r, g, b, a, 0);
-        }
-
-        drawSolidCoreCap(buf, m, u, v, cx, cy, cz, px[0], py[0], coreW, aaW, true, r, g, b, a);
-        drawSolidCoreCap(buf, m, u, v, cx, cy, cz, px[n - 1], py[n - 1], coreW, aaW, false, r, g, b, a);
-    }
-
-    private static void drawSolidCoreCap(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                         float cx, float cy, float cz, float capX, float capY,
-                                         float coreW, float aaW, boolean leftEnd,
-                                         int r, int g, int b, int a) {
-        int segs = 8;
-        float startA = leftEnd ? (float) (Math.PI * 0.5) : 0.0f;
-        float endA = leftEnd ? (float) (Math.PI * 1.5) : (float) (-Math.PI);
-
-        for (int i = 0; i < segs; i++) {
-            float a0 = MathHelper.lerp((float) i / segs, startA, endA);
-            float a1 = MathHelper.lerp((float) (i + 1) / segs, startA, endA);
-            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
-            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-
-            float ix0 = capX + c0 * coreW, iy0 = capY + s0 * coreW;
-            float ix1 = capX + c1 * coreW, iy1 = capY + s1 * coreW;
-            float ox0 = capX + c0 * aaW, oy0 = capY + s0 * aaW;
-            float ox1 = capX + c1 * aaW, oy1 = capY + s1 * aaW;
-
-            putBillboardVert(buf, m, u, v, cx, cy, cz, capX, capY, r, g, b, a);
-            putBillboardVert(buf, m, u, v, cx, cy, cz, ix0, iy0, r, g, b, a);
-            putBillboardVert(buf, m, u, v, cx, cy, cz, ix1, iy1, r, g, b, a);
-
-            putBillboardGradQuad(buf, m, u, v, cx, cy, cz, ix0, iy0, ix1, iy1, ox1, oy1, ox0, oy0, r, g, b, a, 0);
-        }
-    }
-
-    private static void putBillboardGradQuad(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
-                                             float cx, float cy, float cz,
-                                             float ax, float ay, float bx, float by,
-                                             float dx, float dy, float ex, float ey,
-                                             int r, int g, int b, int a1, int a2) {
-        putBillboardVert(buf, m, u, v, cx, cy, cz, ax, ay, r, g, b, a1);
-        putBillboardVert(buf, m, u, v, cx, cy, cz, bx, by, r, g, b, a1);
-        putBillboardVert(buf, m, u, v, cx, cy, cz, dx, dy, r, g, b, a2);
-
-        putBillboardVert(buf, m, u, v, cx, cy, cz, ax, ay, r, g, b, a1);
-        putBillboardVert(buf, m, u, v, cx, cy, cz, dx, dy, r, g, b, a2);
-        putBillboardVert(buf, m, u, v, cx, cy, cz, ex, ey, r, g, b, a2);
-    }
-
     private static void putBillboardVert(BufferBuilder buf, Matrix4f m, Vector3f u, Vector3f v,
                                          float cx, float cy, float cz, float lx, float ly,
                                          int r, int g, int b, int a) {
@@ -638,6 +782,243 @@ public final class TargetEspRenderer {
                 cy + u.y * lx + v.y * ly,
                 cz + u.z * lx + v.z * ly
         ).color(r, g, b, a);
+    }
+
+    // ==================== 6. СКАНЕР ====================
+    // Кольцо плавно ходит по оси Y от ног до головы и обратно (косинусная кривая —
+    // нулевая скорость в точках разворота), за ним тянется мягкая градиентная вуаль
+    // и затухающие «призрачные» кольца, а с кольца осыпаются крошечные искры.
+    // Глубина: depth-тест (задняя половина скрыта телом) + затемнение дальней стороны.
+    private static final float SCAN_PERIOD = 2.8f;
+
+    private static float scanPhase(float t) {
+        return 0.5f - 0.5f * (float) Math.cos(t * (Math.PI * 2.0) / SCAN_PERIOD);
+    }
+
+    private static void renderScanner(Matrix4f m, Vector3f right, Vector3f up, Vec3d cam,
+                                      float fx, float fy, float fz, float h, float radius,
+                                      float t, float dt, int cr, int cg, int cb, float alpha, float glow) {
+        float bottom = fy + 0.05f;
+        float top = fy + h + 0.05f;
+        float span = top - bottom;
+
+        float y = bottom + span * scanPhase(t);
+        float vel = span * (float) (Math.PI / SCAN_PERIOD) * (float) Math.sin(t * (Math.PI * 2.0) / SCAN_PERIOD);
+        float maxVel = span * (float) (Math.PI / SCAN_PERIOD);
+        float speedK = Math.abs(vel) / Math.max(1e-4f, maxVel);
+        float dirY = Math.signum(vel);
+
+        float hurt = hurtFlash;
+        int r = lerpI(cr, 255, hurt * 0.75f), g = lerpI(cg, 64, hurt * 0.65f), b = lerpI(cb, 80, hurt * 0.65f);
+
+        // Горизонтальное направление на камеру (для затемнения дальней стороны кольца)
+        float vxh = -fx, vzh = -fz;
+        float vl = (float) Math.sqrt(vxh * vxh + vzh * vzh);
+        if (vl < 1e-4f) { vxh = 0f; vzh = 1f; } else { vxh /= vl; vzh /= vl; }
+
+        // ---- Искры: рождаются на кольце в мировых координатах и рассыпаются ----
+        if (alpha > 0.05f && fadeTarget != null) {
+            sparkSpawnAcc += dt * (28f + 110f * speedK) * (0.55f + 0.45f * glow) * alpha;
+            while (sparkSpawnAcc >= 1f && SPARKS.size() < MAX_SPARKS) {
+                sparkSpawnAcc -= 1f;
+                Spark s = new Spark();
+                float ang = RNG.nextFloat() * (float) (Math.PI * 2.0);
+                float rr = scanRadius(radius, (y - bottom) / span) * (0.97f + RNG.nextFloat() * 0.06f);
+                float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+                s.x = cam.x + fx + cs * rr;
+                s.y = cam.y + y + (RNG.nextFloat() - 0.5f) * 0.03f;
+                s.z = cam.z + fz + sn * rr;
+                float out = 0.04f + RNG.nextFloat() * 0.16f;
+                float swirl = (RNG.nextFloat() - 0.5f) * 0.18f;
+                s.vx = cs * out - sn * swirl;
+                s.vz = sn * out + cs * swirl;
+                // след остаётся позади движения кольца
+                s.vy = -dirY * (0.05f + RNG.nextFloat() * 0.14f) * (0.4f + speedK) + (RNG.nextFloat() - 0.5f) * 0.04f;
+                s.life = 0.45f + RNG.nextFloat() * 0.60f;
+                s.size = 0.012f + RNG.nextFloat() * 0.022f;
+                s.seed = RNG.nextFloat() * 100f;
+                SPARKS.add(s);
+            }
+            if (sparkSpawnAcc > 1f) sparkSpawnAcc = 1f;
+        }
+        updateSparks(dt);
+
+        int segs = 56;
+
+        // ---- Проход 1: обычный blend — вуаль, призраки, само кольцо ----
+        normalBlend();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+
+        // Вуаль: вертикальный градиент от кольца назад по траектории (смуф/motion blur)
+        float trailT = 0.11f + 0.07f * speedK;
+        float yTrail = bottom + span * scanPhase(t - trailT);
+        float veilA = 95f * alpha * (0.35f + 0.65f * speedK);
+        if (Math.abs(y - yTrail) > 0.004f && veilA > 1f) {
+            float rTop = scanRadius(radius, (y - bottom) / span);
+            float rBot = scanRadius(radius, (yTrail - bottom) / span);
+            for (int i = 0; i < segs; i++) {
+                float a0 = (float) (Math.PI * 2.0 * i / segs), a1 = (float) (Math.PI * 2.0 * (i + 1) / segs);
+                float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0), c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+                int va0 = Math.round(veilA * depthShade(c0, s0, vxh, vzh));
+                int va1 = Math.round(veilA * depthShade(c1, s1, vxh, vzh));
+                buf.vertex(m, fx + c0 * rTop, y, fz + s0 * rTop).color(r, g, b, va0);
+                buf.vertex(m, fx + c1 * rTop, y, fz + s1 * rTop).color(r, g, b, va1);
+                buf.vertex(m, fx + c1 * rBot, yTrail, fz + s1 * rBot).color(r, g, b, 0);
+
+                buf.vertex(m, fx + c0 * rTop, y, fz + s0 * rTop).color(r, g, b, va0);
+                buf.vertex(m, fx + c1 * rBot, yTrail, fz + s1 * rBot).color(r, g, b, 0);
+                buf.vertex(m, fx + c0 * rBot, yTrail, fz + s0 * rBot).color(r, g, b, 0);
+            }
+        }
+
+        // Призрачные кольца — эхо прошлых позиций, тоньше и прозрачнее
+        for (int gi = 3; gi >= 1; gi--) {
+            float gt = t - gi * 0.05f;
+            float gy = bottom + span * scanPhase(gt);
+            if (Math.abs(gy - y) < 0.01f) continue;
+            float ga = alpha * (0.42f - gi * 0.11f) * (0.3f + 0.7f * speedK);
+            drawRing(buf, m, fx, gy, fz, scanRadius(radius, (gy - bottom) / span), segs, vxh, vzh,
+                    0.018f, r, g, b, r, g, b, Math.round(150f * ga), Math.round(120f * ga));
+        }
+
+        // Основное кольцо: мягкий профиль цвет -> светлое ядро -> цвет
+        float ringR = scanRadius(radius, (y - bottom) / span);
+        drawRing(buf, m, fx, y, fz, ringR, segs, vxh, vzh,
+                0.032f, r, g, b, hiR, hiG, hiB, Math.round(215f * alpha), Math.round(245f * alpha));
+
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+
+        // ---- Проход 2: аддитив — свечение кольца ----
+        if (glow > 0.02f) {
+            additiveBlend();
+            BufferBuilder gb = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+            int ga = Math.round((50f + 40f * hurt) * glow * alpha);
+            drawRing(gb, m, fx, y, fz, ringR, segs, vxh, vzh, 0.10f, r, g, b, r, g, b, 0, ga);
+            BuiltBuffer gbb = gb.endNullable();
+            if (gbb != null) BufferRenderer.drawWithGlobalProgram(gbb);
+        }
+
+        // ---- Проход 3: искры ----
+        renderSparks(m, right, up, cam, glow, 1f);
+    }
+
+    /** Радиус кольца по высоте: чуть шире в середине тела, уже у ног и над головой */
+    private static float scanRadius(float radius, float h01) {
+        h01 = MathHelper.clamp(h01, 0f, 1f);
+        return radius * (0.84f + 0.14f * (float) Math.sin(h01 * Math.PI));
+    }
+
+    /** 1.0 на ближней к камере стороне, ~0.4 на дальней — даёт ощущение объёма */
+    private static float depthShade(float c, float s, float vxh, float vzh) {
+        float front = 0.5f + 0.5f * (c * vxh + s * vzh);
+        return 0.40f + 0.60f * front;
+    }
+
+    /**
+     * Непрерывное кольцо-лента, повёрнутая к камере (без стыков между сегментами).
+     * Профиль поперёк: 0 -> edge-цвет (edgeA) -> центр-цвет (centerA) -> edge (edgeA) -> 0.
+     */
+    private static void drawRing(BufferBuilder buf, Matrix4f m, float cx, float y, float cz, float R, int segs,
+                                 float vxh, float vzh, float halfW,
+                                 int er, int eg, int eb, int mr, int mg, int mb, int edgeA, int centerA) {
+        if (edgeA <= 1 && centerA <= 1) return;
+        float[] sx = new float[segs + 1], sy = new float[segs + 1], sz = new float[segs + 1];
+        float[] px = new float[segs + 1], pz = new float[segs + 1];
+        float[] shade = new float[segs + 1];
+        for (int i = 0; i <= segs; i++) {
+            float a = (float) (Math.PI * 2.0 * i / segs);
+            float c = (float) Math.cos(a), s = (float) Math.sin(a);
+            px[i] = cx + c * R;
+            pz[i] = cz + s * R;
+            shade[i] = depthShade(c, s, vxh, vzh);
+            // касательная (-s, 0, c), направление на камеру -p
+            float tx = -s, tz = c;
+            float vx = -px[i], vy = -y, vz = -pz[i];
+            // side = tangent x view
+            float ox = 0f * vz - tz * vy;
+            float oy = tz * vx - tx * vz;
+            float oz = tx * vy - 0f * vx;
+            float ol = (float) Math.sqrt(ox * ox + oy * oy + oz * oz);
+            if (ol < 1e-5f) { ox = 0f; oy = 1f; oz = 0f; ol = 1f; }
+            sx[i] = ox / ol; sy[i] = oy / ol; sz[i] = oz / ol;
+        }
+        float inner = halfW * 0.38f;
+        for (int i = 0; i < segs; i++) {
+            int i1 = i + 1;
+            float s0 = shade[i], s1 = shade[i1];
+            // Полосы: [-W..-inner], [-inner..0], [0..inner], [inner..W]
+            float[] offs = {-halfW, -inner, 0f, inner, halfW};
+            int[] ar = {er, er, mr, er, er}, ag = {eg, eg, mg, eg, eg}, ab = {eb, eb, mb, eb, eb};
+            float[] aa = {0f, edgeA, centerA, edgeA, 0f};
+            for (int L = 0; L < 4; L++) {
+                float o0 = offs[L], o1 = offs[L + 1];
+                int a00 = Math.round(aa[L] * s0), a01 = Math.round(aa[L] * s1);
+                int a10 = Math.round(aa[L + 1] * s0), a11 = Math.round(aa[L + 1] * s1);
+                buf.vertex(m, px[i] + sx[i] * o0, y + sy[i] * o0, pz[i] + sz[i] * o0).color(ar[L], ag[L], ab[L], a00);
+                buf.vertex(m, px[i1] + sx[i1] * o0, y + sy[i1] * o0, pz[i1] + sz[i1] * o0).color(ar[L], ag[L], ab[L], a01);
+                buf.vertex(m, px[i1] + sx[i1] * o1, y + sy[i1] * o1, pz[i1] + sz[i1] * o1).color(ar[L + 1], ag[L + 1], ab[L + 1], a11);
+
+                buf.vertex(m, px[i] + sx[i] * o0, y + sy[i] * o0, pz[i] + sz[i] * o0).color(ar[L], ag[L], ab[L], a00);
+                buf.vertex(m, px[i1] + sx[i1] * o1, y + sy[i1] * o1, pz[i1] + sz[i1] * o1).color(ar[L + 1], ag[L + 1], ab[L + 1], a11);
+                buf.vertex(m, px[i] + sx[i] * o1, y + sy[i] * o1, pz[i] + sz[i] * o1).color(ar[L + 1], ag[L + 1], ab[L + 1], a10);
+            }
+        }
+    }
+
+    private static void updateSparks(float dt) {
+        if (SPARKS.isEmpty()) return;
+        float drag = (float) Math.exp(-2.4f * dt);
+        Iterator<Spark> it = SPARKS.iterator();
+        while (it.hasNext()) {
+            Spark s = it.next();
+            s.age += dt;
+            if (s.age >= s.life) { it.remove(); continue; }
+            s.vx *= drag; s.vy *= drag; s.vz *= drag;
+            s.vy -= 0.10f * dt; // лёгкое осыпание вниз
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            s.z += s.vz * dt;
+        }
+    }
+
+    private static void renderSparks(Matrix4f m, Vector3f right, Vector3f up, Vec3d cam, float glow, float alphaMul) {
+        if (SPARKS.isEmpty()) return;
+        int col = SnowlessClient.CONFIG.getTargetEspColor();
+        int cr = (col >> 16) & 0xFF, cg = (col >> 8) & 0xFF, cb = col & 0xFF;
+        float baseA = (((SnowlessClient.CONFIG.targetEspColor >>> 24) & 0xFF) / 255f) * alphaMul;
+        additiveBlend();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
+        for (Spark s : SPARKS) {
+            float k = s.age / s.life;
+            // Плавное появление, затем «рассыпание»: уменьшение + мерцание
+            float fadeIn = Math.min(1f, s.age / 0.06f);
+            float fade = fadeIn * (float) Math.pow(1f - k, 1.6);
+            float flicker = 0.72f + 0.28f * (float) Math.sin(s.age * 38f + s.seed);
+            float a = fade * flicker * baseA;
+            float size = s.size * (1f - 0.65f * k);
+            float x = (float) (s.x - cam.x), y = (float) (s.y - cam.y), z = (float) (s.z - cam.z);
+            drawGlowDisc(buf, m, right, up, x, y, z, size * 2.6f, cr, cg, cb, Math.round(95f * (0.5f + 0.5f * glow) * a));
+            drawGlowDisc(buf, m, right, up, x, y, z, size, hiR, hiG, hiB, Math.round(225f * a));
+        }
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+    }
+
+    /** Отдельный вызов, когда активен не «Сканер», а след ещё не догорел */
+    private static void drawSparksOnly(Matrix4f m, Vector3f right, Vector3f up, Vec3d cam, float glow) {
+        Fog prevFog = RenderSystem.getShaderFog();
+        try {
+            RenderSystem.setShaderFog(Fog.DUMMY);
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.enableBlend();
+            RenderSystem.enableDepthTest();
+            RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+            renderSparks(m, right, up, cam, glow, 1f);
+        } finally {
+            restoreState(prevFog);
+        }
     }
 
     // ==================== 5. ВИХРЬ БЕЗДЫ (симметричный: зеркальные кольца + равные спирали) ====================
@@ -677,7 +1058,7 @@ public final class TargetEspRenderer {
                 float fade = progress < 0.15f ? (progress / 0.15f) : (1.0f - progress * 0.55f);
                 float size = (0.05f + (i % 3) * 0.016f) * (1.0f - progress * 0.45f);
                 drawGlowDisc(buf, m, right, up, px, py, pz, size * 2.1f, cr, cg, cb, Math.round(100f * fade * alpha));
-                drawGlowDisc(buf, m, right, up, px, py, pz, size * 0.8f, 255, 255, 255, Math.round(195f * fade * alpha));
+                drawGlowDisc(buf, m, right, up, px, py, pz, size * 0.8f, hiR, hiG, hiB, Math.round(195f * fade * alpha));
             }
         }
 
@@ -686,7 +1067,7 @@ public final class TargetEspRenderer {
         float coreY = fy + h * 0.55f;
         drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.30f) * pulse, cr, cg, cb, Math.round(115f * alpha));
         drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.10f) * pulse, wr, wg, wb, Math.round(205f * alpha));
-        drawGlowDisc(buf, m, right, up, fx, coreY, fz, 0.14f * pulse, 255, 255, 255, Math.round(245f * alpha));
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, 0.14f * pulse, hiR, hiG, hiB, Math.round(245f * alpha));
     }
 
     // Кольцо в наклонной плоскости (как гироскоп), с бегущей волной яркости
@@ -701,7 +1082,7 @@ public final class TargetEspRenderer {
             if (prev != null) {
                 float wave = 0.65f + 0.35f * (float) Math.sin(a * 3.0 + spin * 2.0);
                 drawBeamSegment(buf, m, prev, p, 0.035f * wave, cr, cg, cb, Math.round(190f * alpha * wave));
-                drawBeamSegment(buf, m, prev, p, 0.012f * wave, 255, 255, 255, Math.round(225f * alpha * wave));
+                drawBeamSegment(buf, m, prev, p, 0.012f * wave, hiR, hiG, hiB, Math.round(225f * alpha * wave));
             }
             prev = p;
         }
@@ -731,7 +1112,7 @@ public final class TargetEspRenderer {
             if (prev != null) {
                 float edge = (float) Math.sin((float) i / segs * Math.PI);
                 drawBeamSegment(buf, m, prev, p, 0.045f, cr, cg, cb, Math.round(160f * alpha * edge));
-                drawBeamSegment(buf, m, prev, p, 0.015f, 255, 255, 255, Math.round(220f * alpha * edge));
+                drawBeamSegment(buf, m, prev, p, 0.015f, hiR, hiG, hiB, Math.round(220f * alpha * edge));
             }
             prev = p;
         }

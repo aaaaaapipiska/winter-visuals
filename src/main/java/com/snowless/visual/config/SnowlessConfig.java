@@ -47,7 +47,7 @@ public class SnowlessConfig {
     public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
     public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Катана", "Клеймор", "Кинжал", "Коса"};
     public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Кристалл", "Рубин", "Изумруд", "Космос"};
-    public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь"};
+    public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад", "Нова"};
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "HMI"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
@@ -309,6 +309,8 @@ public class SnowlessConfig {
 
     public boolean targetEsp = true;
     public int targetEspStyle = 4;
+    /** 0 = чистый минимализм (PvE), 1 = максимум неона */
+    public float targetEspGlow = 0.55f;
     public boolean killEffect = true;
     public int killEffectStyle = 0;
 
@@ -632,6 +634,7 @@ public class SnowlessConfig {
     public String getParticleStyleName() { return Lang.pick(PARTICLE_STYLE_NAMES, Lang.PARTICLE_STYLE_EN, particleStyle); }
     public int getParticleColor() { return particleColor & 0x00FFFFFF; }
     public int getTargetEspColor() { return targetEspColor & 0x00FFFFFF; }
+    public float getTargetEspGlow() { return Math.max(0f, Math.min(1f, targetEspGlow)); }
     public int getTrailColor() { return trailColor & 0x00FFFFFF; }
     public int getHitCrystalCount() { return Math.max(0, Math.min(20, hitCrystalCount)); }
 

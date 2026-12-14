@@ -276,6 +276,10 @@ public class ClickGuiScreen extends Screen {
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); },
                 d -> { c.targetEspStyle = Math.floorMod(c.targetEspStyle + d, SnowlessConfig.TARGET_ESP_STYLE_NAMES.length); c.save(); },
                 c::getTargetEspStyleName, () -> c.targetEspColor, v -> { c.targetEspColor = v; c.save(); }));
+        add(Item.slider("Свечение ESP", "ESP Glow", Category.ESP,
+                c::getTargetEspGlow,
+                t -> c.targetEspGlow = (float) t,
+                () -> Math.round(c.getTargetEspGlow() * 100f) + "%"));
         add(Item.expand("Цвет при ударе", "Hit Color", Category.ESP,
                 () -> c.hitColor, v -> { c.hitColor = v; c.save(); },
                 null, null, () -> c.hitColorArgb, v -> { c.hitColorArgb = v; c.save(); }));
