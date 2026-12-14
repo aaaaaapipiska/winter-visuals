@@ -46,8 +46,9 @@ public class SnowlessConfig {
     public static final String[] HAT_STYLE_NAMES = {"Без шляпы", "China Hat", "Нимб", "Корона", "Рога"};
     public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
     // Старые 3D-модели мечей и яблок удалены; слоты оставлены под новые модели
-    public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Iron Blade", "Royal Blue", "Pink Scythe"};
-    public static final String[] APPLE_STYLE_NAMES = {"Стандарт"};
+    public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Iron Blade", "Royal Blue", "Pink Scythe", "Dragon PvP", "Grey PvP"};
+    public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
+    public static final String[] ARMOR_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад", "Нова"};
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
@@ -314,6 +315,7 @@ public class SnowlessConfig {
     public int capeStyle = 0;
     public int swordStyle = 0;
     public int appleStyle = 0;
+    public int armorStyle = 0;
 
     public boolean playerTrail = true;
     public int trailMode = 0;
@@ -633,6 +635,7 @@ public class SnowlessConfig {
     public int getSwordColor() { return swordColor & 0x00FFFFFF; }
 
     public int getAppleStyle() { return Math.floorMod(appleStyle, APPLE_STYLE_NAMES.length); }
+    public int getArmorStyle() { return Math.floorMod(armorStyle, ARMOR_STYLE_NAMES.length); }
     public String getAppleStyleName() { return Lang.pick(APPLE_STYLE_NAMES, Lang.APPLE_EN, appleStyle); }
     public int getAppleColor() { return appleColor & 0x00FFFFFF; }
 

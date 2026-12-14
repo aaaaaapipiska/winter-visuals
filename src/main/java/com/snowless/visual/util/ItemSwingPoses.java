@@ -10,7 +10,12 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.ModelTransformationMode;
 import net.minecraft.util.Arm;
 import net.minecraft.util.math.MathHelper;
+import com.snowless.visual.mixin.ItemRenderStateAccessor;
+import com.snowless.visual.mixin.LayerRenderStateAccessor;
+import net.minecraft.client.render.model.BakedModel;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector4f;
 import org.joml.Vector3f;
 
 /**
@@ -47,6 +52,8 @@ public final class ItemSwingPoses {
     private static final Vector3f CENTER = new Vector3f();
     private static final Vector3f[] CORNER_POS = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
     private static boolean flat;
+    private static int STATE_MODEL_ID = 0;
+    private static final Vector3f SCALE = new Vector3f(1.0f);
     private static float itemScale = 1.0f;
 
     private ItemSwingPoses() {}
@@ -60,6 +67,16 @@ public final class ItemSwingPoses {
         if (!resolve(stack, arm, player)) return;
 
         float k = flat ? 1.0f : 0.65f;
+        // Размах и усадка подбираются под реальные габариты модели и текущие ViewModel-настройки
+        fitFor(stack, arm, side, style, k);
+        AMP = FIT_AMP[arm == Arm.LEFT ? 1 : 0];
+        SHRINK = FIT_SHRINK[arm == Arm.LEFT ? 1 : 0];
+        pose(m, side, style, u, k);
+        AMP = 1.0f;
+        SHRINK = 1.0f;
+    }
+
+    private static void pose(MatrixStack m, int side, int style, float u, float k) {
         switch (style) {
             case 1 -> mode1(m, side, u, k);
             case 2 -> mode2(m, side, u, k);
@@ -68,11 +85,143 @@ public final class ItemSwingPoses {
         }
     }
 
+    // ---------------------------------------------------------------- авто-подгонка в кадр
+
+    /** Множитель размаха (0..1) и усадка предмета во время анимации (≤1) для текущего расчёта позы. */
+    private static float AMP = 1.0f, SHRINK = 1.0f;
+    private static final float[] FIT_AMP = {1.0f, 1.0f}, FIT_SHRINK = {1.0f, 1.0f};
+    private static final Object[] FIT_KEY = {null, null};
+    private static final java.util.Map<BakedModel, float[]> BOUNDS = new java.util.WeakHashMap<>();
+    private static float[] modelBounds = {0, 0, 0, 1, 1, 1};
+    private static final float TAN_HALF_FOV = (float) Math.tan(Math.toRadians(35.0));
+
+    /**
+     * Перебирает весь цикл анимации при текущих настройках руки и окне и находит наибольший размах,
+     * при котором 8 углов настоящей модели предмета не выходят за кадр (дальше, чем в покое)
+     * и не заходят за камеру. Если не хватает даже малого размаха — предмет во время удара ужимается.
+     * Результат кэшируется, пока не поменяются предмет, стиль, настройки руки или размер окна.
+     */
+    private static void fitFor(ItemStack stack, Arm arm, int side, int style, float k) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        float aspect = mc.getWindow().getFramebufferHeight() > 0
+                ? mc.getWindow().getFramebufferWidth() / (float) mc.getWindow().getFramebufferHeight() : 16.0f / 9.0f;
+        boolean vm = SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.viewModel;
+        float d = vm ? SnowlessClient.CONFIG.getHandDistance() : 0.0f;
+        float hs = vm ? SnowlessClient.CONFIG.getHandScale() : 1.0f;
+        java.util.List<Object> key = java.util.List.of(stack.getItem(), String.valueOf(STATE_MODEL_ID), style, vm,
+                Math.round(d * 1000), Math.round(hs * 1000), Math.round(aspect * 100), modelBounds[0], modelBounds[4]);
+        int ai = arm == Arm.LEFT ? 1 : 0;
+        if (key.equals(FIT_KEY[ai])) return;
+        FIT_KEY[ai] = key;
+
+        Matrix4f base = new Matrix4f().translate(side * 0.56f, -0.52f, -0.72f);
+        if (vm) base.translate(side * d * 0.24f, -d * 0.14f, -d * 0.72f).scale(hs);
+        Matrix4f disp = new Matrix4f().translate(CENTER).rotate(ROT).scale(SCALE).translate(-0.5f, -0.5f, -0.5f);
+
+        // Допустимая область — экран (с запасом) плюс то, что модель и так занимает в покое
+        AMP = 1.0f;
+        SHRINK = 1.0f;
+        float[] lim = {-0.97f, 0.97f, -0.97f, 0.97f};
+        Matrix4f rest = poseMatrix(base, side, style, 0.0f, k).mul(disp);
+        Vector4f v = new Vector4f();
+        for (int c = 0; c < 8; c++) {
+            if (!project(rest, c, aspect, v)) continue;
+            lim[0] = Math.min(lim[0], v.x); lim[1] = Math.max(lim[1], v.x);
+            lim[2] = Math.min(lim[2], v.y); lim[3] = Math.max(lim[3], v.y);
+        }
+
+        float amp = 1.0f, shrink = 1.0f;
+        if (!cycleFits(base, disp, side, style, k, aspect, lim, 1.0f, 1.0f)) {
+            float lo = 0.0f, hi = 1.0f;
+            for (int it = 0; it < 7; it++) {
+                float mid = (lo + hi) * 0.5f;
+                if (cycleFits(base, disp, side, style, k, aspect, lim, mid, 1.0f)) lo = mid; else hi = mid;
+            }
+            amp = Math.max(lo, style == 3 ? 1.0f : 0.35f);
+            if (!cycleFits(base, disp, side, style, k, aspect, lim, amp, 1.0f)) {
+                float slo = 0.25f, shi = 1.0f;
+                for (int it = 0; it < 7; it++) {
+                    float mid = (slo + shi) * 0.5f;
+                    if (cycleFits(base, disp, side, style, k, aspect, lim, amp, mid)) slo = mid; else shi = mid;
+                }
+                shrink = slo;
+            }
+        }
+        FIT_AMP[ai] = amp;
+        FIT_SHRINK[ai] = shrink;
+        AMP = 1.0f;
+        SHRINK = 1.0f;
+    }
+
+    private static boolean cycleFits(Matrix4f base, Matrix4f disp, int side, int style, float k, float aspect,
+                                     float[] lim, float amp, float shrink) {
+        AMP = amp;
+        SHRINK = shrink;
+        Vector4f v = new Vector4f();
+        for (int i = 1; i < 32; i++) {
+            Matrix4f mm = poseMatrix(base, side, style, i / 32.0f, k).mul(disp);
+            for (int c = 0; c < 8; c++) {
+                if (!project(mm, c, aspect, v)) return false;
+                if (v.x < lim[0] - 1.0e-3f || v.x > lim[1] + 1.0e-3f || v.y < lim[2] - 1.0e-3f || v.y > lim[3] + 1.0e-3f) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static Matrix4f poseMatrix(Matrix4f base, int side, int style, float u, float k) {
+        MatrixStack tmp = new MatrixStack();
+        tmp.peek().getPositionMatrix().set(base);
+        pose(tmp, side, style, u, k);
+        return new Matrix4f(tmp.peek().getPositionMatrix());
+    }
+
+    /** Угол c (0..7) габаритов модели → экранные координаты; false — точка у самой камеры или за ней. */
+    private static boolean project(Matrix4f mm, int c, float aspect, Vector4f out) {
+        float x = (c & 1) == 0 ? modelBounds[0] : modelBounds[3];
+        float y = (c & 2) == 0 ? modelBounds[1] : modelBounds[4];
+        float z = (c & 4) == 0 ? modelBounds[2] : modelBounds[5];
+        out.set(x, y, z, 1.0f);
+        mm.transform(out);
+        if (out.z > -0.08f) return false;
+        out.x = out.x / (-out.z * TAN_HALF_FOV * aspect);
+        out.y = out.y / (-out.z * TAN_HALF_FOV);
+        return true;
+    }
+
+    /** Габариты запечённой модели (по вершинам всех квадов), в координатах модели 0..1. */
+    private static float[] boundsOf(BakedModel model) {
+        if (model == null) return new float[]{0, 0, 0, 1, 1, 1};
+        return BOUNDS.computeIfAbsent(model, mdl -> {
+            float[] b = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+            net.minecraft.util.math.random.Random rnd = net.minecraft.util.math.random.Random.create(42L);
+            boolean any = false;
+            for (int f = 0; f <= 6; f++) {
+                net.minecraft.util.math.Direction dir = f < 6 ? net.minecraft.util.math.Direction.values()[f] : null;
+                for (net.minecraft.client.render.model.BakedQuad q : mdl.getQuads(null, dir, rnd)) {
+                    int[] data = q.getVertexData();
+                    int stride = data.length / 4;
+                    for (int vtx = 0; vtx < 4; vtx++) {
+                        for (int a = 0; a < 3; a++) {
+                            float val = Float.intBitsToFloat(data[vtx * stride + a]);
+                            b[a] = Math.min(b[a], val);
+                            b[a + 3] = Math.max(b[a + 3], val);
+                        }
+                    }
+                    any = true;
+                }
+            }
+            return any ? b : new float[]{0, 0, 0, 1, 1, 1};
+        });
+    }
+
     // ---------------------------------------------------------------- стили
 
     /** Default: короткий рубящий удар вперёд-внутрь от хвата — быстрый выпад и мягкий возврат. */
     private static void modeDefault(MatrixStack m, int side, float u, float k) {
-        float r = hitEnvelope(u);
+        float r = hitEnvelope(u) * AMP;
+        shrinkAround(m, hitEnvelope(u));
         lift(m, side, r);
         m.translate(side * -0.03f * r, 0.02f * r, -0.05f * r);
         rotateAround(m, PIVOT, new Quaternionf()
@@ -86,8 +235,9 @@ public final class ItemSwingPoses {
      * зажатая ЛКМ — росчерки один за другим.
      */
     private static void mode1(MatrixStack m, int side, float u, float k) {
-        float r = rockEnvelope(u);
-        float loop = r + 0.6f * MathHelper.sin(TAU * u) * MathHelper.sin(TAU * 0.5f * u);
+        float r = rockEnvelope(u) * AMP;
+        float loop = (rockEnvelope(u) + 0.6f * MathHelper.sin(TAU * u) * MathHelper.sin(TAU * 0.5f * u)) * AMP;
+        shrinkAround(m, MathHelper.sin(TAU * 0.5f * u));
         float roll = 360.0f * smoother(u);
 
         lift(m, side, r);
@@ -110,7 +260,8 @@ public final class ItemSwingPoses {
 
     /** Mode 2: чистое покачивание — предмет плавно наклоняется к центру экрана от хвата и обратно. */
     private static void mode2(MatrixStack m, int side, float u, float k) {
-        float r = rockEnvelope(u);
+        float r = rockEnvelope(u) * AMP;
+        shrinkAround(m, rockEnvelope(u));
         lift(m, side, r);
         rotateAround(m, PIVOT, new Quaternionf()
                 .rotationZ(side * 45.0f * k * r * DEG)
@@ -134,6 +285,8 @@ public final class ItemSwingPoses {
             // Блоки и объёмные модели крутятся вокруг вертикали, как на витрине
             m.translate(CENTER.x, CENTER.y + 0.03f * h, CENTER.z);
             m.multiply(new Quaternionf().rotationY(side * th * DEG));
+            float sh = MathHelper.lerp(MathHelper.sin(th * 0.5f * DEG), 1.0f, SHRINK);
+            m.scale(sh, sh, sh);
             m.translate(-CENTER.x, -CENTER.y, -CENTER.z);
             return;
         }
@@ -163,7 +316,7 @@ public final class ItemSwingPoses {
         m.translate(side * relX, relY, 0.0f);
         m.multiply(new Quaternionf().rotationY(side * -15.0f * DEG));
         m.multiply(new Quaternionf().rotationZ(side * th * DEG));
-        float s = (1.0f - 0.15f * h) * Math.min(1.0f, 0.72f / itemScale) * fit;
+        float s = (1.0f - 0.15f * h) * Math.min(1.0f, 0.72f / itemScale) * fit * MathHelper.lerp(h, 1.0f, SHRINK);
         m.scale(s, s, s);
         // Отменяем поворот firstperson-трансформа: спрайт ложится лицом к камере, диагональю вверх
         m.multiply(new Quaternionf().rotationZ(45.0f * DEG));
@@ -182,6 +335,14 @@ public final class ItemSwingPoses {
                 left, player);
         if (STATE.isEmpty()) return false;
         Transformation tr = STATE.getTransformation();
+        BakedModel model = null;
+        ItemRenderStateAccessor acc = (ItemRenderStateAccessor) STATE;
+        if (acc.snowless$getLayerCount() > 0) {
+            model = ((LayerRenderStateAccessor) acc.snowless$getLayers()[0]).snowless$getModel();
+        }
+        modelBounds = boundsOf(model);
+        STATE_MODEL_ID = model == null ? 0 : System.identityHashCode(model);
+        SCALE.set(tr.scale);
         STATE.clear();
 
         // Как в Transformation.apply: для левой руки y/z поворота и x сдвига зеркалятся
@@ -223,6 +384,15 @@ public final class ItemSwingPoses {
     private static void lift(MatrixStack m, int side, float r) {
         if (flat) m.translate(side * -0.02f * r, 0.035f * r, 0.0f);
         else m.translate(side * -0.10f * r, 0.12f * r, -0.06f * r);
+    }
+
+    /** Усадка предмета вокруг хвата на время удара (env 0..1), если иначе он не влезает в кадр. */
+    private static void shrinkAround(MatrixStack m, float env) {
+        if (SHRINK >= 0.999f || env <= 0.0f) return;
+        float s = MathHelper.lerp(MathHelper.clamp(env, 0.0f, 1.0f), 1.0f, SHRINK);
+        m.translate(PIVOT.x, PIVOT.y, PIVOT.z);
+        m.scale(s, s, s);
+        m.translate(-PIVOT.x, -PIVOT.y, -PIVOT.z);
     }
 
     private static void rotateAround(MatrixStack m, Vector3f p, Quaternionf q) {

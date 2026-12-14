@@ -2085,7 +2085,7 @@ public final class CosmeticsRenderer {
 
     // ==================== ПРЕВЬЮ ДЛЯ МЕНЮ ====================
     public static final int PREVIEW_WINGS = 0, PREVIEW_HAT = 1, PREVIEW_CAPE = 2, PREVIEW_KAGUNE = 3,
-            PREVIEW_SWORD = 4, PREVIEW_APPLE = 5;
+            PREVIEW_SWORD = 4, PREVIEW_APPLE = 5, PREVIEW_ARMOR = 6;
 
     private static Body previewBody(float y, float yaw) {
         return new Body(0.0, y, 0.0, yaw, yaw, 0.0f, false, 1.0f, false, false);
@@ -2100,7 +2100,7 @@ public final class CosmeticsRenderer {
         float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
 
         // Слоты мечей и яблок пока пустые — новые модели встанут сюда
-        if (slot == PREVIEW_SWORD || slot == PREVIEW_APPLE) return;
+        if (slot == PREVIEW_SWORD || slot == PREVIEW_APPLE || slot == PREVIEW_ARMOR) return;
 
         // Своя анимация для превью, чтобы не сбивать физику крыльев, шляп и плаща игрока
         float sPhase = wingPhase, sAmp = wingAmp, sSpread = wingSpread;

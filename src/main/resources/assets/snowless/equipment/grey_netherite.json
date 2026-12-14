@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "snowless:grey_netherite"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "snowless:grey_netherite"
+      }
+    ]
+  }
+}

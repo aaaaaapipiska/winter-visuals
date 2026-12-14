@@ -4,22 +4,32 @@ import com.snowless.visual.SnowlessClient;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.util.Identifier;
 
+import java.util.Set;
+
 /**
- * Скины мечей из косметики. Модели лежат внутри мода (assets/snowless/items/sword_*.json),
+ * Скины мечей из косметики. Модели лежат внутри мода (assets/snowless/items/*.json),
  * поэтому ничего качать не нужно: при отрисовке любого меча своего игрока (в руке, в инвентаре,
  * в хотбаре) вместо ванильной модели подставляется выбранная. Мечи других игроков не трогаем.
  */
 public final class SwordSkins {
-    /** Индекс стиля 1..N → модель. 0 — ванилла. */
+    /** Индекс стиля 1..N → модель. 0 — ванилла. Для паков (PACKS) модель зависит от материала меча. */
     private static final Identifier[] MODELS = {
             null,
             Identifier.of("snowless", "sword_iron"),
             Identifier.of("snowless", "sword_royal"),
-            Identifier.of("snowless", "sword_scythe")
+            Identifier.of("snowless", "sword_scythe"),
+            null,
+            null
     };
+
+    /** Стиль → пак, у которого свой рисунок для каждого материала (null — одна модель на все мечи). */
+    private static final String[] PACKS = {null, null, null, null, "dragon", "grey"};
+    private static final Set<String> DRAGON = Set.of("diamond_sword", "golden_sword", "iron_sword", "netherite_sword", "stone_sword");
+    private static final Set<String> GREY = Set.of("diamond_sword", "golden_sword", "iron_sword", "netherite_sword", "stone_sword", "wooden_sword");
 
     /** Превью в меню: принудительный стиль на время отрисовки ячейки (-1 — выключено). */
     public static int forcedStyle = -1;
@@ -31,6 +41,11 @@ public final class SwordSkins {
         int style = forcedStyle >= 0 ? forcedStyle : SnowlessClient.CONFIG.getSwordStyle();
         if (style <= 0 || style >= MODELS.length) return original;
         if (forcedStyle < 0 && entity != null && entity != MinecraftClient.getInstance().player) return original;
-        return MODELS[style];
+        String pack = PACKS[style];
+        if (pack == null) return MODELS[style];
+        String name = Registries.ITEM.getId(stack.getItem()).getPath();
+        Set<String> has = pack.equals("dragon") ? DRAGON : GREY;
+        if (!has.contains(name)) name = name.equals("wooden_sword") && has.contains("stone_sword") ? "stone_sword" : "diamond_sword";
+        return Identifier.of("snowless", pack + "_" + name);
     }
 }

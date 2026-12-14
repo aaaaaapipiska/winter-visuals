@@ -788,6 +788,8 @@ public class ClickGuiScreen extends Screen {
                 c::getSwordStyle, v -> { c.swordStyle = v; c.save(); }, c::getSwordColor));
         cosmetics.add(new Cosm("Apples", "apple", CosmeticsRenderer.PREVIEW_APPLE, Lang.APPLE_EN,
                 c::getAppleStyle, v -> { c.appleStyle = v; c.save(); }, c::getAppleColor));
+        cosmetics.add(new Cosm("Armor", "armor", CosmeticsRenderer.PREVIEW_ARMOR, Lang.ARMOR_EN,
+                c::getArmorStyle, v -> { c.armorStyle = v; c.save(); }, c::getSwordColor));
 
         String[] partNames = new String[Lang.PARTICLE_STYLE_EN.length + 1];
         partNames[0] = "None";
@@ -1894,8 +1896,37 @@ public class ClickGuiScreen extends Screen {
             }
             return;
         }
-        if (i == 0 && c.preview == CosmeticsRenderer.PREVIEW_APPLE) {
-            drawVanillaItem(ctx, new ItemStack(Items.GOLDEN_APPLE), x, y, size * 0.62f);
+        if (c.preview == CosmeticsRenderer.PREVIEW_APPLE) {
+            com.snowless.visual.util.AppleSkins.forcedStyle = i;
+            try {
+                drawVanillaItem(ctx, new ItemStack(Items.GOLDEN_APPLE), x, y, size * 0.62f);
+            } finally {
+                com.snowless.visual.util.AppleSkins.forcedStyle = -1;
+            }
+            return;
+        }
+        if (c.preview == CosmeticsRenderer.PREVIEW_ARMOR) {
+            // Плоская «кукла» спереди: шлем, нагрудник, руки, поножи и ботинки из текстуры скина
+            float k = size * 0.62f / 32f;
+            int col = a(0xFFFFFFFF, al);
+            net.minecraft.util.Identifier top = com.snowless.visual.util.ArmorSkins.texture(i, "netherite", false);
+            net.minecraft.util.Identifier legs = com.snowless.visual.util.ArmorSkins.texture(i, "netherite", true);
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(x - 8f * k, y - 16f * k, 0f);
+            ctx.getMatrices().scale(k, k, 1f);
+            java.util.function.Function<net.minecraft.util.Identifier, net.minecraft.client.render.RenderLayer> gl =
+                    net.minecraft.client.render.RenderLayer::getGuiTextured;
+            ctx.drawTexture(gl, legs, 4, 20, 4f, 20f, 4, 12, 64, 32, col);
+            ctx.drawTexture(gl, legs, 8, 20, 4f, 20f, 4, 12, 64, 32, col);
+            ctx.drawTexture(gl, legs, 4, 20, 20f, 20f, 8, 4, 64, 32, col);
+            ctx.drawTexture(gl, top, 4, 20, 4f, 20f, 4, 12, 64, 32, col);
+            ctx.drawTexture(gl, top, 8, 20, 4f, 20f, 4, 12, 64, 32, col);
+            ctx.drawTexture(gl, top, 4, 8, 20f, 20f, 8, 12, 64, 32, col);
+            ctx.drawTexture(gl, top, 0, 8, 44f, 20f, 4, 12, 64, 32, col);
+            ctx.drawTexture(gl, top, 12, 8, 44f, 20f, 4, 12, 64, 32, col);
+            ctx.drawTexture(gl, top, 4, 0, 8f, 8f, 8, 8, 64, 32, col);
+            ctx.drawTexture(gl, top, 4, 0, 40f, 8f, 8, 8, 64, 32, col);
+            ctx.getMatrices().pop();
             return;
         }
         // 3D-геометрия не умеет полупрозрачность — показываем её, когда окно почти раскрылось

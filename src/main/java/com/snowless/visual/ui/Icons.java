@@ -587,6 +587,17 @@ public final class Icons {
                 p.color(light);
                 p.disc(-0.74f, 0.74f, 0.11f);
             }
+            case "armor" -> {
+                float bob = (float) Math.sin(t * 2.0f) * 0.03f * (0.5f + hover);
+                p.color(main);
+                p.fan(0.0f, 0.05f + bob, -0.62f, -0.55f + bob, -0.22f, -0.62f + bob, 0.0f, -0.42f + bob,
+                        0.22f, -0.62f + bob, 0.62f, -0.55f + bob, 0.56f, 0.05f + bob, 0.36f, 0.0f + bob,
+                        0.36f, 0.66f + bob, -0.36f, 0.66f + bob, -0.36f, 0.0f + bob, -0.56f, 0.05f + bob, -0.62f, -0.55f + bob);
+                p.color(GlassUi.darken(main, 0.55f) | 0xFF000000);
+                p.line(0.0f, -0.36f + bob, 0.0f, 0.56f + bob, 0.06f);
+                p.color(GlassUi.applyAlpha(0xFFFFFFFF, 0.45f));
+                p.line(-0.42f, -0.42f + bob, -0.26f, 0.30f + bob, 0.07f);
+            }
             case "apple" -> {
                 float bob = (float) Math.sin(t * 2.2f) * 0.03f * (0.5f + hover);
                 p.color(main);
