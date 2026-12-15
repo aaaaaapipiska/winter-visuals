@@ -1,25 +1,21 @@
 package com.snowless.visual.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.snowless.visual.util.XRayController;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.math.Direction;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Block.class)
 public class BlockMixin {
 
-    @Inject(method = "shouldDrawSide", at = @At("HEAD"), cancellable = true)
-    private static void snowless$xrayShouldDrawSide(BlockState state, BlockState otherState, Direction side,
-                                                    CallbackInfoReturnable<Boolean> cir) {
-        if (!XRayController.isEnabled()) return;
-        if (!XRayController.isVisible(state)) {
-            cir.setReturnValue(false);
-        } else if (!XRayController.isVisible(otherState)) {
-            cir.setReturnValue(true);
-        }
+    @ModifyReturnValue(method = "shouldDrawSide", at = @At("RETURN"))
+    private static boolean snowless$xrayShouldDrawSide(boolean original, BlockState state, BlockState otherState, Direction side) {
+        if (!XRayController.isEnabled()) return original;
+        if (!XRayController.isVisible(state)) return false;
+        if (!XRayController.isVisible(otherState)) return true;
+        return original;
     }
 }

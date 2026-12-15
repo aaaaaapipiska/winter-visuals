@@ -71,6 +71,10 @@ public final class TargetIntelTracker {
 
         ItemStack lastMain = ItemStack.EMPTY;
         ItemStack lastOff = ItemStack.EMPTY;
+        // Ссылки на последние увиденные стаки: новый стак у чужого игрока появляется только
+        // с пакетом экипировки от сервера, так что пока ссылка та же — ничего не изменилось
+        ItemStack mainRef = null;
+        ItemStack offRef = null;
         boolean prevSwinging = false;
         long lastTriggerMs = 0L;
         long lastSeenMs = System.currentTimeMillis();
@@ -145,9 +149,11 @@ public final class TargetIntelTracker {
             ItemStack main = p.getMainHandStack();
             ItemStack off = p.getOffHandStack();
 
-            // Запоминаем все уникальные предметы, которые цель брала в руки
-            recordSpotted(intel, main);
-            recordSpotted(intel, off);
+            boolean mainChanged = main != intel.mainRef;
+            boolean offChanged = off != intel.offRef;
+            // Запоминаем все уникальные предметы, которые цель брала в руки (только при смене)
+            if (mainChanged) recordSpotted(intel, main);
+            if (offChanged) recordSpotted(intel, off);
 
             // Детект окончания еды / питья (чарка, гепл, хорус, питьевое зелье)
             if (p.isUsingItem()) {
@@ -172,8 +178,8 @@ public final class TargetIntelTracker {
             boolean swingStart = p.handSwinging && !intel.prevSwinging;
             intel.prevSwinging = p.handSwinging;
 
-            boolean mainUsed = detectCountDrop(intel.lastMain, main);
-            boolean offUsed = detectCountDrop(intel.lastOff, off);
+            boolean mainUsed = mainChanged && detectCountDrop(intel.lastMain, main);
+            boolean offUsed = offChanged && detectCountDrop(intel.lastOff, off);
 
             if (mainUsed) {
                 triggerSpecialItemCooldown(intel, intel.lastMain, now);
@@ -187,8 +193,9 @@ public final class TargetIntelTracker {
                 }
             }
 
-            intel.lastMain = main.copy();
-            intel.lastOff = off.copy();
+            // Копии — только когда стак сменился (раньше 2 копии на игрока каждый тик)
+            if (mainChanged) { intel.lastMain = main.copy(); intel.mainRef = main; }
+            if (offChanged) { intel.lastOff = off.copy(); intel.offRef = off; }
 
             // Чистим истёкшие КД
             intel.cooldowns.values().removeIf(cd -> cd.endMs <= now);

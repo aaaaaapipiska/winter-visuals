@@ -603,7 +603,8 @@ public final class TargetEspRenderer {
         float appear = 0.78f + 0.22f * smootherStep(alpha);
         float spin = t * 1.55f + (float) Math.sin(t * 0.9f) * 0.32f;
         float breathe = 1.0f + 0.035f * (float) Math.sin(t * 3.1f) + 0.11f * hurt;
-        float half = Math.max(0.50f, Math.max(radius * 0.84f, h * 0.30f)) * breathe * appear * k;
+        // Рамка компактная (~на четверть меньше прежней), чтобы не закрывала обзор вблизи
+        float half = Math.max(0.37f, Math.max(radius * 0.62f, h * 0.22f)) * breathe * appear * k;
         float cornerR = half * 0.30f;
         float armLen = half * 0.40f;
 
@@ -1021,7 +1022,13 @@ public final class TargetEspRenderer {
         }
     }
 
-    // ==================== 5. ВИХРЬ БЕЗДЫ (симметричный: зеркальные кольца + равные спирали) ====================
+    // ==================== 5. ВИХРЬ (мягкие непрерывные ленты) ====================
+    // Все линии — сплошные ленты с яркостью в каждой вершине и прозрачными краями:
+    // ни одна не появляется рывком и не обрывается — всё проявляется и гаснет по гладкой кривой.
+    private static final int STRIP_MAX = 96;
+    private static final float[] SX = new float[STRIP_MAX], SY = new float[STRIP_MAX], SZ = new float[STRIP_MAX];
+    private static final float[] SW = new float[STRIP_MAX], SA = new float[STRIP_MAX];
+
     private static void renderVoidVortex(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
                                           float fx, float fy, float fz, float h, float radius, float timeSec,
                                           int cr, int cg, int cb, float alpha) {
@@ -1029,62 +1036,142 @@ public final class TargetEspRenderer {
         int wg = Math.min(255, cg + (255 - cg) * 2 / 3);
         int wb = Math.min(255, cb + (255 - cb) * 2 / 3);
         float centerY = fy + h * 0.5f;
+        float ringR = radius + 0.40f;
 
-        // 1. Два зеркальных гироскопических кольца: симметричные наклоны, встречное вращение
-        drawTiltedRing(buf, m, fx, centerY, fz, radius + 0.42f, timeSec * 1.6f, 0.85f, 0.30f, cr, cg, cb, alpha);
-        drawTiltedRing(buf, m, fx, centerY, fz, radius + 0.42f, -timeSec * 1.6f, -0.85f, -0.30f, wr, wg, wb, alpha * 0.9f);
-
-        // 2. Четыре равные дуги у ног — полная симметрия вокруг модели
-        float spin = timeSec * 2.2f;
-        for (int k = 0; k < 4; k++) {
-            float a0 = spin + (float) (k * Math.PI * 0.5);
-            drawArcRibbon(buf, m, fx, fy + 0.06f, fz, radius + 0.24f, a0, 1.10f, cr, cg, cb, alpha);
-        }
-
-        // 3. Спираль из четырёх равных рукавов, засасывающих энергию к ядру
-        int armCount = 4;
-        int dotsPerArm = 6;
-        for (int arm = 0; arm < armCount; arm++) {
-            float armBase = (float) (arm * Math.PI * 2.0 / armCount) + timeSec * 1.3f;
-            for (int i = 0; i < dotsPerArm; i++) {
-                float seed = i * 0.166f;
-                float progress = (timeSec * 0.62f + seed + arm * 0.04f) % 1.0f;
-                float ang = armBase + progress * 4.6f;
-                float r = (radius + 0.55f) * (1.0f - progress * 0.92f);
-                float py = fy + 0.08f + progress * (h + 0.25f);
-                float px = fx + (float) Math.cos(ang) * r;
-                float pz = fz + (float) Math.sin(ang) * r;
-
-                float fade = progress < 0.15f ? (progress / 0.15f) : (1.0f - progress * 0.55f);
-                float size = (0.05f + (i % 3) * 0.016f) * (1.0f - progress * 0.45f);
-                drawGlowDisc(buf, m, right, up, px, py, pz, size * 2.1f, cr, cg, cb, Math.round(100f * fade * alpha));
-                drawGlowDisc(buf, m, right, up, px, py, pz, size * 0.8f, hiR, hiG, hiB, Math.round(195f * fade * alpha));
+        // 1. Два наклонных кольца, медленно прецессируют; по каждому бегут две «кометы» с хвостами
+        for (int k = 0; k < 2; k++) {
+            float sign = k == 0 ? 1f : -1f;
+            float prec = timeSec * 0.45f * sign + k * 1.3f;
+            float head = timeSec * 2.1f * sign;
+            int n = 96;
+            for (int i = 0; i < n; i++) {
+                float a = (float) (i * Math.PI * 2.0 / (n - 1));
+                Vector3f p = vortexRingPoint(0f, 0f, 0f, ringR, a, 0.80f * sign, 0.28f * sign);
+                float cp = (float) Math.cos(prec), sp = (float) Math.sin(prec);
+                SX[i] = fx + p.x * cp - p.z * sp;
+                SY[i] = centerY + p.y;
+                SZ[i] = fz + p.x * sp + p.z * cp;
+                float c = Math.max(comet(a, head, sign), comet(a, head + (float) Math.PI, sign));
+                SA[i] = 0.16f + 0.84f * c;
+                SW[i] = 0.030f + 0.040f * c;
             }
+            int rr = k == 0 ? cr : wr, rg = k == 0 ? cg : wg, rb = k == 0 ? cb : wb;
+            drawSoftStrip(buf, m, n, true, rr, rg, rb, 175f * alpha, 1f);
+            drawSoftStrip(buf, m, n, true, hiR, hiG, hiB, 230f * alpha, 0.32f);
         }
 
-        // 4. Симметричное пульсирующее ядро на высоте груди
-        float pulse = 0.82f + 0.18f * (float) Math.sin(timeSec * 5.2f);
+        // 2. Три кометы по земле вокруг ног: хвост тает к концу, голова гаснет мягко
+        for (int k = 0; k < 3; k++) {
+            float headA = timeSec * 1.9f + (float) (k * Math.PI * 2.0 / 3.0);
+            int n = 28;
+            float sweep = 1.7f;
+            for (int i = 0; i < n; i++) {
+                float s = i / (float) (n - 1);              // 0 — кончик хвоста, 1 — голова
+                float a = headA - sweep * (1f - s);
+                float rr = radius + 0.22f + 0.05f * (float) Math.sin(a * 3f + timeSec);
+                SX[i] = fx + (float) Math.cos(a) * rr;
+                SY[i] = fy + 0.05f;
+                SZ[i] = fz + (float) Math.sin(a) * rr;
+                float env = (float) Math.pow(s, 1.6) * (1f - smooth01(0.86f, 1f, s));
+                SA[i] = env;
+                SW[i] = 0.012f + 0.045f * env;
+            }
+            drawSoftStrip(buf, m, n, false, cr, cg, cb, 170f * alpha, 1f);
+            drawSoftStrip(buf, m, n, false, hiR, hiG, hiB, 220f * alpha, 0.35f);
+        }
+
+        // 3. Восемь струй, закручивающихся по спирали к ядру. Каждая рождается и гаснет плавно
+        int streams = 8, tail = 22;
+        for (int k = 0; k < streams; k++) {
+            float armBase = (float) (k * Math.PI * 2.0 / streams) + timeSec * 0.9f;
+            float life = frac(timeSec * 0.32f + k * 0.37f);
+            float lifeEnv = smooth01(0f, 0.18f, life) * (1f - smooth01(0.68f, 1f, life));
+            if (lifeEnv <= 0.003f) continue;
+            for (int j = 0; j < tail; j++) {
+                float q = Math.max(0f, life - j * 0.011f);
+                float ang = armBase + q * 4.4f;
+                float r = (radius + 0.55f) * (1f - q * 0.86f);
+                int idx = tail - 1 - j;                      // от хвоста к голове
+                SX[idx] = fx + (float) Math.cos(ang) * r;
+                SY[idx] = fy + 0.08f + q * (h + 0.2f);
+                SZ[idx] = fz + (float) Math.sin(ang) * r;
+                float t = 1f - j / (float) (tail - 1);       // 1 у головы, 0 у хвоста
+                float tt = t * t * (3f - 2f * t);
+                SA[idx] = lifeEnv * tt * (1f - smooth01(0.93f, 1f, t) * 0.6f);
+                SW[idx] = (0.010f + 0.034f * tt) * (1f - q * 0.4f);
+            }
+            drawSoftStrip(buf, m, tail, false, cr, cg, cb, 160f * alpha, 1f);
+            drawSoftStrip(buf, m, tail, false, hiR, hiG, hiB, 215f * alpha, 0.35f);
+            // Мягкое свечение на голове струи
+            float hx = SX[tail - 1], hy = SY[tail - 1], hz = SZ[tail - 1];
+            drawGlowDisc(buf, m, right, up, hx, hy, hz, 0.11f, cr, cg, cb, Math.round(90f * lifeEnv * alpha));
+        }
+
+        // 4. Пульсирующее ядро на высоте груди
+        float pulse = 0.86f + 0.14f * (float) Math.sin(timeSec * 3.6f);
         float coreY = fy + h * 0.55f;
-        drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.30f) * pulse, cr, cg, cb, Math.round(115f * alpha));
-        drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.10f) * pulse, wr, wg, wb, Math.round(205f * alpha));
-        drawGlowDisc(buf, m, right, up, fx, coreY, fz, 0.14f * pulse, hiR, hiG, hiB, Math.round(245f * alpha));
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.30f) * pulse, cr, cg, cb, Math.round(95f * alpha));
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, (radius + 0.08f) * pulse, wr, wg, wb, Math.round(150f * alpha));
+        drawGlowDisc(buf, m, right, up, fx, coreY, fz, 0.13f * pulse, hiR, hiG, hiB, Math.round(220f * alpha));
     }
 
-    // Кольцо в наклонной плоскости (как гироскоп), с бегущей волной яркости
-    private static void drawTiltedRing(BufferBuilder buf, Matrix4f m, float cx, float cy, float cz,
-                                        float r, float spin, float tiltX, float tiltZ,
-                                        int cr, int cg, int cb, float alpha) {
-        int segs = 30;
-        Vector3f prev = null;
-        for (int i = 0; i <= segs; i++) {
-            float a = spin + (float) (i * Math.PI * 2.0 / segs);
-            Vector3f p = vortexRingPoint(cx, cy, cz, r, a, tiltX, tiltZ);
-            if (prev != null) {
-                float wave = 0.65f + 0.35f * (float) Math.sin(a * 3.0 + spin * 2.0);
-                drawBeamSegment(buf, m, prev, p, 0.035f * wave, cr, cg, cb, Math.round(190f * alpha * wave));
-                drawBeamSegment(buf, m, prev, p, 0.012f * wave, hiR, hiG, hiB, Math.round(225f * alpha * wave));
+    /** Яркость кометы в точке угла a: максимум на голове, экспоненциальный хвост позади, впереди — ноль. */
+    private static float comet(float a, float head, float dir) {
+        float d = (head - a) * dir;
+        d = d - (float) (Math.PI * 2.0) * (float) Math.floor(d / (Math.PI * 2.0));   // 0..2π позади головы
+        // Голова нарастает на 0.6 рад, иначе между вершинами кольца она «перескакивает»; 1.75 — нормировка пика к 1
+        return Math.min(1f, 1.75f * smooth01(0f, 0.6f, d) * (float) Math.exp(-d));
+    }
+
+    private static float smooth01(float a, float b, float x) {
+        float t = MathHelper.clamp((x - a) / (b - a), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float frac(float x) { return x - (float) Math.floor(x); }
+
+    /**
+     * Мягкая лента по точкам SX/SY/SZ с шириной SW и яркостью SA в каждой вершине.
+     * Поперёк — от прозрачного края к яркой середине, поэтому линия без углов и ступенек;
+     * соседние куски делят вершины, швов и наложений нет.
+     */
+    private static void drawSoftStrip(BufferBuilder buf, Matrix4f m, int n, boolean closed,
+                                      int r, int g, int b, float maxA, float widthMul) {
+        if (n < 2) return;
+        float pLx = 0, pLy = 0, pLz = 0, pRx = 0, pRy = 0, pRz = 0, pCx = 0, pCy = 0, pCz = 0;
+        int pA = 0;
+        for (int i = 0; i < n; i++) {
+            int i0 = i > 0 ? i - 1 : (closed ? n - 2 : 0);
+            int i1 = i < n - 1 ? i + 1 : (closed ? 1 : n - 1);
+            float tx = SX[i1] - SX[i0], ty = SY[i1] - SY[i0], tz = SZ[i1] - SZ[i0];
+            float vx = -SX[i], vy = -SY[i], vz = -SZ[i];
+            float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+            float len = (float) Math.sqrt(sx * sx + sy * sy + sz * sz);
+            if (len < 1e-6f) { sx = 0f; sy = 1f; sz = 0f; len = 1f; }
+            float w = SW[i] * widthMul / len;
+            sx *= w; sy *= w; sz *= w;
+            float cx = SX[i], cy = SY[i], cz = SZ[i];
+            int a = Math.round(MathHelper.clamp(SA[i], 0f, 1f) * maxA);
+            if (i > 0 && (a > 1 || pA > 1)) {
+                // левая половина: край(0) — середина(a)
+                buf.vertex(m, pLx, pLy, pLz).color(r, g, b, 0);
+                buf.vertex(m, pCx, pCy, pCz).color(r, g, b, pA);
+                buf.vertex(m, cx, cy, cz).color(r, g, b, a);
+                buf.vertex(m, pLx, pLy, pLz).color(r, g, b, 0);
+                buf.vertex(m, cx, cy, cz).color(r, g, b, a);
+                buf.vertex(m, cx + sx, cy + sy, cz + sz).color(r, g, b, 0);
+                // правая половина
+                buf.vertex(m, pCx, pCy, pCz).color(r, g, b, pA);
+                buf.vertex(m, pRx, pRy, pRz).color(r, g, b, 0);
+                buf.vertex(m, cx - sx, cy - sy, cz - sz).color(r, g, b, 0);
+                buf.vertex(m, pCx, pCy, pCz).color(r, g, b, pA);
+                buf.vertex(m, cx - sx, cy - sy, cz - sz).color(r, g, b, 0);
+                buf.vertex(m, cx, cy, cz).color(r, g, b, a);
             }
-            prev = p;
+            pLx = cx + sx; pLy = cy + sy; pLz = cz + sz;
+            pRx = cx - sx; pRy = cy - sy; pRz = cz - sz;
+            pCx = cx; pCy = cy; pCz = cz;
+            pA = a;
         }
     }
 
@@ -1100,49 +1187,28 @@ public final class TargetEspRenderer {
         return new Vector3f(cx + x2, cy + y2, cz + z1);
     }
 
-    // Дуга-ribbon на земле с затуханием к концам
-    private static void drawArcRibbon(BufferBuilder buf, Matrix4f m, float cx, float cy, float cz,
-                                       float r, float startA, float sweep,
-                                       int cr, int cg, int cb, float alpha) {
-        int segs = 10;
-        Vector3f prev = null;
-        for (int i = 0; i <= segs; i++) {
-            float a = startA + sweep * ((float) i / segs);
-            Vector3f p = new Vector3f(cx + (float) Math.cos(a) * r, cy, cz + (float) Math.sin(a) * r);
-            if (prev != null) {
-                float edge = (float) Math.sin((float) i / segs * Math.PI);
-                drawBeamSegment(buf, m, prev, p, 0.045f, cr, cg, cb, Math.round(160f * alpha * edge));
-                drawBeamSegment(buf, m, prev, p, 0.015f, hiR, hiG, hiB, Math.round(220f * alpha * edge));
-            }
-            prev = p;
-        }
-    }
-
     // ==================== ОБЩИЕ ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ====================
     private static void drawBeamSegment(BufferBuilder buf, Matrix4f m, Vector3f p1, Vector3f p2,
                                         float halfW, int r, int g, int b, int a) {
         if (a <= 1) return;
-        Vector3f tangent = new Vector3f(p2).sub(p1);
-        if (tangent.lengthSquared() < 1e-6f) return;
-        tangent.normalize();
+        // Без временных векторов: сегментов сотни за кадр
+        float tx = p2.x - p1.x, ty = p2.y - p1.y, tz = p2.z - p1.z;
+        float tl = tx * tx + ty * ty + tz * tz;
+        if (tl < 1e-6f) return;
+        // Направление на камеру (камера в начале координат) от середины отрезка
+        float vx = -(p1.x + p2.x) * 0.5f, vy = -(p1.y + p2.y) * 0.5f, vz = -(p1.z + p2.z) * 0.5f;
+        float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+        float sl = sx * sx + sy * sy + sz * sz;
+        if (sl < 1e-9f) { sx = 0f; sy = halfW; sz = 0f; }
+        else { float k = halfW / (float) Math.sqrt(sl); sx *= k; sy *= k; sz *= k; }
 
-        Vector3f mid = new Vector3f(p1).add(p2).mul(0.5f);
-        Vector3f view = new Vector3f(-mid.x, -mid.y, -mid.z);
-        if (view.lengthSquared() < 1e-6f) view.set(0f, 0f, 1f);
-        else view.normalize();
+        buf.vertex(m, p1.x + sx, p1.y + sy, p1.z + sz).color(r, g, b, a);
+        buf.vertex(m, p1.x - sx, p1.y - sy, p1.z - sz).color(r, g, b, a);
+        buf.vertex(m, p2.x - sx, p2.y - sy, p2.z - sz).color(r, g, b, a);
 
-        Vector3f side = new Vector3f(tangent).cross(view);
-        if (side.lengthSquared() < 1e-6f) side.set(0f, 1f, 0f);
-        else side.normalize();
-        side.mul(halfW);
-
-        buf.vertex(m, p1.x + side.x, p1.y + side.y, p1.z + side.z).color(r, g, b, a);
-        buf.vertex(m, p1.x - side.x, p1.y - side.y, p1.z - side.z).color(r, g, b, a);
-        buf.vertex(m, p2.x - side.x, p2.y - side.y, p2.z - side.z).color(r, g, b, a);
-
-        buf.vertex(m, p1.x + side.x, p1.y + side.y, p1.z + side.z).color(r, g, b, a);
-        buf.vertex(m, p2.x - side.x, p2.y - side.y, p2.z - side.z).color(r, g, b, a);
-        buf.vertex(m, p2.x + side.x, p2.y + side.y, p2.z + side.z).color(r, g, b, a);
+        buf.vertex(m, p1.x + sx, p1.y + sy, p1.z + sz).color(r, g, b, a);
+        buf.vertex(m, p2.x - sx, p2.y - sy, p2.z - sz).color(r, g, b, a);
+        buf.vertex(m, p2.x + sx, p2.y + sy, p2.z + sz).color(r, g, b, a);
     }
 
     private static void drawFlatRibbonLine(BufferBuilder buf, Matrix4f m, Vector3f a, Vector3f b,

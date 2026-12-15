@@ -68,6 +68,16 @@ public final class ItemSwingPoses {
     private static final Vector3f[] CORNER_POS = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
     private static boolean flat;
 
+    /**
+     * Кэш геометрии предмета по рукам: раньше модель предмета пересобиралась каждый кадр
+     * (а после смены меча — ещё и с новым скином). Пересчёт только когда сменился предмет,
+     * его модель или выбранный скин.
+     */
+    private record GeoKey(net.minecraft.item.Item item, Object model, int sword, int apple) {}
+    private static final GeoKey[] GEO_KEY = new GeoKey[2];
+    private static final boolean[] GEO_OK = new boolean[2], GEO_FLAT = new boolean[2];
+    private static final Vector3f[] GEO_PIVOT = {new Vector3f(), new Vector3f()}, GEO_CENTER = {new Vector3f(), new Vector3f()};
+
     private ItemSwingPoses() {}
 
     /** Накладывает позу выбранного стиля. Пустую руку сюда не передают — она бьёт ванильно. */
@@ -162,6 +172,27 @@ public final class ItemSwingPoses {
 
     /** Читает firstperson-трансформ модели и находит хват и центр предмета в пространстве руки. */
     private static boolean resolve(ItemStack stack, Arm arm, LivingEntity player) {
+        int ai = arm == Arm.LEFT ? 1 : 0;
+        var cfg = com.snowless.visual.SnowlessClient.CONFIG;
+        GeoKey key = new GeoKey(stack.getItem(), stack.get(net.minecraft.component.DataComponentTypes.ITEM_MODEL),
+                cfg != null ? cfg.getSwordStyle() : 0, cfg != null ? cfg.getAppleStyle() : 0);
+        if (key.equals(GEO_KEY[ai])) {
+            if (!GEO_OK[ai]) return false;
+            flat = GEO_FLAT[ai];
+            PIVOT.set(GEO_PIVOT[ai]);
+            CENTER.set(GEO_CENTER[ai]);
+            return true;
+        }
+        boolean ok = resolveFresh(stack, arm, player);
+        GEO_KEY[ai] = key;
+        GEO_OK[ai] = ok;
+        GEO_FLAT[ai] = flat;
+        GEO_PIVOT[ai].set(PIVOT);
+        GEO_CENTER[ai].set(CENTER);
+        return ok;
+    }
+
+    private static boolean resolveFresh(ItemStack stack, Arm arm, LivingEntity player) {
         MinecraftClient mc = MinecraftClient.getInstance();
         boolean left = arm == Arm.LEFT;
         mc.getItemModelManager().updateForLivingEntity(STATE, stack,

@@ -2,6 +2,7 @@ package com.snowless.visual.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.util.AnimTime;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.ShaderProgramKeys;
@@ -17,12 +18,7 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.item.Items;
-import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -78,19 +74,24 @@ public final class EnderPearlRenderer {
 
     public static void render(WorldRenderContext context) {
         if (SnowlessClient.CONFIG == null) return;
-        boolean drawPred = SnowlessClient.CONFIG.pearlTrajectory;
-        boolean drawOthers = SnowlessClient.CONFIG.pearlTrails && !OTHER_PEARLS.isEmpty();
-        if (!drawPred && !drawOthers) return;
-
         MinecraftClient client = MinecraftClient.getInstance();
         ClientPlayerEntity player = client.player;
         MatrixStack matrices = context.matrixStack();
         if (player == null || client.world == null || matrices == null) return;
 
+        boolean mainPearl = player.getMainHandStack().isOf(Items.ENDER_PEARL);
+        boolean drawPred = SnowlessClient.CONFIG.pearlTrajectory
+                && (mainPearl || player.getOffHandStack().isOf(Items.ENDER_PEARL));
+        boolean drawOthers = SnowlessClient.CONFIG.pearlTrails && !OTHER_PEARLS.isEmpty();
+        if (!drawPred && !drawOthers) return;
+
         Vec3d cam = context.camera().getPos();
         float tickDelta = context.tickCounter().getTickDelta(false);
+        float time = AnimTime.sec();
+        Matrix4f m = matrices.peek().getPositionMatrix();
 
         Fog prevFog = RenderSystem.getShaderFog();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
         try {
             RenderSystem.setShaderFog(Fog.DUMMY);
             RenderSystem.enableDepthTest();
@@ -99,64 +100,33 @@ public final class EnderPearlRenderer {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-            RenderSystem.lineWidth(1.6f);
 
-            Matrix4f m = matrices.peek().getPositionMatrix();
-            BufferBuilder lineBuf = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
-            boolean hasLines = false;
-
-            if (drawPred) {
-                boolean mainPearl = player.getMainHandStack().isOf(Items.ENDER_PEARL);
-                boolean offPearl = !mainPearl && player.getOffHandStack().isOf(Items.ENDER_PEARL);
-                if (mainPearl || offPearl) {
-                    hasLines |= buildPrediction(client, player, tickDelta, mainPearl, cam, m, lineBuf);
-                }
-            }
+            if (drawPred) drawPrediction(client, player, tickDelta, cam, m, buf, time);
 
             if (drawOthers) {
                 long now = System.currentTimeMillis();
                 int col = SnowlessClient.CONFIG.getPaletteStart();
-                int cr = (col >> 16) & 0xFF;
-                int cg = (col >> 8) & 0xFF;
-                int cb = col & 0xFF;
-
-                for (PearlTrack track : OTHER_PEARLS.values()) {
+                for (Map.Entry<Integer, PearlTrack> en : OTHER_PEARLS.entrySet()) {
+                    PearlTrack track = en.getValue();
                     if (track.points.size() < 2) continue;
-                    float ageFade = Math.max(0f, 1f - (now - track.lastSeenMs) / (float) TRAIL_LINGER_MS);
-                    if (ageFade <= 0.02f) continue;
+                    float fade = Math.max(0f, 1f - (now - track.lastSeenMs) / (float) TRAIL_LINGER_MS);
+                    if (fade <= 0.02f) continue;
+                    TrajectoryFx.drawPath(buf, m, cam, track.points, col, fade, 0.03f, time);
 
-                    int n = track.points.size();
-                    for (int i = 0; i < n - 1; i++) {
-                        Vec3d p1 = track.points.get(i);
-                        Vec3d p2 = track.points.get(i + 1);
-                        float t1 = (float) i / (n - 1);
-                        float t2 = (float) (i + 1) / (n - 1);
-                        int a1 = Math.round(235f * ageFade * (0.25f + 0.75f * t1));
-                        int a2 = Math.round(235f * ageFade * (0.25f + 0.75f * t2));
-
-                        lineBuf.vertex(m, (float) (p1.x - cam.x), (float) (p1.y - cam.y), (float) (p1.z - cam.z))
-                                .color(cr, cg, cb, a1);
-                        lineBuf.vertex(m, (float) (p2.x - cam.x), (float) (p2.y - cam.y), (float) (p2.z - cam.z))
-                                .color(cr, cg, cb, a2);
-                        hasLines = true;
+                    // Куда долетит чужой перл: досчитываем от текущей позиции и скорости
+                    Entity e = client.world.getEntityById(en.getKey());
+                    if (e instanceof EnderPearlEntity pearl && pearl.isAlive()) {
+                        TrajectoryFx.Sim sim = TrajectoryFx.simulate(client.world, pearl.getOwner() != null ? pearl.getOwner() : pearl, pearl.getPos(), pearl.getVelocity(),
+                                0.03, 0.99, 0.8, TrajectoryFx.Order.THROWN, 120);
+                        if (sim.points.size() >= 2) TrajectoryFx.drawPath(buf, m, cam, sim.points, col, 0.45f, 0.025f, time);
+                        if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, col, 0.9f, 0.4f, time);
                     }
-
-                    Vec3d end = track.points.get(n - 1);
-                    drawHorizontalRing(lineBuf, m,
-                            (float) (end.x - cam.x), (float) (end.y - cam.y + 0.05), (float) (end.z - cam.z),
-                            0.35f, cr, cg, cb, Math.round(220f * ageFade));
                 }
             }
 
-            if (hasLines) {
-                BuiltBuffer built = lineBuf.endNullable();
-                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
-            } else {
-                BuiltBuffer discard = lineBuf.endNullable();
-                if (discard != null) discard.close();
-            }
+            BuiltBuffer built = buf.endNullable();
+            if (built != null) BufferRenderer.drawWithGlobalProgram(built);
         } finally {
-            RenderSystem.lineWidth(1.0f);
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
@@ -164,94 +134,20 @@ public final class EnderPearlRenderer {
         }
     }
 
-    private static boolean buildPrediction(MinecraftClient client, ClientPlayerEntity player, float tickDelta,
-                                           boolean mainHand, Vec3d cam, Matrix4f m, BufferBuilder lineBuf) {
-        Vec3d eye = player.getCameraPosVec(tickDelta);
-        Vec3d look = player.getRotationVec(tickDelta);
-
-        Vec3d right = look.crossProduct(new Vec3d(0, 1, 0));
-        if (right.lengthSquared() > 1e-6) {
-            right = right.normalize();
-        }
-        double side = mainHand ? 0.16 : -0.16;
-        Vec3d pos = eye.add(right.multiply(side)).add(0, -0.10, 0);
-        Vec3d vel = look.multiply(1.5);
-
-        List<Vec3d> path = new ArrayList<>(64);
-        path.add(pos);
-        Vec3d impact = null;
-
-        for (int step = 0; step < 120; step++) {
-            Vec3d next = pos.add(vel);
-            BlockHitResult hit = client.world.raycast(new RaycastContext(
-                    pos, next,
-                    RaycastContext.ShapeType.COLLIDER,
-                    RaycastContext.FluidHandling.NONE,
-                    player
-            ));
-            if (hit.getType() != HitResult.Type.MISS) {
-                impact = hit.getPos();
-                path.add(impact);
-                break;
-            }
-            pos = next;
-            path.add(pos);
-
-            boolean inWater = client.world.getFluidState(BlockPos.ofFloored(pos)).isIn(FluidTags.WATER);
-            double drag = inWater ? 0.80 : 0.99;
-            vel = vel.multiply(drag).add(0.0, -0.03, 0.0);
-        }
-
-        if (path.size() < 2) return false;
-
+    /**
+     * Свой перл точно как в ванилле: EnderPearlItem → setVelocity(user, pitch, yaw, 0, 1.5, 1)
+     * (со скоростью игрока), старт с глаз - 0.1, ThrownEntity: гравитация 0.03 → сопротивление → сдвиг.
+     */
+    private static void drawPrediction(MinecraftClient client, ClientPlayerEntity player, float tickDelta,
+                                       Vec3d cam, Matrix4f m, BufferBuilder buf, float time) {
+        Vec3d start = player.getCameraPosVec(tickDelta).add(0, -0.1, 0);
+        Vec3d vel = TrajectoryFx.launch(player, player.getPitch(tickDelta), player.getYaw(tickDelta), 0f, 1.5f, true);
+        TrajectoryFx.Sim sim = TrajectoryFx.simulate(client.world, player, start, vel, 0.03, 0.99, 0.8,
+                TrajectoryFx.Order.THROWN, 160);
+        if (sim.points.size() < 2) return;
         int col = SnowlessClient.CONFIG.getTrailColor();
-        int cr = (col >> 16) & 0xFF;
-        int cg = (col >> 8) & 0xFF;
-        int cb = col & 0xFF;
-        int wr = Math.round(cr + (255 - cr) * 0.65f);
-        int wg = Math.round(cg + (255 - cg) * 0.65f);
-        int wb = Math.round(cb + (255 - cb) * 0.65f);
-
-        int n = path.size();
-        for (int i = 0; i < n - 1; i++) {
-            Vec3d p1 = path.get(i);
-            Vec3d p2 = path.get(i + 1);
-            float t1 = (float) i / (n - 1);
-            float t2 = (float) (i + 1) / (n - 1);
-
-            int r1 = Math.round(wr + (cr - wr) * t1);
-            int g1 = Math.round(wg + (cg - wg) * t1);
-            int b1 = Math.round(wb + (cb - wb) * t1);
-            int r2 = Math.round(wr + (cr - wr) * t2);
-            int g2 = Math.round(wg + (cg - wg) * t2);
-            int b2 = Math.round(wb + (cb - wb) * t2);
-
-            int a1 = Math.round(120 + 115 * t1);
-            int a2 = Math.round(120 + 115 * t2);
-
-            lineBuf.vertex(m, (float) (p1.x - cam.x), (float) (p1.y - cam.y), (float) (p1.z - cam.z)).color(r1, g1, b1, a1);
-            lineBuf.vertex(m, (float) (p2.x - cam.x), (float) (p2.y - cam.y), (float) (p2.z - cam.z)).color(r2, g2, b2, a2);
-        }
-
-        if (impact != null) {
-            drawHorizontalRing(lineBuf, m,
-                    (float) (impact.x - cam.x), (float) (impact.y - cam.y + 0.04), (float) (impact.z - cam.z),
-                    0.34f, wr, wg, wb, 235);
-            drawHorizontalRing(lineBuf, m,
-                    (float) (impact.x - cam.x), (float) (impact.y - cam.y + 0.04), (float) (impact.z - cam.z),
-                    0.16f, cr, cg, cb, 210);
-        }
-        return true;
-    }
-
-    private static void drawHorizontalRing(BufferBuilder buf, Matrix4f m, float cx, float cy, float cz,
-                                           float radius, int r, int g, int b, int a) {
-        int segs = 24;
-        for (int i = 0; i < segs; i++) {
-            float a0 = (float) (2.0 * Math.PI * i / segs);
-            float a1 = (float) (2.0 * Math.PI * (i + 1) / segs);
-            buf.vertex(m, cx + (float) Math.cos(a0) * radius, cy, cz + (float) Math.sin(a0) * radius).color(r, g, b, a);
-            buf.vertex(m, cx + (float) Math.cos(a1) * radius, cy, cz + (float) Math.sin(a1) * radius).color(r, g, b, a);
-        }
+        TrajectoryFx.drawPath(buf, m, cam, sim.points, col, 1f, 0.035f, time);
+        if (sim.entity != null) TrajectoryFx.drawEntityHit(buf, m, cam, sim.entity, sim.impact, col, 1f, time);
+        else if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, col, 1f, 0.45f, time);
     }
 }

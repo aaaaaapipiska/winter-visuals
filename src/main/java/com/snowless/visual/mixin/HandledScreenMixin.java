@@ -37,6 +37,8 @@ public abstract class HandledScreenMixin<T extends ScreenHandler> {
     @Inject(method = "renderBackground", at = @At("TAIL"))
     private void snowless$customInventory(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customInventory) return;
+        // Инвентарь игрока рисуется целиком своей панелью (InventoryScreenMixin)
+        if ((Object) this instanceof InventoryScreen) return;
 
         int baseRgb = SnowlessClient.CONFIG.getInventoryColor() & 0x00FFFFFF;
         int accentRgb = SnowlessClient.CONFIG.getUiAccent() & 0x00FFFFFF;

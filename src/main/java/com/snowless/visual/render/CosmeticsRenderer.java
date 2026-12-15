@@ -226,10 +226,12 @@ public final class CosmeticsRenderer {
         double py = MathHelper.lerp(tickDelta, player.prevY, player.getY()) - cam.y;
         double pz = MathHelper.lerp(tickDelta, player.prevZ, player.getZ()) - cam.z;
 
-        float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw);
-        float headYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevHeadYaw, player.headYaw);
+        // Поворот модели мышью в меню — косметика крутится вместе с телом
+        float spin = InspectCamera.getModelSpin();
+        float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevBodyYaw, player.bodyYaw) + spin;
+        float headYaw = MathHelper.lerpAngleDegrees(tickDelta, player.prevHeadYaw, player.headYaw) + spin;
         float headPitch = MathHelper.lerp(tickDelta, player.prevPitch, player.getPitch());
-        float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
+        float timeSec = com.snowless.visual.util.AnimTime.sec();
 
         boolean sneak = player.isInSneakingPose();
         updateBodyRates(bodyYaw, headYaw, headPitch, dt);
@@ -2141,7 +2143,7 @@ public final class CosmeticsRenderer {
      */
     public static void renderGuiPreview(MatrixStack matrices, int slot, int style, float yawDeg) {
         if (SnowlessClient.CONFIG == null) return;
-        float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
+        float timeSec = com.snowless.visual.util.AnimTime.sec();
 
         // Слоты мечей и яблок пока пустые — новые модели встанут сюда
         if (slot == PREVIEW_SWORD || slot == PREVIEW_APPLE || slot == PREVIEW_ARMOR) return;

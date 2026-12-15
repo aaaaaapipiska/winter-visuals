@@ -230,7 +230,7 @@ public final class CombatAdvisor {
 
         float hp = p.getHealth();
         float abs = p.getAbsorptionAmount();
-        float enemyHp = target != null ? (target.getHealth() + target.getAbsorptionAmount()) : 20.0f;
+        float enemyHp = target != null ? (TargetHealth.health(target) + target.getAbsorptionAmount()) : 20.0f;
         float enemyMax = target != null ? Math.max(20.0f, target.getMaxHealth()) : 20.0f;
 
         // Определяем тактическую задачу прямо сейчас:
@@ -353,7 +353,15 @@ public final class CombatAdvisor {
         return best;
     }
 
+    // ItemStack сравнивается по ссылке, поэтому WeakHashMap работает как кэш «стак → строка»:
+    // название с лором собирается один раз на стак, а не каждый тик для всех слотов
+    private static final java.util.Map<ItemStack, String> META_CACHE = new java.util.WeakHashMap<>();
+
     private static String getLowerMeta(ItemStack st) {
+        return META_CACHE.computeIfAbsent(st, CombatAdvisor::buildLowerMeta);
+    }
+
+    private static String buildLowerMeta(ItemStack st) {
         StringBuilder sb = new StringBuilder();
         sb.append(st.getName().getString()).append(' ');
         LoreComponent lore = st.get(DataComponentTypes.LORE);

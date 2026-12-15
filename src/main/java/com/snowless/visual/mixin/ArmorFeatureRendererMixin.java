@@ -18,6 +18,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Скин брони из косметики: подменяет ассет алмазной/незеритовой брони только на своём игроке. */
 @Mixin(ArmorFeatureRenderer.class)
 public abstract class ArmorFeatureRendererMixin {
+    /** Толпа: дальним чужим игрокам броню не рисуем (по 4 модели на человека). */
+    @Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/client/render/entity/state/BipedEntityRenderState;FF)V",
+            at = @At("HEAD"), cancellable = true)
+    private void snowless$liteFar(MatrixStack matrices, VertexConsumerProvider vcp, int light, BipedEntityRenderState state,
+                                  float limbAngle, float limbDistance, CallbackInfo ci) {
+        if (state instanceof PlayerEntityRenderState ps && com.snowless.visual.util.CrowdCulling.isLiteFar(ps.id, state.squaredDistanceToCamera)) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/client/render/entity/state/BipedEntityRenderState;FF)V",
             at = @At("HEAD"))
     private void snowless$armorOwner(MatrixStack matrices, VertexConsumerProvider vcp, int light, BipedEntityRenderState state,

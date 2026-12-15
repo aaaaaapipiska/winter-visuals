@@ -34,6 +34,14 @@ public final class GlassUi {
 
     public static void drawText(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale, boolean shadow) {
         if (((color >>> 24) & 0xFF) <= 2) return;
+        // Ставим начало строки ровно на физический пиксель: на дробных координатах буквы «плывут»
+        Matrix4f pm = context.getMatrices().peek().getPositionMatrix();
+        double gs = net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaleFactor();
+        if (gs > 0 && Math.abs(pm.m01()) < 1e-4f && Math.abs(pm.m10()) < 1e-4f && pm.m00() > 1e-4f && pm.m11() > 1e-4f) {
+            float sx = pm.m00() * x + pm.m30(), sy = pm.m11() * y + pm.m31();
+            x += (float) (Math.round(sx * gs) / gs - sx) / pm.m00();
+            y += (float) (Math.round(sy * gs) / gs - sy) / pm.m11();
+        }
         context.getMatrices().push();
         context.getMatrices().translate(x, y, 0f);
         context.getMatrices().scale(scale, scale, 1f);
@@ -41,8 +49,22 @@ public final class GlassUi {
         context.getMatrices().pop();
     }
 
+    /** Один физический пиксель экрана в текущих локальных единицах по X (для жирного начертания). */
+    public static float pixelX(DrawContext context) {
+        double gs = net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaleFactor();
+        float sx = Math.abs(context.getMatrices().peek().getPositionMatrix().m00());
+        return (float) (1.0 / (Math.max(1.0, gs) * Math.max(1e-3f, sx)));
+    }
+
+    // Ширина строки в шрифте интерфейса: меню и HUD меряют одни и те же подписи каждый кадр
+    private static final java.util.HashMap<String, Integer> WIDTHS = new java.util.HashMap<>();
+    private static TextRenderer widthsOwner;
+
     public static float getTextWidth(TextRenderer tr, String text, float scale) {
-        return tr.getWidth(styled(text)) * scale;
+        if (tr != widthsOwner || WIDTHS.size() > 4096) { WIDTHS.clear(); widthsOwner = tr; }
+        Integer w = WIDTHS.get(text);
+        if (w == null) { w = tr.getWidth(styled(text)); WIDTHS.put(text, w); }
+        return w * scale;
     }
 
     // Плавный переход карусели режимов со смещением и мягким размытием в движении
@@ -587,6 +609,33 @@ public final class GlassUi {
         buf.vertex(m, mid - slant * 0.6f, bot, 0f).color(255, 255, 255, 0);
         buf.vertex(m, cx + bandW, top, 0f).color(255, 255, 255, 0);
         buf.vertex(m, cx + bandW - slant * 0.6f, bot, 0f).color(255, 255, 255, 0);
+        endTris(buf);
+    }
+
+    /**
+     * Перелив по кнопке после клика: косая световая полоса пробегает слева направо (t: 0 → 1).
+     * Вершины прижаты к границам кнопки, поэтому полоса не вылезает за неё.
+     */
+    public static void drawShine(DrawContext ctx, float x, float y, float w, float h, float t, int rgb, float alpha) {
+        if (t <= 0f || t >= 1f || alpha <= 0.01f) return;
+        float e = t * t * (3f - 2f * t);
+        float band = Math.max(10f, h * 1.8f), slant = h * 0.9f;
+        float cx = x - band - slant + (w + band * 2f + slant * 2f) * e;
+        int a = Math.round(255f * Math.min(1f, alpha) * (float) Math.sin(Math.PI * t));
+        if (a <= 1) return;
+        int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+        float x0 = x + 0.5f, x1 = x + w - 0.5f, top = y + 0.5f, bot = y + h - 0.5f;
+        beginTris();
+        Matrix4f m = ctx.getMatrices().peek().getPositionMatrix();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
+        float[] off = {0f, band * 0.5f, band};
+        int[] al = {0, a, 0};
+        for (int i = 0; i < 3; i++) {
+            float tx = Math.max(x0, Math.min(x1, cx + off[i] + slant));
+            float bx = Math.max(x0, Math.min(x1, cx + off[i]));
+            buf.vertex(m, tx, top, 0f).color(r, g, b, al[i]);
+            buf.vertex(m, bx, bot, 0f).color(r, g, b, al[i]);
+        }
         endTris(buf);
     }
 

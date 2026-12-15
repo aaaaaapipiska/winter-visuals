@@ -20,6 +20,8 @@ public final class InspectCamera {
     private static float menuBlend = 0.0f;
     private static float menuFocusX = 0.27f;
     private static float menuDragYaw = 0.0f, menuDragPitch = 0.0f;
+    // Вращение мышью крутит не камеру, а модель своего игрока — только на клиенте, сервер не знает
+    private static float modelSpinTarget = 0.0f, modelSpin = 0.0f;
     private static float menuZoom = 3.0f, menuZoomTarget = 3.0f;
 
     private static final float MENU_PITCH = 6.0f;
@@ -68,17 +70,22 @@ public final class InspectCamera {
                 && client.player != null && client.world != null;
     }
 
-    /** Перетаскивание мышью в свободной части экрана — облёт вокруг игрока. */
+    /** Перетаскивание мышью в свободной части экрана — поворот модели игрока вокруг своей оси. */
     public static void addMenuDrag(float dx, float dy) {
-        menuDragYaw = MathHelper.wrapDegrees(menuDragYaw + dx * 0.55f);
-        menuDragPitch = MathHelper.clamp(menuDragPitch + dy * 0.35f, -24.0f, 40.0f);
+        modelSpinTarget += dx * 0.9f;
     }
+
+    /** Визуальный доворот корпуса своего игрока в градусах (0 вне меню). */
+    public static float getModelSpin() { return modelSpin; }
 
     public static void addMenuZoom(float amount) {
         menuZoomTarget = MathHelper.clamp(menuZoomTarget + amount, MENU_ZOOM_MIN, MENU_ZOOM_MAX);
     }
 
     public static void resetMenuView() {
+        // Возвращаемся к ближайшему «лицом к камере», а не отматываем все накрученные обороты
+        modelSpin = MathHelper.wrapDegrees(modelSpin);
+        modelSpinTarget = 0.0f;
         menuDragYaw = 0.0f;
         menuDragPitch = 0.0f;
         menuZoomTarget = 3.0f;
@@ -102,6 +109,10 @@ public final class InspectCamera {
         menuWas = menu;
         menuBlend += ((menu ? 1.0f : 0.0f) - menuBlend) * (1.0f - (float) Math.exp(-(menu ? 4.5f : 6.0f) * dt));
         menuZoom += (menuZoomTarget - menuZoom) * (1.0f - (float) Math.exp(-10.0f * dt));
+        // Модель докручивается с инерцией; при закрытии меню плавно встаёт как была
+        if (!menu) { modelSpinTarget = 0.0f; modelSpin = MathHelper.wrapDegrees(modelSpin); }
+        modelSpin += (modelSpinTarget - modelSpin) * (1.0f - (float) Math.exp(-(menu ? 12.0f : 7.0f) * dt));
+        if (!menu && Math.abs(modelSpin) < 0.05f) modelSpin = 0.0f;
 
         if ((active || menu) && !initialized) {
             camYaw = player.getYaw();

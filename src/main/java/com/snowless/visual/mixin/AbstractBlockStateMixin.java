@@ -1,44 +1,40 @@
 package com.snowless.visual.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.snowless.visual.util.XRayController;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockView;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/**
+ * X-Ray. Эти методы зовутся миллионы раз при сборке чанков; @Inject с cancellable создавал
+ * объект на каждый вызов даже с выключенным X-Ray. @ModifyReturnValue — без выделений.
+ */
 @Mixin(AbstractBlock.AbstractBlockState.class)
 public abstract class AbstractBlockStateMixin {
 
-    @Inject(method = "getRenderType", at = @At("HEAD"), cancellable = true)
-    private void snowless$xrayRenderType(CallbackInfoReturnable<BlockRenderType> cir) {
-        if (XRayController.shouldHide((BlockState) (Object) this)) {
-            cir.setReturnValue(BlockRenderType.INVISIBLE);
-        }
+    @ModifyReturnValue(method = "getRenderType", at = @At("RETURN"))
+    private BlockRenderType snowless$xrayRenderType(BlockRenderType original) {
+        if (XRayController.isEnabled() && XRayController.shouldHide((BlockState) (Object) this)) return BlockRenderType.INVISIBLE;
+        return original;
     }
 
-    @Inject(method = "isOpaque", at = @At("HEAD"), cancellable = true)
-    private void snowless$xrayOpaque(CallbackInfoReturnable<Boolean> cir) {
-        if (XRayController.shouldHide((BlockState) (Object) this)) {
-            cir.setReturnValue(false);
-        }
+    @ModifyReturnValue(method = "isOpaque", at = @At("RETURN"))
+    private boolean snowless$xrayOpaque(boolean original) {
+        if (original && XRayController.isEnabled() && XRayController.shouldHide((BlockState) (Object) this)) return false;
+        return original;
     }
 
-    @Inject(method = "isOpaqueFullCube", at = @At("HEAD"), cancellable = true, require = 0)
-    private void snowless$xrayOpaqueFullCube(CallbackInfoReturnable<Boolean> cir) {
-        if (XRayController.shouldHide((BlockState) (Object) this)) {
-            cir.setReturnValue(false);
-        }
+    @ModifyReturnValue(method = "isOpaqueFullCube", at = @At("RETURN"), require = 0)
+    private boolean snowless$xrayOpaqueFullCube(boolean original) {
+        if (original && XRayController.isEnabled() && XRayController.shouldHide((BlockState) (Object) this)) return false;
+        return original;
     }
 
-    @Inject(method = "getAmbientOcclusionLightLevel", at = @At("HEAD"), cancellable = true)
-    private void snowless$xrayAoLight(BlockView world, BlockPos pos, CallbackInfoReturnable<Float> cir) {
-        if (XRayController.isEnabled()) {
-            cir.setReturnValue(1.0f);
-        }
+    @ModifyReturnValue(method = "getAmbientOcclusionLightLevel", at = @At("RETURN"))
+    private float snowless$xrayAoLight(float original) {
+        return XRayController.isEnabled() ? 1.0f : original;
     }
 }

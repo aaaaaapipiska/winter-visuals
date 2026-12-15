@@ -30,7 +30,10 @@
     "AbstractBlockStateMixin",
     "ChunkOcclusionDataBuilderMixin",
     "ModelPartAccessor",
-    "LivingEntityRendererInvoker"
+    "LivingEntityRendererInvoker",
+    "SlotAccessor",
+    "InventoryScreenMixin",
+    "FontStorageMixin"
   ],
   "injectors": {
     "defaultRequire": 1

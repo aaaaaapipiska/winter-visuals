@@ -359,6 +359,13 @@ public class SnowlessConfig {
     public boolean fogCulling = true;
     public boolean frustumCulling = true;
     public boolean occlusionCulling = true;
+    // Режим толпы (спавн FunTime): рисуем только ближайших игроков, прячем «стопки» в одной точке
+    public boolean crowdMode = false;
+    public int crowdMaxPlayers = 14;
+    public float crowdRadius = 28.0f;
+    public boolean hideStacked = true;
+    public boolean crowdLite = true;
+    public float crowdLiteDist = 16.0f;
     public float entityDistancePct = 0.85f;
     public int visualQuality = 1;
     public int vanillaParticlesMode = 1;

@@ -34,6 +34,8 @@ public final class SwordSkins {
     /** Превью в меню: принудительный стиль на время отрисовки ячейки (-1 — выключено). */
     public static int forcedStyle = -1;
 
+    private static final java.util.Map<String, Identifier> ID_CACHE = new java.util.HashMap<>();
+
     private SwordSkins() {}
 
     public static Identifier override(ItemStack stack, LivingEntity entity, Identifier original) {
@@ -46,6 +48,9 @@ public final class SwordSkins {
         String name = Registries.ITEM.getId(stack.getItem()).getPath();
         Set<String> has = pack.equals("dragon") ? DRAGON : GREY;
         if (!has.contains(name)) name = name.equals("wooden_sword") && has.contains("stone_sword") ? "stone_sword" : "diamond_sword";
-        return Identifier.of("snowless", pack + "_" + name);
+        String path = pack + "_" + name;
+        Identifier id = ID_CACHE.get(path);
+        if (id == null) { id = Identifier.of("snowless", path); ID_CACHE.put(path, id); }
+        return id;
     }
 }

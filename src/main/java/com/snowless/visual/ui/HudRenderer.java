@@ -11,6 +11,7 @@ import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.StructureTracker;
 import com.snowless.visual.util.TargetIntelTracker;
+import com.snowless.visual.util.TargetHealth;
 import com.snowless.visual.util.TargetIntelTracker.CooldownEntry;
 import com.snowless.visual.util.TargetTracker;
 import com.snowless.visual.util.XRayController;
@@ -58,6 +59,8 @@ public final class HudRenderer {
     private static float smoothHp = 1f;
     private static float damageLagHp = 1f;
     private static float smoothAbs = 0f;
+    // Анимация полосы HP: «отщеп» урона держится и стекает, при хилле вперёд выбегает светлый призрак
+    private static float healGhost = 1f, lagHold = 0f, dmgFlash = 0f, healFlash = 0f, hpNum = 20f, lastHpRaw = -1f;
     private static long lastNanos = System.nanoTime();
 
     private HudRenderer() {}
@@ -143,7 +146,7 @@ public final class HudRenderer {
         float x = sw - panelW * scale - 8f;
         float y = Math.max(58f, sh * 0.36f);
 
-        int accent = cfg.getUiAccent();
+        int accent = GlassUi.NOIR_WHITE;
         int bright = GlassUi.brighten(accent, 0.34f);
 
         ctx.getMatrices().push();
@@ -152,11 +155,11 @@ public final class HudRenderer {
 
         drawGlassBox(ctx, 0f, 0f, panelW, panelH, 5.5f, accent, 0.92f);
         GlassUi.drawCircle(ctx, 7.5f, 7.4f, 1.9f, 0xFF000000 | bright);
-        GlassUi.drawText(ctx, tr, Lang.tr("Данжи рядом", "Nearby Dungeons"), 13f, 4.7f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawText(ctx, tr, Lang.tr("Данжи рядом", "Nearby Dungeons"), 13f, 4.7f, 0xFFF5F5F7, 0.64f);
 
         String cnt = String.valueOf(list.size());
         float cw = GlassUi.getTextWidth(tr, cnt, 0.58f);
-        GlassUi.drawText(ctx, tr, cnt, panelW - cw - 6.5f, 5.0f, 0xFF94A0B6, 0.58f);
+        GlassUi.drawText(ctx, tr, cnt, panelW - cw - 6.5f, 5.0f, 0xFF9F9FA1, 0.58f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14.5f, panelW - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float py = 17.5f;
@@ -165,13 +168,13 @@ public final class HudRenderer {
 
             String label = e.label;
             if (label.length() > 17) label = label.substring(0, 17);
-            GlassUi.drawText(ctx, tr, label, 13.5f, py + 1.3f, 0xFFE5ECF7, 0.59f);
+            GlassUi.drawText(ctx, tr, label, 13.5f, py + 1.3f, 0xFFEBEBED, 0.59f);
 
             int yDiff = e.pos.getY() - client.player.getBlockY();
             String yArrow = yDiff > 5 ? "▲" : (yDiff < -5 ? "▼" : "•");
             String meta = Math.round(e.distance) + "m " + yArrow + e.pos.getY();
             float mw = GlassUi.getTextWidth(tr, meta, 0.55f);
-            GlassUi.drawText(ctx, tr, meta, panelW - mw - 6.0f, py + 1.6f, 0xFF9AA6BC, 0.55f);
+            GlassUi.drawText(ctx, tr, meta, panelW - mw - 6.0f, py + 1.6f, 0xFFA5A5A7, 0.55f);
 
             py += rowH;
         }
@@ -196,7 +199,8 @@ public final class HudRenderer {
         ctx.getMatrices().translate(x, y, 0f);
         ctx.getMatrices().scale(totalScale, totalScale, 1f);
 
-        int rgb = wc.getRgb();
+        // HUD в стиле меню: единственный акцент — матовый белый
+        int rgb = GlassUi.NOIR_WHITE;
         float op = wc.getOpacity();
 
         switch (id) {
@@ -283,7 +287,7 @@ public final class HudRenderer {
 
         drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.4f, 1.9f, 0xFF000000 | bright);
-        GlassUi.drawText(ctx, tr, Lang.tr("КД таргета", "Target CD"), 13f, 4.7f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawText(ctx, tr, Lang.tr("КД таргета", "Target CD"), 13f, 4.7f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14.5f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 17.0f;
@@ -299,13 +303,13 @@ public final class HudRenderer {
             ctx.drawItem(cd.icon, 0, 0);
             ctx.getMatrices().pop();
 
-            GlassUi.drawText(ctx, tr, cd.getLabel(), 19.0f, ry + 2.6f, 0xFFE2E9F5, 0.59f);
+            GlassUi.drawText(ctx, tr, cd.getLabel(), 19.0f, ry + 2.6f, 0xFFE8E8EA, 0.59f);
             String tStr = String.format(Locale.US, "%.1fs", sec);
             float tw = GlassUi.getTextWidth(tr, tStr, 0.58f);
             GlassUi.drawText(ctx, tr, tStr, w - tw - 6.0f, ry + 2.8f, 0xFF000000 | GlassUi.brighten(cRgb, 0.22f), 0.58f);
 
             float bw = w - 25f;
-            GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, bw, 1.7f, 0.85f, 0x441B202C);
+            GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, bw, 1.7f, 0.85f, 0x44202022);
             GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, Math.max(2f, bw * prog), 1.7f, 0.85f, 0xEE000000 | cRgb);
             ry += 14.0f;
         }
@@ -346,7 +350,7 @@ public final class HudRenderer {
 
     private static void drawAdvisorSlot(DrawContext ctx, TextRenderer tr, float x, float y, Suggestion s, float ease) {
         int col = s.accentRgb & 0x00FFFFFF;
-        GlassUi.drawRoundedRect(ctx, x, y, 32f, 26f, 5.2f, GlassUi.applyAlpha(0x8A141925, ease));
+        GlassUi.drawRoundedRect(ctx, x, y, 32f, 26f, 5.2f, GlassUi.applyAlpha(0x8A19191B, ease));
         GlassUi.drawRoundedOutline(ctx, x, y, 32f, 26f, 5.2f, 0.85f, GlassUi.applyAlpha(0x88000000 | col, ease));
 
         ctx.getMatrices().push();
@@ -356,7 +360,7 @@ public final class HudRenderer {
         ctx.getMatrices().pop();
 
         float sw = GlassUi.getTextWidth(tr, s.slotLabel, 0.50f);
-        GlassUi.drawText(ctx, tr, s.slotLabel, x + 30.2f - sw, y + 2.0f, GlassUi.applyAlpha(0xFFC8D4E8, ease), 0.50f);
+        GlassUi.drawText(ctx, tr, s.slotLabel, x + 30.2f - sw, y + 2.0f, GlassUi.applyAlpha(0xFFD3D3D5, ease), 0.50f);
 
         float tw = GlassUi.getTextWidth(tr, s.tag, 0.52f);
         GlassUi.drawText(ctx, tr, s.tag, x + (32f - tw) * 0.5f, y + 18.6f, GlassUi.applyAlpha(0xFF000000 | GlassUi.brighten(col, 0.25f), ease), 0.52f);
@@ -372,7 +376,7 @@ public final class HudRenderer {
         drawGlassBox(ctx, 0f, 0f, w1, 15.5f, 5f, accent, op);
         GlassUi.drawGlowCircle(ctx, 9.5f, 7.75f, 5.5f, GlassUi.applyAlpha(0x55000000 | accent, op));
         GlassUi.drawCircle(ctx, 9.5f, 7.75f, 2.3f, 0xFF000000 | bright);
-        GlassUi.drawText(ctx, tr, line1, 17f, 4.8f, 0xFFF2F6FC, 0.66f);
+        GlassUi.drawText(ctx, tr, line1, 17f, 4.8f, 0xFFF5F5F7, 0.66f);
 
         int px = (int) Math.floor(client.player.getX());
         int py = (int) Math.floor(client.player.getY());
@@ -385,7 +389,7 @@ public final class HudRenderer {
         String line2 = px + " " + py + " " + pz + "   •   " + ping + " ms";
         float w2 = GlassUi.getTextWidth(tr, line2, 0.62f) + 16f;
         drawGlassBox(ctx, 0f, 19f, w2, 13.5f, 4.5f, accent, op * 0.9f);
-        GlassUi.drawText(ctx, tr, line2, 8f, 23.1f, 0xFFB8C3D6, 0.62f);
+        GlassUi.drawText(ctx, tr, line2, 8f, 23.1f, 0xFFC2C2C4, 0.62f);
     }
 
     private static List<String[]> collectHotkeys(SnowlessConfig cfg, boolean preview) {
@@ -411,12 +415,12 @@ public final class HudRenderer {
 
         drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
-        GlassUi.drawText(ctx, tr, "Hotkeys", 13f, 4.5f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawText(ctx, tr, "Hotkeys", 13f, 4.5f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 17f;
         for (String[] pair : active) {
-            GlassUi.drawText(ctx, tr, pair[0], 6.5f, ry + 1.5f, 0xFFD2DCEC, 0.60f);
+            GlassUi.drawText(ctx, tr, pair[0], 6.5f, ry + 1.5f, 0xFFDBDBDD, 0.60f);
             String tag = "[" + pair[1] + "]";
             float kw = GlassUi.getTextWidth(tr, tag, 0.58f);
             GlassUi.drawText(ctx, tr, tag, w - kw - 6.5f, ry + 1.7f, 0xFF000000 | bright, 0.58f);
@@ -451,6 +455,12 @@ public final class HudRenderer {
             float p = client.player.getItemCooldownManager().getCooldownProgress(st, 0f);
             if (p > 0.01f) { seen.add(st.getItem()); stacks.add(st); progs.add(p); }
         }
+        // Вторая рука: размер виджета её учитывает (collectCooldownCount), значит и рисовать надо
+        ItemStack off = client.player.getOffHandStack();
+        if (!off.isEmpty() && !seen.contains(off.getItem())) {
+            float p = client.player.getItemCooldownManager().getCooldownProgress(off, 0f);
+            if (p > 0.01f) { stacks.add(off); progs.add(p); }
+        }
         if (stacks.isEmpty() && preview) {
             stacks.add(new ItemStack(Items.ENDER_PEARL));
             progs.add(0.62f);
@@ -461,7 +471,7 @@ public final class HudRenderer {
         float w = 108f, h = 14.5f + stacks.size() * 13.5f + 4f;
         drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
-        GlassUi.drawText(ctx, tr, "Cooldowns", 13f, 4.5f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawText(ctx, tr, "Cooldowns", 13f, 4.5f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 16.5f;
@@ -476,11 +486,11 @@ public final class HudRenderer {
 
             String name = st.getName().getString();
             if (name.length() > 11) name = name.substring(0, 11);
-            GlassUi.drawText(ctx, tr, name, 18.5f, ry + 3.0f, 0xFFD6DFEE, 0.58f);
+            GlassUi.drawText(ctx, tr, name, 18.5f, ry + 3.0f, 0xFFDEDEE0, 0.58f);
             String pct = Math.round(p * 100f) + "%";
-            GlassUi.drawText(ctx, tr, pct, w - GlassUi.getTextWidth(tr, pct, 0.56f) - 6f, ry + 3.2f, 0xFF9EAAC0, 0.56f);
+            GlassUi.drawText(ctx, tr, pct, w - GlassUi.getTextWidth(tr, pct, 0.56f) - 6f, ry + 3.2f, 0xFFA9A9AB, 0.56f);
             float bw = w - 24f;
-            GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, bw, 1.6f, 0.8f, 0x441B202C);
+            GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, bw, 1.6f, 0.8f, 0x44202022);
             GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, Math.max(2f, bw * p), 1.6f, 0.8f, 0xEE000000 | bright);
             ry += 13.5f;
         }
@@ -496,7 +506,7 @@ public final class HudRenderer {
         float w = 114f, h = 14.5f + rows * 11.5f + 4.5f;
         drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
-        GlassUi.drawText(ctx, tr, Lang.tr("Зелья", "Active potions"), 13f, 4.5f, 0xFFF2F6FC, 0.64f);
+        GlassUi.drawText(ctx, tr, Lang.tr("Зелья", "Active potions"), 13f, 4.5f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 17f;
@@ -518,8 +528,8 @@ public final class HudRenderer {
 
     private static void drawPotionRow(DrawContext ctx, TextRenderer tr, float w, float ry, int dotCol, String lbl, String dur, boolean low) {
         GlassUi.drawCircle(ctx, 7.5f, ry + 4.4f, 1.8f, dotCol);
-        GlassUi.drawText(ctx, tr, lbl, 12.5f, ry + 1.5f, 0xFFE2E9F5, 0.59f);
-        GlassUi.drawText(ctx, tr, dur, w - GlassUi.getTextWidth(tr, dur, 0.58f) - 6f, ry + 1.7f, low ? 0xFFFF5566 : 0xFF9EAAC0, 0.58f);
+        GlassUi.drawText(ctx, tr, lbl, 12.5f, ry + 1.5f, 0xFFE8E8EA, 0.59f);
+        GlassUi.drawText(ctx, tr, dur, w - GlassUi.getTextWidth(tr, dur, 0.58f) - 6f, ry + 1.7f, low ? 0xFFFF5566 : 0xFFA9A9AB, 0.58f);
     }
 
     // ==================== TARGET HUD + ПРОЧНОСТЬ БРОНИ В ПРОЦЕНТАХ ====================
@@ -539,7 +549,11 @@ public final class HudRenderer {
                 if (lastTarget != active) {
                     smoothHp = getHpRatio(active);
                     damageLagHp = smoothHp;
+                    healGhost = smoothHp;
                     smoothAbs = getAbsRatio(active);
+                    hpNum = TargetHealth.health(active);
+                    lastHpRaw = hpNum;
+                    lagHold = dmgFlash = healFlash = 0f;
                 }
                 lastTarget = active;
                 targetAlpha = Math.min(1f, targetAlpha + dt * 11f);
@@ -549,9 +563,28 @@ public final class HudRenderer {
             }
             if (lastTarget == null) return;
             shown = lastTarget;
-            smoothHp = GlassUi.smooth(smoothHp, getHpRatio(shown), 14f, dt);
-            smoothAbs = GlassUi.smooth(smoothAbs, getAbsRatio(shown), 12f, dt);
-            damageLagHp = damageLagHp < smoothHp ? smoothHp : GlassUi.smooth(damageLagHp, smoothHp, 4.5f, dt);
+            float raw = TargetHealth.health(shown);
+            float target = getHpRatio(shown);
+            // Новое событие от сервера: урон или хилл
+            if (lastHpRaw >= 0f && raw < lastHpRaw - 0.01f) { dmgFlash = 1f; lagHold = 0.38f; }
+            if (lastHpRaw >= 0f && raw > lastHpRaw + 0.01f) { healFlash = 1f; }
+            lastHpRaw = raw;
+            if (target < smoothHp) {
+                smoothHp = GlassUi.smooth(smoothHp, target, 18f, dt);          // урон — полоса падает быстро
+                healGhost = Math.min(healGhost, target);
+            } else {
+                healGhost = Math.max(healGhost, target);                         // хилл — призрак сразу, заливка догоняет
+                smoothHp = GlassUi.smooth(smoothHp, target, 5.5f, dt);
+            }
+            if (healGhost <= smoothHp + 0.002f) healGhost = smoothHp;
+            if (damageLagHp < smoothHp) damageLagHp = smoothHp;
+            else if (lagHold > 0f) lagHold -= dt;
+            else damageLagHp = GlassUi.smooth(damageLagHp, smoothHp, 5f, dt);
+            smoothAbs = GlassUi.smooth(smoothAbs, getAbsRatio(shown), 10f, dt);
+            hpNum = GlassUi.smooth(hpNum, raw, 12f, dt);
+            if (Math.abs(hpNum - raw) < 0.05f) hpNum = raw;
+            dmgFlash = Math.max(0f, dmgFlash - dt * 3.2f);
+            healFlash = Math.max(0f, healFlash - dt * 2.4f);
             ease = GlassUi.easeOutCubic(targetAlpha);
         }
 
@@ -565,7 +598,7 @@ public final class HudRenderer {
 
         int headSize = 24;
         float headX = 6f, headY = 6f;
-        GlassUi.drawRoundedRect(ctx, headX - 1f, headY - 1f, headSize + 2f, headSize + 2f, 4f, GlassUi.applyAlpha(0xFF151923, ease));
+        GlassUi.drawRoundedRect(ctx, headX - 1f, headY - 1f, headSize + 2f, headSize + 2f, 4f, GlassUi.applyAlpha(0xFF19191B, ease));
 
         String rawName = shown.getName().getString();
         if (rawName.length() > 14) rawName = rawName.substring(0, 14);
@@ -584,30 +617,44 @@ public final class HudRenderer {
 
         float infoX = headX + headSize + 7f;
         float barW = cardW - infoX - 7.5f;
-        GlassUi.drawText(ctx, tr, rawName, infoX, 6.0f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.74f);
+        GlassUi.drawText(ctx, tr, rawName, infoX, 6.0f, GlassUi.applyAlpha(0xFFF9F9FB, ease), 0.74f);
         String dist = preview ? "2.4m" : String.format(Locale.US, "%.1fm", client.player.distanceTo(shown));
         GlassUi.drawText(ctx, tr, dist, cardW - GlassUi.getTextWidth(tr, dist, 0.56f) - 7.5f, 6.8f,
-                GlassUi.applyAlpha(0xFF8B97AD, ease), 0.56f);
+                GlassUi.applyAlpha(0xFF969698, ease), 0.56f);
 
-        float hp = preview ? 15.2f : Math.max(0f, shown.getHealth());
+        float hp = preview ? 15.2f : Math.max(0f, hpNum);
         float abs = preview ? 4.0f : Math.max(0f, shown.getAbsorptionAmount());
         String hpStr = String.format(Locale.US, "HP: %.1f", hp);
-        GlassUi.drawText(ctx, tr, hpStr, infoX, 15.6f, GlassUi.applyAlpha(0xFFC5D0E2, ease), 0.63f);
+        GlassUi.drawText(ctx, tr, hpStr, infoX, 15.6f, GlassUi.applyAlpha(0xFFCFCFD1, ease), 0.63f);
         if (abs > 0.1f) {
             GlassUi.drawText(ctx, tr, String.format(Locale.US, " (%.1f)", abs),
                     infoX + GlassUi.getTextWidth(tr, hpStr, 0.63f), 15.6f, GlassUi.applyAlpha(0xFFFFD452, ease), 0.63f);
         }
 
         float barY = 25.5f, barH = 4.8f;
-        GlassUi.drawRoundedRect(ctx, infoX, barY, barW, barH, 2.4f, GlassUi.applyAlpha(0xFF171B26, ease));
-        if (damageLagHp > 0.01f) {
-            GlassUi.drawRoundedRect(ctx, infoX, barY, Math.max(barH, barW * Math.min(1f, damageLagHp)), barH, 2.4f, GlassUi.applyAlpha(0x55FFFFFF, ease));
+        // Вспышки: красноватая при уроне, светлая при хилле
+        if (dmgFlash > 0.01f) GlassUi.drawSoftShadow(ctx, infoX, barY, barW, barH, 2.4f, 4f, GlassUi.applyAlpha(0x60FF3045, ease * dmgFlash));
+        if (healFlash > 0.01f) GlassUi.drawSoftShadow(ctx, infoX, barY, barW, barH, 2.4f, 4f, GlassUi.applyAlpha(0x50D8FFE0, ease * healFlash));
+        GlassUi.drawRoundedRect(ctx, infoX, barY, barW, barH, 2.4f, GlassUi.applyAlpha(0xFF1B1B1D, ease));
+        // Отщеп урона: сначала белый, стекая — краснеет и тает
+        if (damageLagHp > smoothHp + 0.002f) {
+            int chip = GlassUi.lerpColor(0xB0FF4A5A, 0xE0FFFFFF, Math.min(1f, lagHold / 0.38f));
+            GlassUi.drawRoundedRect(ctx, infoX, barY, Math.max(barH, barW * Math.min(1f, damageLagHp)), barH, 2.4f, GlassUi.applyAlpha(chip, ease));
+        }
+        // Призрак хилла: куда дорастёт полоса, мягко пульсирует
+        if (healGhost > smoothHp + 0.002f) {
+            float pulse = 0.75f + 0.25f * (float) Math.sin(System.nanoTime() / 1e9 * 9.0);
+            GlassUi.drawRoundedRect(ctx, infoX, barY, Math.max(barH, barW * Math.min(1f, healGhost)), barH, 2.4f,
+                    GlassUi.applyAlpha(0x70E6FFF0, ease * pulse));
         }
         if (smoothHp > 0.005f) {
             float fillW = Math.max(barH, barW * Math.min(1f, smoothHp));
             GlassUi.drawSoftShadow(ctx, infoX, barY, fillW, barH, 2.4f, 3f, GlassUi.applyAlpha(0x45000000 | accent, ease));
             GlassUi.drawRoundedHorizontalGradient(ctx, infoX, barY, fillW, barH, 2.4f,
                     GlassUi.applyAlpha(0xFF000000 | dark, ease), GlassUi.applyAlpha(0xFF000000 | bright, ease));
+            // Блик на конце полосы в момент удара/хилла
+            float fl = Math.max(dmgFlash, healFlash);
+            if (fl > 0.01f) GlassUi.drawGlowCircle(ctx, infoX + fillW - 1f, barY + barH * 0.5f, 5f, GlassUi.applyAlpha(0xC0FFFFFF, ease * fl));
         }
         if (smoothAbs > 0.005f) {
             GlassUi.drawRoundedHorizontalGradient(ctx, infoX, barY + barH - 1.5f, Math.max(3f, barW * Math.min(1f, smoothAbs)), 1.5f, 0.75f,
@@ -630,7 +677,7 @@ public final class HudRenderer {
                 float ax = 6f + i * slotW;
                 ItemStack piece = preview ? fakeArmor[i] : shown.getEquippedStack(ARMOR_SLOTS[i]);
                 if (piece.isEmpty()) {
-                    GlassUi.drawText(ctx, tr, "—", ax + 11f, 37.5f, GlassUi.applyAlpha(0xFF566075, ease), 0.55f);
+                    GlassUi.drawText(ctx, tr, "—", ax + 11f, 37.5f, GlassUi.applyAlpha(0xFF5F5F61, ease), 0.55f);
                     continue;
                 }
                 ctx.getMatrices().push();
@@ -647,17 +694,24 @@ public final class HudRenderer {
         }
     }
 
+    /** Фон любого виджета — тот же чёрный лак, что и меню: глянец сверху, светлая кромка, срез угла и редкий блик. */
     private static void drawGlassBox(DrawContext ctx, float x, float y, float w, float h, float r, int accent, float opacity) {
-        float bgOp = Math.max(0.12f, Math.min(1f, opacity));
-        GlassUi.drawSoftShadow(ctx, x, y, w, h, r, 4.5f, GlassUi.applyAlpha(0x58000000, bgOp));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, h, r,
-                GlassUi.applyAlpha(0xD80D1017, bgOp),
-                GlassUi.applyAlpha(0xE4090B11, bgOp));
-        GlassUi.drawRoundedOutline(ctx, x, y, w, h, r, 0.78f, GlassUi.applyAlpha(0x48000000 | accent, Math.min(1f, bgOp + 0.15f)));
-        GlassUi.drawTopHighlight(ctx, x, y, w, r, GlassUi.applyAlpha(0x28FFFFFF, bgOp));
+        float op = Math.max(0.12f, Math.min(1f, opacity));
+        float cut = Math.min(5f, h * 0.28f);
+        GlassUi.drawSoftShadow(ctx, x, y + 1.5f, w, h, r, 6f, GlassUi.applyAlpha(0x70000000, op));
+        GlassUi.drawShape(ctx, x, y, w, h, r, cut, 1,
+                GlassUi.applyAlpha(0xEC000000 | GlassUi.NOIR_TOP, op), GlassUi.applyAlpha(0xF4000000 | GlassUi.NOIR_BOT, op));
+        GlassUi.drawShape(ctx, x, y, w, Math.min(h, Math.max(8f, h * 0.42f)), r, 0f, -1,
+                GlassUi.applyAlpha(0x16FFFFFF, op), 0x00FFFFFF);
+        GlassUi.drawShapeOutline(ctx, x, y, w, h, r, cut, 1, 0.7f,
+                GlassUi.applyAlpha(0x34FFFFFF, op), GlassUi.applyAlpha(0x08FFFFFF, op));
+        GlassUi.drawTopHighlight(ctx, x, y, w, r, GlassUi.applyAlpha(0x5AFFFFFF, op));
+        // Блик пробегает по виджету раз в ~7 секунд; соседние виджеты — со сдвигом
+        double tt = (System.nanoTime() / 1e9 + (x * 0.013 + y * 0.021)) % 7.0;
+        if (tt < 1.4) GlassUi.drawShine(ctx, x, y, w, h, (float) (tt / 1.4), 0xFFFFFF, op * 0.10f);
     }
 
-    private static float getHpRatio(LivingEntity e) { return Math.max(0f, Math.min(1f, e.getHealth() / Math.max(1f, e.getMaxHealth()))); }
+    private static float getHpRatio(LivingEntity e) { return Math.max(0f, Math.min(1f, TargetHealth.health(e) / TargetHealth.maxHealth(e))); }
     private static float getAbsRatio(LivingEntity e) { return Math.max(0f, Math.min(1f, e.getAbsorptionAmount() / Math.max(1f, e.getMaxHealth()))); }
 
     private static String formatDuration(StatusEffectInstance inst) {

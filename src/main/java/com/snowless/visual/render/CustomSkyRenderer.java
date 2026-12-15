@@ -63,7 +63,7 @@ public final class CustomSkyRenderer {
         if (world == null) return null;
         if (world.getDimensionEffects().getSkyType() != DimensionEffects.SkyType.NORMAL) return null;
 
-        float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
+        float timeSec = com.snowless.visual.util.AnimTime.sec();
         Palette raw = switch (cfg.getSkyMode()) {
             case 1 -> {
                 int base = cfg.skySolidColor & 0x00FFFFFF;
@@ -141,7 +141,7 @@ public final class CustomSkyRenderer {
         boolean glossy = SnowlessClient.CONFIG.skyGlossy;
         float viewDist = client.options.getClampedViewDistance() * 16.0f;
         float radius = Math.max(95.0f, viewDist * 2.2f);
-        float timeSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
+        float timeSec = com.snowless.visual.util.AnimTime.sec();
 
         Fog prevFog = RenderSystem.getShaderFog();
         try {

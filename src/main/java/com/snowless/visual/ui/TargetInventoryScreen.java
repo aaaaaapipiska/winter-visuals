@@ -76,7 +76,7 @@ public class TargetInventoryScreen extends Screen {
         }
         GlassUi.drawText(ctx, this.textRenderer, name, x + 32f, y + 9.5f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.78f);
 
-        String stats = String.format(Locale.US, "HP %.1f  •  ABS %.1f", shown.getHealth(), shown.getAbsorptionAmount());
+        String stats = String.format(Locale.US, "HP %.1f  •  ABS %.1f", com.snowless.visual.util.TargetHealth.health(shown), shown.getAbsorptionAmount());
         GlassUi.drawText(ctx, this.textRenderer, stats, x + 32f, y + 19.5f, GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.58f);
 
         String closeHint = "[" + SnowlessClient.getKeyDisplayName(SnowlessClient.CONFIG.keyTargetInv) + " / ESC]";

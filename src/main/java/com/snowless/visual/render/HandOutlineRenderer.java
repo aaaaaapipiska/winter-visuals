@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.mojang.blaze3d.platform.GlStateManager;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
@@ -95,11 +97,8 @@ public final class HandOutlineRenderer {
 
         if (!initialized && !init()) return;
 
-        int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-        int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
-        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        int prevTex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        // Без glGet*: запросы состояния у драйвера заставляют процессор ждать видеокарту.
+        // Текстуру связываем через трекер игры, программу и VAO игра сама ставит перед каждой отрисовкой.
 
         int argb = cfg.handOutlineColor;
         float r = ((argb >>> 16) & 0xFF) / 255.0f;
@@ -114,23 +113,23 @@ public final class HandOutlineRenderer {
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
 
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthTex);
-            GL20.glUseProgram(programId);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            GlStateManager._bindTexture(depthTex);
+            GlStateManager._glUseProgram(programId);
             GL20.glUniform1i(uDepthLoc, 0);
             GL20.glUniform2f(uTexelLoc, 1.0f / w, 1.0f / h);
             GL20.glUniform4f(uColorLoc, r, g, b, a);
             GL20.glUniform1f(uWidthLoc, cfg.getHandOutlineWidth());
 
-            GL30.glBindVertexArray(emptyVao);
+            GlStateManager._glBindVertexArray(emptyVao);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         } catch (Throwable t) {
             failed = true;
         } finally {
-            GL30.glBindVertexArray(prevVao);
-            GL20.glUseProgram(prevProgram);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex2D);
-            GL13.glActiveTexture(prevActiveTex);
+            GlStateManager._glBindVertexArray(0);
+            GlStateManager._glUseProgram(0);
+            GlStateManager._bindTexture(0);
+            net.minecraft.client.render.BufferRenderer.resetCurrentVertexBuffer();
 
             RenderSystem.depthMask(true);
             RenderSystem.enableDepthTest();

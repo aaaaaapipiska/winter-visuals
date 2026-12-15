@@ -8,10 +8,12 @@ import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.entity.EntityRenderDispatcher;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
+import com.snowless.visual.util.CrowdCulling;
+import com.snowless.visual.util.OcclusionCache;
+import net.minecraft.entity.ExperienceOrbEntity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.projectile.ProjectileEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -30,8 +32,20 @@ public class EntityRenderDispatcherMixin {
             cir.setReturnValue(false);
             return;
         }
+        // Толпа: лишние и «стопочные» игроки (решение принято в тике)
+        if (CrowdCulling.isHidden(entity)) {
+            cir.setReturnValue(false);
+            return;
+        }
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || entity == mc.player) return;
+
+        // Своё отсечение — только для мобов, игроков, дропа и снарядов. Декор сервера
+        // (display-модели, стойки, рамки) не трогаем: у больших моделей центр далеко
+        // от видимой части, и они пропадали (текстуры на данжах).
+        boolean living = entity instanceof LivingEntity && !(entity instanceof ArmorStandEntity);
+        if (!living && !(entity instanceof ItemEntity) && !(entity instanceof ExperienceOrbEntity)
+                && !(entity instanceof ProjectileEntity)) return;
 
         double dx = entity.getX() - x;
         double dy = (entity.getY() + entity.getHeight() * 0.5) - y;
@@ -55,24 +69,15 @@ public class EntityRenderDispatcherMixin {
             return;
         }
 
-        // 3. Отсечение невидимых целей за глухими стенами на расстоянии > 14 блоков
+        // 3. За глухими стенами дальше 14 блоков (кэш раз в 3 тика, стекло и решётки не прячут)
         if (SnowlessClient.CONFIG.occlusionCulling
+                && living
                 && distSq > 196.0
                 && mc.world != null
-                && entity instanceof LivingEntity living
-                && living != TargetTracker.getTarget()
-                && living != TargetTracker.getEspTarget()) {
-            Vec3d camPos = new Vec3d(x, y, z);
-            Vec3d targetMid = new Vec3d(entity.getX(), entity.getY() + entity.getHeight() * 0.55, entity.getZ());
-            BlockHitResult hit = mc.world.raycast(new RaycastContext(
-                    camPos, targetMid,
-                    RaycastContext.ShapeType.VISUAL,
-                    RaycastContext.FluidHandling.NONE,
-                    mc.player
-            ));
-            if (hit.getType() == HitResult.Type.BLOCK) {
-                cir.setReturnValue(false);
-            }
+                && entity != TargetTracker.getTarget()
+                && entity != TargetTracker.getEspTarget()
+                && OcclusionCache.isOccluded(mc.world, entity, x, y, z)) {
+            cir.setReturnValue(false);
         }
     }
 }

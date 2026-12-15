@@ -40,6 +40,23 @@ public abstract class LivingEntityRendererMixin {
         this.snowless$invisible = entity.isInvisible();
     }
 
+    /** В меню модель своего игрока можно крутить мышью: меняем только снимок для отрисовки, не сущность. */
+    @Inject(
+            method = "updateRenderState(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;F)V",
+            at = @At("TAIL")
+    )
+    private void snowless$menuSpin(LivingEntity entity, LivingEntityRenderState state, float tickDelta, CallbackInfo ci) {
+        // Толпа: у дальних игроков не рисуем ник (текст с тенью — заметная доля кадра при 50+ игроках)
+        if (entity instanceof net.minecraft.entity.player.PlayerEntity
+                && com.snowless.visual.util.CrowdCulling.isLiteFar(entity.getId(), state.squaredDistanceToCamera)) {
+            state.displayName = null;
+        }
+        float spin = com.snowless.visual.util.InspectCamera.getModelSpin();
+        if (spin == 0.0f) return;
+        if (entity != net.minecraft.client.MinecraftClient.getInstance().player) return;
+        state.bodyYaw += spin;
+    }
+
     @Inject(
             method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;pop()V")

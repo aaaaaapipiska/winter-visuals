@@ -122,6 +122,7 @@ public class SnowlessClient implements ClientModInitializer {
             TargetTracker.tick(client);
             StructureTracker.tick(client);
             TargetIntelTracker.tick(client);
+            com.snowless.visual.util.CrowdCulling.tick(client);
             CombatAdvisor.tick(client);
             ImpactModeController.tick(client);
             AutoCritHelper.tick(client);
