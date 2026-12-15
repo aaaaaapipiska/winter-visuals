@@ -558,18 +558,21 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getWeatherIntensity() - 0.25f) / 1.25f,
                 t -> c.weatherIntensity = 0.25f + (float) t * 1.25f,
                 () -> Math.round(c.getWeatherIntensity() * 100f) + "%"));
-        add(Item.toggle("Эффекты на экране", "Screen Effects", Category.SKY,
+        add(Item.toggle("Блики солнца на экране", "Sun Glare", Category.SKY,
                 () -> c.weatherScreenEffects, v -> { c.weatherScreenEffects = v; c.save(); }));
-        add(Item.slider("Частота эффектов на экране", "Screen Effects Rate", Category.SKY,
-                () -> c.getWeatherScreenRate(),
-                t -> c.weatherScreenRate = (float) t,
-                () -> Math.round(c.getWeatherScreenRate() * 100f) + "%"));
-        add(Item.toggle("Лужи с отражениями", "Glossy Puddles", Category.SKY,
+        add(Item.toggle("Мокрый пол и лужи с отражениями", "Wet Ground & Reflective Puddles", Category.SKY,
                 () -> c.weatherPuddles, v -> { c.weatherPuddles = v; c.save(); }));
         add(Item.toggle("Следы (снег и мокрая земля)", "Footprints (Snow & Wet)", Category.SKY,
                 () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
         add(Item.toggle("Звук грома при грозе", "Thunder Sounds", Category.SKY,
                 () -> c.weatherSounds, v -> { c.weatherSounds = v; c.save(); }));
+        group("Пол", "Floor", Category.SKY);
+        add(Item.toggle("Стеклянный пол (глянец и отражения)", "Glass Floor (Gloss & Reflections)", Category.SKY,
+                () -> c.glassFloor, v -> { c.glassFloor = v; c.save(); }));
+        add(Item.slider("Сила отражений пола", "Floor Reflection Strength", Category.SKY,
+                c::getGlassFloorStrength,
+                t -> c.glassFloorStrength = (float) t,
+                () -> Math.round(c.getGlassFloorStrength() * 100f) + "%"));
         group("Небо", "Sky", Category.SKY);
         add(Item.expand("Своё небо", "Custom Sky", Category.SKY,
                 () -> c.customSky, v -> { c.customSky = v; c.save(); },
@@ -847,7 +850,7 @@ public class ClickGuiScreen extends Screen {
     // ===================== Раскладка =====================
 
     private void updateScale() {
-        uiS = Math.max(0.5f, Math.min(1f, this.height * 0.58f / WIN_MAX_H));
+        uiS = Math.max(0.6f, Math.min(1.15f, this.height * 0.70f / WIN_MAX_H));
         vw = this.width / uiS;
         vh = this.height / uiS;
     }
@@ -1148,9 +1151,11 @@ public class ClickGuiScreen extends Screen {
         updateScale();
         ctx.getMatrices().push();
         ctx.getMatrices().scale(uiS, uiS, 1f);
+        GlassUi.beginMenu(uiS * (float) MinecraftClient.getInstance().getWindow().getScaleFactor());
         try {
             renderScaled(ctx, Math.round(mouseX / uiS), Math.round(mouseY / uiS), delta);
         } finally {
+            GlassUi.endMenu();
             ctx.getMatrices().pop();
         }
     }
@@ -2245,8 +2250,11 @@ public class ClickGuiScreen extends Screen {
                 return;
             }
         }
-        it.pressAnim = 1f;
-        it.shineT = 0f;
+        // Заголовок карточки (свернуть/развернуть) — без переключателя, анимировать нечего
+        if (it != null) {
+            it.pressAnim = 1f;
+            it.shineT = 0f;
+        }
         playClick();
     }
 

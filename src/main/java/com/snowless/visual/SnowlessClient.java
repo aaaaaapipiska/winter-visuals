@@ -234,6 +234,8 @@ public class SnowlessClient implements ClientModInitializer {
         WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+            // Пол (мокрый или стеклянный) — первым: частицы и эффекты ложатся уже поверх отражений
+            WeatherRenderer.renderFloors(context);
             LandingWaveRenderer.render(context);
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);

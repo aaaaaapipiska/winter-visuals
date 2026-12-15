@@ -55,7 +55,7 @@ public class SnowlessConfig {
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
-    public static final String[] PARTICLE_STYLE_NAMES = {"Светлячки", "Снегопад"};
+    public static final String[] PARTICLE_STYLE_NAMES = {"Медузы", "Духи", "Созвездия", "Пух"};
     public static final String[] OPT_PRESET_NAMES = {"Картошка", "Низкие", "Средние", "Супер"};
     public static final String[] IMPACT_PRESET_NAMES = {"FunTime", "Рекоменд.", "Легит", "Агрессив", "Офлайн"};
     private static final String[] IMPACT_LEGACY_RU = {"Рекоменд.", "Легит", "Агрессив", "Офлайн"};
@@ -176,6 +176,8 @@ public class SnowlessConfig {
     /** Частота снежинок/капель на экране 0..1. */
     public float weatherScreenRate = 0.5f;
     public boolean weatherPuddles = true;
+    public boolean glassFloor = false;
+    public float glassFloorStrength = 0.6f;
 
     public boolean customSky = true;
     public int skyMode = 0;
@@ -564,6 +566,7 @@ public class SnowlessConfig {
     // Геттеры погоды, неба и обводки руки
     public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
     public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
+    public float getGlassFloorStrength() { return Math.max(0f, Math.min(1f, glassFloorStrength)); }
     public float getWeatherScreenRate() { return Math.max(0f, Math.min(1f, weatherScreenRate)); }
     public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }

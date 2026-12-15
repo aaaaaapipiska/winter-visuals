@@ -27,7 +27,7 @@ public abstract class FontStorageMixin {
 
     @Inject(method = "bake(Lnet/minecraft/client/font/RenderableGlyph;)Lnet/minecraft/client/font/BakedGlyph;", at = @At("RETURN"))
     private void snowless$smoothAtlas(RenderableGlyph glyph, CallbackInfoReturnable<BakedGlyph> cir) {
-        if (!GlassUi.UI_FONT.equals(this.id)) return;
+        if (!GlassUi.isUiFont(this.id)) return;
         for (GlyphAtlasTexture atlas : this.glyphAtlases) atlas.setFilter(true, false);
     }
 }

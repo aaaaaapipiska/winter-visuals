@@ -30,7 +30,7 @@ public final class Lang {
     public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
     public static final String[] HIT_EFFECT_EN = {"Sparks", "Shockwave", "Swarm", "Frost"};
-    public static final String[] PARTICLE_STYLE_EN = {"Fireflies", "Snowfall"};
+    public static final String[] PARTICLE_STYLE_EN = {"Jellyfish", "Wisps", "Constellations", "Dandelion"};
     public static final String[] OPT_PRESET_EN = {"Potato", "Low", "Medium", "Ultra"};
     public static final String[] IMPACT_PRESET_EN = {"Balanced", "Legit", "Aggressive", "Offline"};
     public static final String[] VANILLA_PARTICLES_EN = {"Off", "Minimal", "All"};

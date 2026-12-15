@@ -1,0 +1,1017 @@
+package com.snowless.visual.render;
+
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.block.BlockState;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.Framebuffer;
+import net.minecraft.client.gl.SimpleFramebuffer;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.Heightmap;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+
+/**
+ * Мокрый пол: не рисованные пятна, а сама поверхность блоков.
+ *
+ * Каждый кадр копируются цвет и глубина сцены. Поверх верхних граней открытых небу блоков
+ * рисуется слой, который берёт настоящий цвет блока под собой и делает его мокрым
+ * (темнее и насыщеннее), а в лужах — отражает мир трассировкой лучей по экрану (SSR)
+ * с отражением по Френелю, рябью от капель и кругами от шагов. Что не попало на экран,
+ * отражается небом.
+ *
+ * Чтобы тянуло даже встроенное видео: форма луж — маска, посчитанная один раз на процессоре,
+ * рябь — маленькая текстура 128×128, повторяющаяся плиткой; трассировка только на пикселях луж.
+ */
+final class WetFloorRenderer {
+    private static final Logger LOG = LoggerFactory.getLogger("snowless-wetfloor");
+
+    static final int MAX_FOOT = 24, MAX_STEPS = 8;
+    private static final int FOOT_RES = 256, FOOT_BLOCKS = 16; // карта отпечатков: 16 текселей на блок
+    private static final int MASK_RES = 4;        // текселей маски на блок
+    private static final int RIPPLE_RES = 128;    // текстура ряби: плитка 2×2 блока
+
+    // ------------------------------------------------------------------ пол
+
+    private static final String VERT = """
+            #version 150
+            in vec3 aPos;
+            uniform mat4 uMV;
+            uniform mat4 uProj;
+            uniform vec3 uOrigin;
+            out vec3 vView;
+            out vec3 vWorld;
+            void main() {
+                vec4 v = uMV * vec4(aPos, 1.0);
+                vView = v.xyz;
+                vWorld = aPos + uOrigin;
+                gl_Position = uProj * v;
+            }
+            """;
+
+    private static final String FRAG = """
+            #version 150
+            uniform sampler2D uScene;
+            uniform sampler2D uDepth;
+            uniform sampler2D uMask;
+            uniform sampler2D uRipple;
+            uniform vec4 uMaskRect;
+            uniform mat4 uProj;
+            uniform mat4 uInvProj;
+            uniform mat4 uMV;
+            uniform vec2 uScreen;
+            uniform float uTime;
+            uniform float uWet;
+            uniform float uRain;
+            uniform vec3 uSky;
+            uniform vec3 uHorizon;
+            uniform vec3 uSunView;
+            uniform vec3 uSunColor;
+            uniform float uFlash;
+            uniform vec3 uCam;
+            uniform float uRadius;
+            uniform int uSteps;
+            uniform sampler2D uFootMap;
+            uniform sampler2D uEdge;
+            uniform vec4 uEdgeRect;
+            uniform vec4 uFootRect;
+            uniform vec4 uStep[8];
+            uniform int uStepN;
+            uniform vec4 uStepBox;
+            uniform int uMode;
+            uniform float uGloss;
+            uniform float uEnvDim;
+
+            in vec3 vView;
+            in vec3 vWorld;
+            out vec4 fragColor;
+
+            float viewZ(vec2 uv, float d) {
+                vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+                return v.z / v.w;
+            }
+            float sceneViewZ(vec2 uv) {
+                float d = textureLod(uDepth, uv, 0.0).r;
+                vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+                return v.z / v.w;
+            }
+            vec3 project(vec3 p) {
+                vec4 c = uProj * vec4(p, 1.0);
+                return vec3(c.xy / c.w * 0.5 + 0.5, c.w);
+            }
+            float edgeFade(vec2 uv) {
+                vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), uv));
+                return e.x * e.y;
+            }
+
+            // Отражение по экрану: шаги вдоль отражённого луча, уточнение пересечения делением пополам
+            vec4 trace(vec3 o, vec3 r, int steps, float blur) {
+                float stepL = 0.12 + 0.02 * length(o);
+                // Сдвиг начала луча по шуму: вместо полос от редких шагов — незаметное зерно
+                float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+                vec3 p = o + r * stepL * (0.3 + jit);
+                vec2 skyUV = vec2(-1.0);
+                for (int i = 0; i < 48; i++) {
+                    if (i >= steps) break;
+                    p += r * stepL;
+                    stepL *= 1.28;
+                    vec3 s = project(p);
+                    if (s.z <= 0.0 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+                    float d = textureLod(uDepth, s.xy, 0.0).r;
+                    if (d >= 0.99999) { skyUV = s.xy; continue; }
+                    float sz = viewZ(s.xy, d);
+                    if (p.z < sz) {
+                        if (sz - p.z > stepL * 2.5 + 0.6) break;
+                        vec3 a = p - r * stepL, b = p;
+                        for (int k = 0; k < 4; k++) {
+                            vec3 m = (a + b) * 0.5;
+                            vec3 ms = project(m);
+                            if (m.z < sceneViewZ(ms.xy)) b = m; else a = m;
+                        }
+                        vec3 hs = project(b);
+                        float conf = edgeFade(hs.xy) * (1.0 - float(i) / float(steps));
+                        // Отражения на воде вытянуты по вертикали — как огни на мокром асфальте
+                        vec2 st = vec2(0.0, 0.0035 + blur);
+                        vec3 c = textureLod(uScene, hs.xy, 0.0).rgb * 0.5
+                               + textureLod(uScene, hs.xy + st, 0.0).rgb * 0.25
+                               + textureLod(uScene, hs.xy - st, 0.0).rgb * 0.25;
+                        return vec4(c, conf);
+                    }
+                }
+                if (skyUV.x >= 0.0) return vec4(textureLod(uScene, skyUV, 0.0).rgb, edgeFade(skyUV) * 0.85);
+                return vec4(0.0);
+            }
+
+            float hash12(vec2 p) {
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+
+            // Стеклянный пол: полированный отражающий слой поверх любого блока
+            vec4 glassFloor(vec2 xz, float dist, float fade) {
+                vec3 V = normalize(vView);
+                // Каждый блок едва заметно наклонён — отражение ломается по швам, как у настоящей плитки
+                vec2 bc = floor(xz);
+                vec2 tilt = (vec2(hash12(bc), hash12(bc + 17.3)) - 0.5) * 0.008;
+                vec3 N = normalize(mat3(uMV) * normalize(vec3(tilt.x, 1.0, tilt.y)));
+                vec3 base = textureLod(uScene, gl_FragCoord.xy / uScreen, 0.0).rgb;
+                vec3 Rv = reflect(V, N);
+                vec3 Rw = transpose(mat3(uMV)) * Rv;
+                vec3 env = mix(uHorizon, uSky, smoothstep(-0.05, 0.5, Rw.y)) * uEnvDim;
+                int gs = max(4, (uSteps * 2) / 3);
+                vec4 t = trace(vView, Rv, dist > 10.0 ? gs / 2 + 1 : gs, -0.0035);
+                t.a *= 1.0 - smoothstep(-0.15, 0.35, Rv.z);
+                vec3 refl = mix(env, t.rgb, t.a);
+                refl += max(refl - 0.62, 0.0) * 1.4;
+                float f0 = 0.06 + 0.22 * uGloss;
+                float F = (f0 + (1.0 - f0) * pow(1.0 - max(dot(-V, N), 0.0), 5.0)) * (0.55 + 0.45 * uGloss);
+                // Под стеклом блок чуть темнее и глубже — отражение читается лучше
+                vec3 col = mix(base * (1.0 - 0.12 * uGloss), refl, F);
+                vec3 H = normalize(uSunView - V);
+                col += uSunColor * pow(max(dot(N, H), 0.0), 900.0) * 5.0;
+                return vec4(col, fade);
+            }
+
+            vec3 wetColor(vec3 c, float w) {
+                float l = dot(c, vec3(0.299, 0.587, 0.114));
+                vec3 sat = max(mix(vec3(l), c, 1.0 + 0.4 * w), 0.0);
+                return sat * (1.0 - 0.36 * w);
+            }
+
+            void main() {
+                vec2 xz = vWorld.xz;
+                float dist = length(xz - uCam.xz);
+                float fade = 1.0 - smoothstep(uRadius - 6.0, uRadius, dist);
+                if (fade <= 0.0) discard;
+                if (uMode == 1) { fragColor = glassFloor(xz, dist, fade); return; }
+
+                // Лужи: маска шума, чем дольше дождь — тем ниже порог и тем их больше
+                float n = textureLod(uMask, (xz - uMaskRect.xy) * uMaskRect.zw, 0.0).r;
+                // Рельеф: с края блока, под которым ниже, вода стекает; у стенки и во впадине — копится
+                float thr = mix(0.82, 0.58, uWet);
+                if (n > thr - 0.2) { // дальше от порога рельеф лужу всё равно не создаст
+                    vec2 bc = floor(xz);
+                    vec4 e = textureLod(uEdge, (bc + 0.5 - uEdgeRect.xy) * uEdgeRect.zw, 0.0);
+                    vec2 fr = xz - bc;
+                    vec4 nearE = 1.0 - smoothstep(0.0, 0.34, vec4(fr.x, 1.0 - fr.x, fr.y, 1.0 - fr.y));
+                    vec4 drain = max(e * 2.0 - 1.0, 0.0);
+                    vec4 wall = max(1.0 - e * 2.0, 0.0);
+                    n += dot(wall, nearE) * 0.07 + dot(wall, vec4(0.03)) - dot(drain, nearE) * 0.26 - dot(drain, vec4(0.025));
+                }
+                float puddle = smoothstep(thr, thr + 0.03, n) * smoothstep(0.2, 0.55, uWet);
+                float rim = smoothstep(thr - 0.06, thr, n) * (1.0 - puddle);
+                float depth = smoothstep(thr, thr + 0.16, n);
+
+                // Отпечатки подошв на мокром (карта рядом с игроком)
+                float foot = textureLod(uFootMap, (xz - uFootRect.xy) * uFootRect.zw, 0.0).r;
+
+                vec3 N0 = normalize(mat3(uMV) * vec3(0.0, 1.0, 0.0));
+                vec3 V = normalize(vView);
+                vec3 base = textureLod(uScene, gl_FragCoord.xy / uScreen, 0.0).rgb;
+                float damp = uWet * (0.8 + 0.2 * foot);
+                vec3 col = wetColor(base, damp) * (1.0 - 0.12 * rim * uWet);
+
+                // Просто мокрое: шероховатый блеск неба без чёткого изображения
+                vec3 Rw0 = transpose(mat3(uMV)) * reflect(V, N0);
+                vec3 env0 = mix(uHorizon, uSky, smoothstep(-0.05, 0.5, Rw0.y));
+                float F0 = 0.02 + 0.98 * pow(1.0 - max(dot(-V, N0), 0.0), 5.0);
+                col = mix(col, env0 * 0.85, F0 * 0.45 * damp * (1.0 - puddle) * (1.0 + 0.6 * foot));
+                vec3 H = normalize(uSunView - V);
+                col += uSunColor * pow(max(dot(N0, H), 0.0), 50.0) * 0.18 * damp * (1.0 - puddle);
+
+                vec4 rp = (puddle > 0.01 || uRain > 0.0) ? textureLod(uRipple, xz * 0.5, 0.0) : vec4(0.0);
+                if (puddle > 0.01) {
+                    // Вода: рябь от капель (плитка), круги от шагов
+                    vec2 g = rp.rg;
+                    bool nearSteps = uStepN > 0 && xz.x > uStepBox.x && xz.y > uStepBox.y && xz.x < uStepBox.z && xz.y < uStepBox.w;
+                    for (int i = 0; i < 8; i++) {
+                        if (!nearSteps) break;
+                        if (i >= uStepN) break;
+                        vec4 st = uStep[i];
+                        float age = uTime - st.z;
+                        if (age < 0.0) age += 3600.0;
+                        if (age > 1.8) continue;
+                        vec2 d = xz - st.xy;
+                        float dd = length(d);
+                        if (dd > 2.0) continue;
+                        float k = 1.0 - age / 1.8;
+                        for (int ring = 0; ring < 2; ring++) {
+                            float x = dd - age * (ring == 0 ? 0.95 : 0.6);
+                            g += (d / max(dd, 1e-3)) * sin(x * 30.0) * exp(-x * x * 70.0) * k * k * 0.22 * st.w;
+                        }
+                    }
+                    vec3 N = normalize(mat3(uMV) * normalize(vec3(-g.x, 1.0, -g.y)));
+                    // Мелкий край — сквозь воду видна земля, в глубине вода темнее и холоднее
+                    vec3 deep = mix(wetColor(base, 1.0) * 0.78, wetColor(base, 1.0) * 0.34 + vec3(0.006, 0.009, 0.013), depth);
+                    vec3 Rv = reflect(V, N);
+                    vec3 Rw = transpose(mat3(uMV)) * Rv;
+                    vec3 env = mix(uHorizon, uSky, smoothstep(-0.05, 0.5, Rw.y));
+                    vec4 t = trace(vView, Rv, dist > 14.0 ? uSteps / 2 : uSteps, length(g) * 0.05);
+                    t.a *= 1.0 - smoothstep(-0.15, 0.35, Rv.z); // луч к камере — данных на экране нет
+                    vec3 refl = mix(env, t.rgb, t.a);
+                    refl += max(refl - 0.62, 0.0) * 1.6;      // огни и освещённое солнцем — ярче
+                    // Зеркало по Френелю (вода F0 = 0.02)
+                    float F = 0.02 + 0.98 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
+                    vec3 water = mix(deep, refl, max(F, 0.06));
+                    water += uSunColor * pow(max(dot(N, H), 0.0), 700.0) * 7.0;
+                    water += vec3(0.55, 0.6, 0.78) * uFlash * max(F, 0.08) * 1.3;
+                    water += vec3(0.8, 0.85, 0.9) * rp.b * uRain * 0.9;   // брызги от капель
+                    col = mix(col, water, puddle);
+                }
+                col += vec3(0.7, 0.75, 0.8) * rp.b * uRain * 0.25 * damp * (1.0 - puddle);
+                col += vec3(0.55, 0.6, 0.78) * uFlash * 0.07 * damp * (1.0 - puddle);
+
+                fragColor = vec4(col, fade);
+            }
+            """;
+
+    // ------------------------------------------------------------------ рябь (плитка 2×2 блока)
+
+    private static final String RIPPLE_VERT = """
+            #version 150
+            out vec2 vUv;
+            void main() {
+                vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+                vUv = p;
+                gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+            }
+            """;
+
+    private static final String RIPPLE_FRAG = """
+            #version 150
+            uniform float uTime;
+            uniform float uDensity;
+            uniform float uWind;
+            in vec2 vUv;
+            out vec4 fragColor;
+
+            float hash12(vec2 p) {
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+            // Кольца в ячейках сетки; ячейки повторяются с периодом n, чтобы плитка была бесшовной
+            vec3 layer(vec2 p, float sc, float n, float seed, float t) {
+                vec2 q = p * sc;
+                vec2 cell = floor(q);
+                vec3 acc = vec3(0.0);
+                for (int j = -1; j <= 1; j++)
+                for (int i = -1; i <= 1; i++) {
+                    vec2 c = cell + vec2(float(i), float(j));
+                    vec2 cw = mod(c, n);
+                    float h = hash12(cw + seed);
+                    vec2 ctr = c + 0.15 + 0.7 * vec2(hash12(cw + 3.17 + seed), hash12(cw + 8.71 + seed));
+                    float cyc = t * (0.75 + 0.35 * h) + h * 7.0;
+                    float ph = fract(cyc);
+                    // Сила дождя — доля ячеек, в которые в этом цикле падает капля
+                    if (hash12(cw + floor(cyc) * 0.731 + seed) > uDensity) continue;
+                    vec2 d = q - ctr;
+                    float dist = length(d);
+                    float x = dist - ph * 0.85;
+                    float env = (1.0 - ph) * (1.0 - ph) * exp(-x * x * 110.0);
+                    acc.xy += (d / max(dist, 1e-3)) * sin(x * 42.0) * env;
+                    // Брызга в момент удара
+                    acc.z += exp(-dist * dist * 260.0) * max(0.0, 1.0 - ph / 0.07);
+                }
+                return acc;
+            }
+            void main() {
+                vec2 p = vUv * 2.0;
+                vec3 r = vec3(0.0);
+                if (uDensity > 0.0) r = layer(p, 2.5, 5.0, 0.0, uTime) + layer(p, 3.5, 7.0, 13.7, uTime * 1.13);
+                // Зыбь от ветра: волны с целым числом периодов на плитку — без швов
+                const float PI = 3.14159265;
+                vec2 w = vec2(0.0);
+                vec2 k1 = PI * vec2(1.0, 2.0), k2 = PI * vec2(3.0, -1.0), k3 = PI * vec2(-2.0, 3.0);
+                w += k1 * cos(dot(k1, p) - uTime * 1.7) * 0.0045;
+                w += k2 * cos(dot(k2, p) - uTime * 2.3) * 0.0030;
+                w += k3 * cos(dot(k3, p) - uTime * 2.9) * 0.0022;
+                fragColor = vec4(r.xy * 0.09 + w * uWind, min(r.z, 1.0), 1.0);
+            }
+            """;
+
+    private static boolean initialized = false, failed = false;
+    private static int program, vao, vbo, vertexCount;
+    private static int uMV, uProj, uOrigin, uInvProj, uScreen, uTime, uWet, uRain, uSky, uHorizon, uSunView, uSunColor,
+            uFlash, uCam, uRadius, uSteps, uFootMap, uFootRect, uStep, uStepN, uStepBox, uScene, uDepth, uMask, uRipple, uMaskRect;
+    private static int footTex, footX0, footZ0;
+    private static long footBuiltMs = 0L, footSig = 0L;
+    private static ByteBuffer footBuf;
+    private static int rippleProgram, rippleTime, rippleDensity, rippleWind, rippleTex, rippleFbo, emptyVao;
+    private static int edgeTex, edgeX0, edgeZ0, edgeSize, uEdge, uEdgeRect;
+    private static int maskTex;
+    private static SimpleFramebuffer copy;
+    private static int uMode, uGloss, uEnvDim;
+    // Стеклянный пол: своя сетка — все открытые сверху полные блоки вокруг игрока, и в пещерах тоже
+    private static int glassVao, glassVbo, glassCount, glassOX, glassOY, glassOZ;
+    private static int glassMeshX = Integer.MIN_VALUE, glassMeshY, glassMeshZ;
+    private static long glassBuiltMs = 0L;
+    private static Object glassWorld = null;
+
+    // Сетка верхних граней вокруг игрока
+    private static int meshX = Integer.MIN_VALUE, meshZ, originX, originY, originZ;
+    private static long meshBuiltMs = 0L;
+    private static Object meshWorld = null;
+    // Маска луж
+    private static int maskX = Integer.MIN_VALUE, maskZ, maskX0, maskZ0, maskBlocks;
+
+    private WetFloorRenderer() {}
+
+    static void invalidate() {
+        meshX = Integer.MIN_VALUE;
+        glassMeshX = Integer.MIN_VALUE;
+        glassCount = 0;
+        maskX = Integer.MIN_VALUE;
+        vertexCount = 0;
+    }
+
+    /**
+     * @param viewRot  матрица вида (поворот камеры), как у остальной отрисовки погоды
+     * @param foot     до 16 отпечатков: x, z, yaw, сила
+     * @param steps    до 8 шагов по лужам: x, z, время, сила
+     */
+    static void render(MinecraftClient mc, Matrix4f viewRot, Matrix4f proj, Vec3d cam, float wet, float rain,
+                       float flash, float time, Vector3f sunWorld, float sunStrength, Vector3f sunColor,
+                       float skyR, float skyG, float skyB, float horR, float horG, float horB,
+                       int quality, float[] foot, int footN, float[] steps, int stepN) {
+        if (failed || mc.world == null || mc.player == null) return;
+        Framebuffer main = mc.getFramebuffer();
+        if (main == null || main.getDepthAttachment() <= 0) return;
+        int w = main.textureWidth, h = main.textureHeight;
+        if (w <= 0 || h <= 0) return;
+        if (!initialized && !init()) return;
+
+        int radius = quality == 0 ? 16 : quality == 1 ? 22 : 28;
+        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+        try {
+            rebuildMeshIfNeeded(mc.world, px, pz, radius);
+            rebuildMaskIfNeeded(px, pz, radius);
+            rebuildFootIfNeeded(px, pz, foot, footN);
+        } catch (Throwable t) {
+            failed = true;
+            LOG.error("Wet floor mesh failed", t);
+            return;
+        }
+        if (vertexCount == 0) return;
+
+        try {
+            // 1. Рябь от капель, брызги и зыбь — маленькая плитка
+            {
+                RenderSystem.disableBlend();
+                RenderSystem.disableDepthTest();
+                GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, rippleFbo);
+                GlStateManager._viewport(0, 0, RIPPLE_RES, RIPPLE_RES);
+                GlStateManager._glUseProgram(rippleProgram);
+                GL20.glUniform1f(rippleTime, time);
+                GL20.glUniform1f(rippleDensity, rain > 0f ? Math.max(0.15f, Math.min(1f, rain * 0.75f)) : 0f);
+                GL20.glUniform1f(rippleWind, rain > 0f ? 0.6f + 0.4f * Math.min(1f, rain) : 0.35f);
+                GlStateManager._glBindVertexArray(emptyVao);
+                GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            }
+
+            // 2. Копия кадра: цвет блоков под лужей и то, что в ней отражается
+            if (copy == null) copy = new SimpleFramebuffer(w, h, true);
+            else if (copy.textureWidth != w || copy.textureHeight != h) copy.resize(w, h);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.fbo);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copy.fbo);
+            GlStateManager._glBlitFrameBuffer(0, 0, w, h, 0, 0, w, h,
+                    GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+            main.beginWrite(true);
+
+            // 3. Сам пол
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(false);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableCull();
+            RenderSystem.enablePolygonOffset();
+            RenderSystem.polygonOffset(-1.0f, -6.0f);
+
+            GlStateManager._glUseProgram(program);
+            GL20.glUniform1i(uMode, 0);
+            GL20.glUniform1f(uEnvDim, 1f);
+            Matrix4f mv = new Matrix4f(viewRot).translate((float) (originX - cam.x), (float) (originY - cam.y), (float) (originZ - cam.z));
+            Vector3f sunView = new Vector3f(sunWorld);
+            viewRot.transformDirection(sunView).normalize();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                FloatBuffer m16 = stack.mallocFloat(16);
+                GL20.glUniformMatrix4fv(uMV, false, mv.get(m16));
+                GL20.glUniformMatrix4fv(uProj, false, proj.get(m16));
+                GL20.glUniformMatrix4fv(uInvProj, false, new Matrix4f(proj).invert().get(m16));
+                FloatBuffer sb = stack.mallocFloat(MAX_STEPS * 4);
+                sb.put(steps, 0, MAX_STEPS * 4).flip();
+                GL20.glUniform4fv(uStep, sb);
+            }
+            float inv = 1f / (maskBlocks);
+            GL20.glUniform4f(uMaskRect, maskX0, maskZ0, inv, inv);
+            GL20.glUniform3f(uOrigin, originX, originY, originZ);
+            GL20.glUniform2f(uScreen, w, h);
+            GL20.glUniform1f(uTime, time);
+            GL20.glUniform1f(uWet, wet);
+            GL20.glUniform1f(uRain, rain);
+            GL20.glUniform3f(uSky, skyR, skyG, skyB);
+            GL20.glUniform3f(uHorizon, horR, horG, horB);
+            GL20.glUniform3f(uSunView, sunView.x, sunView.y, sunView.z);
+            GL20.glUniform3f(uSunColor, sunColor.x * sunStrength, sunColor.y * sunStrength, sunColor.z * sunStrength);
+            GL20.glUniform1f(uFlash, flash);
+            GL20.glUniform3f(uCam, (float) cam.x, (float) cam.y, (float) cam.z);
+            GL20.glUniform1f(uRadius, radius);
+            GL20.glUniform1i(uSteps, quality == 0 ? 8 : quality == 1 ? 12 : 18);
+            int sn = Math.min(stepN, MAX_STEPS);
+            float bx0 = Float.MAX_VALUE, bz0 = Float.MAX_VALUE, bx1 = -Float.MAX_VALUE, bz1 = -Float.MAX_VALUE;
+            for (int i = 0; i < sn; i++) {
+                float age = time - steps[i * 4 + 2];
+                if (age < 0f) age += 3600f;
+                if (age > 1.8f) continue;
+                bx0 = Math.min(bx0, steps[i * 4]); bx1 = Math.max(bx1, steps[i * 4]);
+                bz0 = Math.min(bz0, steps[i * 4 + 1]); bz1 = Math.max(bz1, steps[i * 4 + 1]);
+            }
+            if (bx0 > bx1) sn = 0;
+            GL20.glUniform1i(uStepN, sn);
+            GL20.glUniform4f(uStepBox, bx0 - 2f, bz0 - 2f, bx1 + 2f, bz1 + 2f);
+            GL20.glUniform4f(uFootRect, footX0, footZ0, 1f / FOOT_BLOCKS, 1f / FOOT_BLOCKS);
+            GL20.glUniform1i(uFootMap, 4);
+            GL20.glUniform1i(uEdge, 5);
+            GL20.glUniform4f(uEdgeRect, edgeX0, edgeZ0, 1f / edgeSize, 1f / edgeSize);
+            GL20.glUniform1i(uScene, 0);
+            GL20.glUniform1i(uDepth, 1);
+            GL20.glUniform1i(uMask, 2);
+            GL20.glUniform1i(uRipple, 3);
+
+            GlStateManager._activeTexture(GL13.GL_TEXTURE5);
+            GlStateManager._bindTexture(edgeTex);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE4);
+            GlStateManager._bindTexture(footTex);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE3);
+            GlStateManager._bindTexture(rippleTex);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE2);
+            GlStateManager._bindTexture(maskTex);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            GlStateManager._bindTexture(copy.getDepthAttachment());
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            GlStateManager._bindTexture(copy.getColorAttachment());
+
+            GlStateManager._glBindVertexArray(vao);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, vertexCount);
+        } catch (Throwable t) {
+            failed = true;
+            LOG.error("Wet floor disabled", t);
+        } finally {
+            GlStateManager._glBindVertexArray(0);
+            GlStateManager._glUseProgram(0);
+            for (int unit = 5; unit >= 0; unit--) {
+                GlStateManager._activeTexture(GL13.GL_TEXTURE0 + unit);
+                GlStateManager._bindTexture(0);
+            }
+            BufferRenderer.resetCurrentVertexBuffer();
+            main.beginWrite(true);
+            RenderSystem.polygonOffset(0.0f, 0.0f);
+            RenderSystem.disablePolygonOffset();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.enableBlend();
+            RenderSystem.enableCull();
+        }
+    }
+
+    // ------------------------------------------------------------------ стеклянный пол
+
+    /** Глянцевый стеклянный слой на всём полу: трава, камень, шахты — отражает мир и небо. */
+    static void renderGlass(MinecraftClient mc, Matrix4f viewRot, Matrix4f proj, Vec3d cam, float time,
+                            Vector3f sunWorld, float sunStrength, Vector3f sunColor,
+                            float skyR, float skyG, float skyB, float horR, float horG, float horB,
+                            float envDim, float gloss, int quality) {
+        if (failed || mc.world == null || mc.player == null) return;
+        Framebuffer main = mc.getFramebuffer();
+        if (main == null || main.getDepthAttachment() <= 0) return;
+        int w = main.textureWidth, h = main.textureHeight;
+        if (w <= 0 || h <= 0) return;
+        if (!initialized && !init()) return;
+        int radius = quality == 0 ? 12 : quality == 1 ? 16 : 20;
+        try {
+            rebuildGlassIfNeeded(mc.world, mc.player.getBlockPos(), radius);
+        } catch (Throwable t) {
+            failed = true;
+            LOG.error("Glass floor mesh failed", t);
+            return;
+        }
+        if (glassCount == 0) return;
+        try {
+            if (copy == null) copy = new SimpleFramebuffer(w, h, true);
+            else if (copy.textureWidth != w || copy.textureHeight != h) copy.resize(w, h);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.fbo);
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copy.fbo);
+            GlStateManager._glBlitFrameBuffer(0, 0, w, h, 0, 0, w, h,
+                    GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+            main.beginWrite(true);
+
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(false);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.disableCull();
+            RenderSystem.enablePolygonOffset();
+            RenderSystem.polygonOffset(-1.0f, -6.0f);
+
+            GlStateManager._glUseProgram(program);
+            Matrix4f mv = new Matrix4f(viewRot).translate((float) (glassOX - cam.x), (float) (glassOY - cam.y), (float) (glassOZ - cam.z));
+            Vector3f sunView = new Vector3f(sunWorld);
+            viewRot.transformDirection(sunView).normalize();
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                FloatBuffer m16 = stack.mallocFloat(16);
+                GL20.glUniformMatrix4fv(uMV, false, mv.get(m16));
+                GL20.glUniformMatrix4fv(uProj, false, proj.get(m16));
+                GL20.glUniformMatrix4fv(uInvProj, false, new Matrix4f(proj).invert().get(m16));
+            }
+            GL20.glUniform1i(uMode, 1);
+            GL20.glUniform1f(uGloss, gloss);
+            GL20.glUniform1f(uEnvDim, envDim);
+            GL20.glUniform3f(uOrigin, glassOX, glassOY, glassOZ);
+            GL20.glUniform2f(uScreen, w, h);
+            GL20.glUniform1f(uTime, time);
+            GL20.glUniform3f(uSky, skyR, skyG, skyB);
+            GL20.glUniform3f(uHorizon, horR, horG, horB);
+            GL20.glUniform3f(uSunView, sunView.x, sunView.y, sunView.z);
+            GL20.glUniform3f(uSunColor, sunColor.x * sunStrength, sunColor.y * sunStrength, sunColor.z * sunStrength);
+            GL20.glUniform3f(uCam, (float) cam.x, (float) cam.y, (float) cam.z);
+            GL20.glUniform1f(uRadius, radius);
+            GL20.glUniform1i(uSteps, quality == 0 ? 8 : quality == 1 ? 12 : 18);
+            GL20.glUniform1i(uScene, 0);
+            GL20.glUniform1i(uDepth, 1);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            GlStateManager._bindTexture(copy.getDepthAttachment());
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            GlStateManager._bindTexture(copy.getColorAttachment());
+
+            GlStateManager._glBindVertexArray(glassVao);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, glassCount);
+        } catch (Throwable t) {
+            failed = true;
+            LOG.error("Glass floor disabled", t);
+        } finally {
+            GlStateManager._glBindVertexArray(0);
+            GlStateManager._glUseProgram(0);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            GlStateManager._bindTexture(0);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            GlStateManager._bindTexture(0);
+            BufferRenderer.resetCurrentVertexBuffer();
+            main.beginWrite(true);
+            RenderSystem.polygonOffset(0.0f, 0.0f);
+            RenderSystem.disablePolygonOffset();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.enableBlend();
+            RenderSystem.enableCull();
+        }
+    }
+
+    /** Все полные блоки с открытым верхом в объёме вокруг игрока (на 6 ниже и 5 выше ног). */
+    private static void rebuildGlassIfNeeded(ClientWorld world, BlockPos pp, int radius) {
+        long nowMs = System.currentTimeMillis();
+        int px = pp.getX(), py = pp.getY(), pz = pp.getZ();
+        if (glassWorld == world && glassMeshX != Integer.MIN_VALUE && Math.abs(px - glassMeshX) < 2
+                && Math.abs(pz - glassMeshZ) < 2 && Math.abs(py - glassMeshY) < 2 && nowMs - glassBuiltMs < 1500L) return;
+        glassWorld = world;
+        glassMeshX = px; glassMeshY = py; glassMeshZ = pz;
+        glassBuiltMs = nowMs;
+        glassOX = px; glassOY = py; glassOZ = pz;
+        int yMin = Math.max(world.getBottomY(), py - 7), yMax = Math.min(world.getTopYInclusive() - 1, py + 5);
+        int maxQuads = (2 * radius + 1) * (2 * radius + 1) * 3;
+        FloatBuffer data = MemoryUtil.memAllocFloat(maxQuads * 18);
+        try {
+            BlockPos.Mutable mp = new BlockPos.Mutable(), above = new BlockPos.Mutable();
+            int quads = 0;
+            outer:
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if (dx * dx + dz * dz > radius * radius) continue;
+                    int bx = px + dx, bz = pz + dz;
+                    for (int y = yMin; y <= yMax; y++) {
+                        mp.set(bx, y, bz);
+                        BlockState st = world.getBlockState(mp);
+                        if (st.isAir() || !st.getFluidState().isEmpty() || st.isIn(BlockTags.LEAVES)) continue;
+                        if (!st.isSideSolidFullSquare(world, mp, Direction.UP)) continue;
+                        above.set(bx, y + 1, bz);
+                        BlockState sa = world.getBlockState(above);
+                        if (!sa.getFluidState().isEmpty() || sa.isSideSolidFullSquare(world, above, Direction.DOWN)) continue;
+                        if (quads >= maxQuads) break outer;
+                        float x0 = dx, x1 = dx + 1, z0 = dz, z1 = dz + 1, yy = y + 1 - py;
+                        data.put(x0).put(yy).put(z0).put(x0).put(yy).put(z1).put(x1).put(yy).put(z1);
+                        data.put(x0).put(yy).put(z0).put(x1).put(yy).put(z1).put(x1).put(yy).put(z0);
+                        quads++;
+                    }
+                }
+            }
+            data.flip();
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
+            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_DYNAMIC_DRAW);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            glassCount = quads * 6;
+        } finally {
+            MemoryUtil.memFree(data);
+        }
+    }
+
+    // ------------------------------------------------------------------ сетка пола
+
+    /** Верхние грани открытых небу полных блоков; пересборка при сдвиге на 2 блока или раз в 1.5 с. */
+    private static void rebuildMeshIfNeeded(ClientWorld world, int px, int pz, int radius) {
+        long nowMs = System.currentTimeMillis();
+        if (meshWorld == world && meshX != Integer.MIN_VALUE && Math.abs(px - meshX) < 2 && Math.abs(pz - meshZ) < 2
+                && nowMs - meshBuiltMs < 1500L) return;
+        meshWorld = world;
+        meshX = px;
+        meshZ = pz;
+        meshBuiltMs = nowMs;
+        originX = px;
+        originZ = pz;
+        originY = world.getTopY(Heightmap.Type.MOTION_BLOCKING, px, pz);
+
+        // Высоты в квадрате на блок шире радиуса: по ним и сетка пола, и карта перепадов для луж
+        int er = radius + 1, size = 2 * er + 1, g = size + 2;
+        int[] tops = new int[g * g];
+        byte[] kind = new byte[g * g]; // 1 — ровный пол, 2 — вода/лава, 0 — прочее (ступень, плита, листва)
+        BlockPos.Mutable mp = new BlockPos.Mutable();
+        for (int j = 0; j < g; j++) {
+            for (int i = 0; i < g; i++) {
+                int bx = px - er - 1 + i, bz = pz - er - 1 + j;
+                int top = world.getTopY(Heightmap.Type.MOTION_BLOCKING, bx, bz);
+                tops[j * g + i] = top;
+                if (top <= world.getBottomY()) continue;
+                mp.set(bx, top - 1, bz);
+                BlockState st = world.getBlockState(mp);
+                if (!st.getFluidState().isEmpty()) kind[j * g + i] = 2;
+                else if (!st.isAir() && !st.isIn(BlockTags.LEAVES) && st.isSideSolidFullSquare(world, mp, Direction.UP)) kind[j * g + i] = 1;
+            }
+        }
+
+        int maxQuads = (2 * radius + 1) * (2 * radius + 1);
+        FloatBuffer data = MemoryUtil.memAllocFloat(maxQuads * 18);
+        ByteBuffer edges = MemoryUtil.memAlloc(size * size * 4);
+        try {
+            int quads = 0;
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    if (dx * dx + dz * dz > radius * radius) continue;
+                    int k = (dz + er + 1) * g + (dx + er + 1);
+                    if (kind[k] != 1) continue;
+                    float x0 = dx, x1 = dx + 1, z0 = dz, z1 = dz + 1, y = tops[k] - originY;
+                    data.put(x0).put(y).put(z0).put(x0).put(y).put(z1).put(x1).put(y).put(z1);
+                    data.put(x0).put(y).put(z0).put(x1).put(y).put(z1).put(x1).put(y).put(z0);
+                    quads++;
+                }
+            }
+            data.flip();
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_DYNAMIC_DRAW);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            vertexCount = quads * 6;
+
+            // Перепады: для каждой стороны блока — ниже (вода стекает), вровень или стенка (вода копится)
+            int[][] nb = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}; // запад, восток, север, юг
+            for (int j = 0; j < size; j++) {
+                for (int i = 0; i < size; i++) {
+                    int k = (j + 1) * g + (i + 1);
+                    int h = tops[k];
+                    for (int[] d : nb) {
+                        int kn = k + d[1] * g + d[0];
+                        int hn = tops[kn];
+                        int code;
+                        if (kind[kn] == 2 || hn < h) code = 255;
+                        else if (hn > h) code = 0;
+                        else code = kind[kn] == 1 ? 128 : 255;
+                        edges.put((byte) code);
+                    }
+                }
+            }
+            edges.flip();
+            edgeX0 = px - er;
+            edgeZ0 = pz - er;
+            edgeSize = size;
+            GlStateManager._bindTexture(edgeTex);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 1);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, edges);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
+            GlStateManager._bindTexture(0);
+        } finally {
+            MemoryUtil.memFree(data);
+            MemoryUtil.memFree(edges);
+        }
+    }
+
+    // ------------------------------------------------------------------ маска луж
+
+    /** Форма луж привязана к миру; пересчёт, только когда игрок отошёл от центра маски на 6+ блоков. */
+    private static void rebuildMaskIfNeeded(int px, int pz, int radius) {
+        if (maskX != Integer.MIN_VALUE && Math.abs(px - maskX) < 6 && Math.abs(pz - maskZ) < 6 && maskBlocks >= 2 * radius + 16) return;
+        maskX = px;
+        maskZ = pz;
+        maskBlocks = 2 * radius + 16;
+        maskX0 = px - maskBlocks / 2;
+        maskZ0 = pz - maskBlocks / 2;
+        int res = maskBlocks * MASK_RES;
+        ByteBuffer buf = MemoryUtil.memAlloc(res * res);
+        try {
+            for (int j = 0; j < res; j++) {
+                float z = maskZ0 + (j + 0.5f) / MASK_RES;
+                for (int i = 0; i < res; i++) {
+                    float x = maskX0 + (i + 0.5f) / MASK_RES;
+                    float n = fbm(x * 0.17f, z * 0.17f) + (vnoise(x * 1.9f, z * 1.9f) - 0.5f) * 0.07f;
+                    buf.put((byte) Math.round(Math.max(0f, Math.min(1f, n)) * 255f));
+                }
+            }
+            buf.flip();
+            uploadR8(maskTex, buf, res, false);
+        } finally {
+            MemoryUtil.memFree(buf);
+        }
+    }
+
+    private static void uploadR8(int tex, ByteBuffer data, int res, boolean clear) {
+        if (clear) {
+            data.clear();
+            for (int i = 0; i < res * res; i++) data.put((byte) 0);
+            data.flip();
+        }
+        GlStateManager._bindTexture(tex);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 1);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_R8, res, res, 0, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, data);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
+        GlStateManager._bindTexture(0);
+    }
+
+    // ------------------------------------------------------------------ карта отпечатков
+
+    /** Отпечатки подошв рисуются на процессоре в карту 16×16 блоков вокруг игрока — шейдеру один выбор текстуры. */
+    private static void rebuildFootIfNeeded(int px, int pz, float[] foot, int footN) {
+        long sig = footN;
+        for (int i = 0; i < footN; i++) sig = sig * 31 + Float.floatToIntBits(foot[i * 4]) + Float.floatToIntBits(foot[i * 4 + 1]) * 7L;
+        long nowMs = System.currentTimeMillis();
+        int x0 = px - FOOT_BLOCKS / 2, z0 = pz - FOOT_BLOCKS / 2;
+        boolean moved = Math.abs(x0 - footX0) >= 3 || Math.abs(z0 - footZ0) >= 3;
+        if (!moved && sig == footSig && (footN == 0 || nowMs - footBuiltMs < 250L)) return;
+        if (moved) { footX0 = x0; footZ0 = z0; }
+        footSig = sig;
+        footBuiltMs = nowMs;
+        ByteBuffer b = footBuf;
+        for (int i = 0; i < FOOT_RES * FOOT_RES; i++) b.put(i, (byte) 0);
+        float tpb = FOOT_RES / (float) FOOT_BLOCKS;
+        for (int n = 0; n < footN; n++) {
+            float fx = foot[n * 4], fz = foot[n * 4 + 1], yaw = foot[n * 4 + 2], wgt = foot[n * 4 + 3];
+            float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+            int cx = Math.round((fx - footX0) * tpb), cz = Math.round((fz - footZ0) * tpb);
+            int r = (int) Math.ceil(0.28f * tpb);
+            for (int j = Math.max(1, cz - r); j <= Math.min(FOOT_RES - 2, cz + r); j++) {
+                for (int i = Math.max(1, cx - r); i <= Math.min(FOOT_RES - 2, cx + r); i++) {
+                    float dx = footX0 + (i + 0.5f) / tpb - fx, dz = footZ0 + (j + 0.5f) / tpb - fz;
+                    float lf = dx * -s + dz * c, ls = dx * c + dz * s;
+                    float toe = len((lf - 0.05f) / 0.115f, ls / 0.062f);
+                    float heel = len((lf + 0.115f) / 0.055f, ls / 0.05f);
+                    float t = Math.min(toe, heel);
+                    float v = t <= 0.7f ? 1f : t >= 1f ? 0f : 1f - smoothstep((t - 0.7f) / 0.3f);
+                    v *= wgt;
+                    if (v <= 0f) continue;
+                    int idx = j * FOOT_RES + i;
+                    int old = b.get(idx) & 0xFF;
+                    int nv = Math.round(v * 255f);
+                    if (nv > old) b.put(idx, (byte) nv);
+                }
+            }
+        }
+        b.position(0).limit(FOOT_RES * FOOT_RES);
+        uploadR8(footTex, b, FOOT_RES, false);
+    }
+
+    private static float len(float x, float y) {
+        return (float) Math.sqrt(x * x + y * y);
+    }
+
+    private static float smoothstep(float t) {
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float hash(float x, float y) {
+        float a = fract(x * 0.1031f), b = fract(y * 0.1031f), c = fract(x * 0.1031f);
+        float d = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
+        a += d; b += d; c += d;
+        return fract((a + b) * c);
+    }
+
+    private static float fract(float v) {
+        return v - (float) Math.floor(v);
+    }
+
+    private static float vnoise(float x, float y) {
+        float ix = (float) Math.floor(x), iy = (float) Math.floor(y);
+        float fx = x - ix, fy = y - iy;
+        float ux = fx * fx * (3f - 2f * fx), uy = fy * fy * (3f - 2f * fy);
+        float a = hash(ix, iy), b = hash(ix + 1f, iy), c = hash(ix, iy + 1f), d = hash(ix + 1f, iy + 1f);
+        float top = a + (b - a) * ux, bot = c + (d - c) * ux;
+        return top + (bot - top) * uy;
+    }
+
+    private static float fbm(float x, float y) {
+        float s = 0f, amp = 0.5f;
+        for (int i = 0; i < 4; i++) {
+            s += amp * vnoise(x, y);
+            x = x * 2.03f + 17.1f;
+            y = y * 2.03f + 9.7f;
+            amp *= 0.5f;
+        }
+        return s / 0.9375f;
+    }
+
+    // ------------------------------------------------------------------ инициализация
+
+    private static boolean init() {
+        initialized = true;
+        try {
+            program = link(VERT, FRAG, true);
+            rippleProgram = link(RIPPLE_VERT, RIPPLE_FRAG, false);
+            if (program == 0 || rippleProgram == 0) { failed = true; return false; }
+            uMV = loc("uMV"); uProj = loc("uProj"); uOrigin = loc("uOrigin"); uInvProj = loc("uInvProj");
+            uScreen = loc("uScreen"); uTime = loc("uTime"); uWet = loc("uWet"); uRain = loc("uRain");
+            uSky = loc("uSky"); uHorizon = loc("uHorizon"); uSunView = loc("uSunView"); uSunColor = loc("uSunColor");
+            uFlash = loc("uFlash"); uCam = loc("uCam"); uRadius = loc("uRadius"); uSteps = loc("uSteps");
+            uFootMap = loc("uFootMap"); uFootRect = loc("uFootRect"); uStep = loc("uStep"); uStepN = loc("uStepN");
+            uStepBox = loc("uStepBox");
+            uScene = loc("uScene"); uDepth = loc("uDepth"); uMask = loc("uMask"); uRipple = loc("uRipple");
+            uMaskRect = loc("uMaskRect");
+            uMode = loc("uMode"); uGloss = loc("uGloss"); uEnvDim = loc("uEnvDim");
+            rippleTime = GL20.glGetUniformLocation(rippleProgram, "uTime");
+            rippleDensity = GL20.glGetUniformLocation(rippleProgram, "uDensity");
+            rippleWind = GL20.glGetUniformLocation(rippleProgram, "uWind");
+            uEdge = loc("uEdge"); uEdgeRect = loc("uEdgeRect");
+
+            vao = GL30.glGenVertexArrays();
+            vbo = GL15.glGenBuffers();
+            GlStateManager._glBindVertexArray(vao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
+            GL20.glEnableVertexAttribArray(0);
+            GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, 12, 0L);
+            GlStateManager._glBindVertexArray(0);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            emptyVao = GL30.glGenVertexArrays();
+            glassVao = GL30.glGenVertexArrays();
+            glassVbo = GL15.glGenBuffers();
+            GlStateManager._glBindVertexArray(glassVao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
+            GL20.glEnableVertexAttribArray(0);
+            GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, 12, 0L);
+            GlStateManager._glBindVertexArray(0);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+
+            maskTex = GL11.glGenTextures();
+            GlStateManager._bindTexture(maskTex);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+
+            edgeTex = GL11.glGenTextures();
+            GlStateManager._bindTexture(edgeTex);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+
+            footTex = GL11.glGenTextures();
+            GlStateManager._bindTexture(footTex);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            footBuf = MemoryUtil.memAlloc(FOOT_RES * FOOT_RES);
+            footX0 = Integer.MIN_VALUE / 4;
+            uploadR8(footTex, footBuf, FOOT_RES, true);
+
+            rippleTex = GL11.glGenTextures();
+            GlStateManager._bindTexture(rippleTex);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA16F, RIPPLE_RES, RIPPLE_RES, 0, GL11.GL_RGBA, GL11.GL_FLOAT, (ByteBuffer) null);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            GlStateManager._bindTexture(0);
+            rippleFbo = GL30.glGenFramebuffers();
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, rippleFbo);
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, rippleTex, 0);
+            int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+            MinecraftClient.getInstance().getFramebuffer().beginWrite(true);
+            if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                LOG.error("Ripple framebuffer incomplete: {}", status);
+                failed = true;
+                return false;
+            }
+            BufferRenderer.resetCurrentVertexBuffer();
+            return true;
+        } catch (Throwable t) {
+            LOG.error("Wet floor init failed", t);
+            failed = true;
+            return false;
+        }
+    }
+
+    private static int loc(String name) {
+        return GL20.glGetUniformLocation(program, name);
+    }
+
+    private static int link(String vsSrc, String fsSrc, boolean floorAttrib) {
+        int vs = compile(GL20.GL_VERTEX_SHADER, vsSrc);
+        int fs = compile(GL20.GL_FRAGMENT_SHADER, fsSrc);
+        if (vs == 0 || fs == 0) return 0;
+        int p = GL20.glCreateProgram();
+        GL20.glAttachShader(p, vs);
+        GL20.glAttachShader(p, fs);
+        if (floorAttrib) GL20.glBindAttribLocation(p, 0, "aPos");
+        GL20.glLinkProgram(p);
+        GL20.glDeleteShader(vs);
+        GL20.glDeleteShader(fs);
+        if (GL20.glGetProgrami(p, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            LOG.error("Wet floor link failed: {}", GL20.glGetProgramInfoLog(p));
+            GL20.glDeleteProgram(p);
+            return 0;
+        }
+        return p;
+    }
+
+    private static int compile(int type, String src) {
+        int id = GL20.glCreateShader(type);
+        GL20.glShaderSource(id, src);
+        GL20.glCompileShader(id);
+        if (GL20.glGetShaderi(id, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
+            LOG.error("Wet floor shader compile failed: {}", GL20.glGetShaderInfoLog(id));
+            GL20.glDeleteShader(id);
+            return 0;
+        }
+        return id;
+    }
+}

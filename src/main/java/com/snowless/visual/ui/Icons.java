@@ -714,24 +714,78 @@ public final class Icons {
                                        float t, float alpha) {
         if (alpha <= 0.01f) return;
         Pen p = new Pen(ctx, cx, cy, s, main, alpha);
-        if (style == 0) { // Светлячки: мягкий ореол и горячая точка, плавают и мерцают
-            float[][] spots = {{-0.48f, -0.30f, 1.0f}, {0.40f, -0.45f, 0.7f}, {0.05f, 0.42f, 0.85f}, {0.55f, 0.30f, 0.55f}, {-0.40f, 0.55f, 0.6f}};
-            for (int i = 0; i < spots.length; i++) {
-                float x = spots[i][0] + (float) Math.sin(t * 0.7f + i * 2.1f) * 0.08f;
-                float y = spots[i][1] + (float) Math.cos(t * 0.6f + i * 1.3f) * 0.08f;
-                float k = spots[i][2] * (0.65f + 0.35f * (float) Math.sin(t * 1.6f + i * 1.9f));
-                p.color(GlassUi.applyAlpha(main, 0.16f * k)); p.disc(x, y, 0.30f * spots[i][2]);
-                p.color(GlassUi.applyAlpha(main, 0.40f * k)); p.disc(x, y, 0.13f * spots[i][2]);
-                p.color(GlassUi.applyAlpha(light, k)); p.disc(x, y, 0.05f * spots[i][2]);
+        if (style == 0) { // Медузы: купол пульсирует, щупальца колышутся
+            float c = (float) Math.pow(0.5 + 0.5 * Math.cos(t * 2.4f), 3);
+            float bob = (float) Math.sin(t * 2.4f) * 0.05f;
+            float rx = 0.46f * (1f - 0.15f * c), ry = 0.36f * (0.8f + 0.2f * c), jy = -0.18f + bob;
+            p.color(GlassUi.applyAlpha(main, 0.22f)); p.ellipse(0f, jy, rx * 1.25f, ry * 1.25f, 0f);
+            p.color(GlassUi.applyAlpha(main, 0.55f));
+            int seg = 14;
+            float[] dome = new float[(seg + 1) * 2];
+            for (int i = 0; i <= seg; i++) {
+                double a = Math.PI + Math.PI * i / seg;
+                dome[i * 2] = (float) Math.cos(a) * rx; dome[i * 2 + 1] = jy + (float) Math.sin(a) * ry;
             }
-        } else { // Снегопад: хлопья разной глубины медленно падают
-            for (int i = 0; i < 9; i++) {
-                float depth = 0.35f + 0.65f * ((i * 37) % 9) / 8f;
-                float y = ((t * (0.10f + 0.10f * depth) + i * 0.29f) % 1f) * 2.2f - 1.1f;
-                float x = -0.8f + 1.6f * ((i * 0.37f) % 1f) + (float) Math.sin(t * 0.9f + i) * 0.06f;
-                float fade = Math.min(1f, Math.min(y + 1.1f, 1.1f - y) * 4f);
-                p.color(GlassUi.applyAlpha(light, 0.25f * fade)); p.disc(x, y, 0.09f * depth + 0.03f);
-                p.color(GlassUi.applyAlpha(0xFFFFFFFF, 0.85f * fade * depth)); p.disc(x, y, 0.035f * depth + 0.012f);
+            p.polyline(0.07f, false, dome);
+            p.color(GlassUi.applyAlpha(light, 0.9f)); p.line(-rx, jy, rx, jy, 0.06f);
+            for (int k = 0; k < 5; k++) {
+                float x0 = -rx * 0.8f + k * rx * 0.4f;
+                float[] tl = new float[14];
+                for (int j = 0; j < 7; j++) {
+                    float s2 = j / 6f;
+                    tl[j * 2] = x0 + (float) Math.sin(t * 2.2f - s2 * 4.5f + k * 1.7f) * 0.09f * s2;
+                    tl[j * 2 + 1] = jy + s2 * (0.85f - 0.15f * c);
+                }
+                p.color(GlassUi.applyAlpha(main, 0.8f)); p.taper(tl, 0.05f, 0.01f, 1f, 0f);
+            }
+        } else if (style == 1) { // Духи: огонёк по петле со шлейфом
+            int n = 18;
+            float[] tr = new float[n * 2];
+            for (int k = 0; k < n; k++) {
+                float tt = t * 1.4f - k * 0.09f;
+                tr[k * 2] = (float) (Math.sin(tt) * 0.62f);
+                tr[k * 2 + 1] = (float) (Math.sin(tt * 2f) * 0.38f);
+            }
+            p.color(GlassUi.applyAlpha(main, 0.75f)); p.taper(tr, 0.16f, 0f, 1f, 0f);
+            p.color(GlassUi.applyAlpha(light, 0.9f)); p.taper(tr, 0.06f, 0f, 1f, 0f);
+            p.color(GlassUi.applyAlpha(main, 0.25f)); p.disc(tr[0], tr[1], 0.26f);
+            p.color(GlassUi.applyAlpha(0xFFFFFFFF, 1f)); p.disc(tr[0], tr[1], 0.07f);
+        } else if (style == 2) { // Созвездия: линии прочерчиваются между звёздами
+            float[][] st = {{-0.62f, 0.35f}, {-0.25f, -0.05f}, {0.12f, 0.12f}, {0.42f, -0.38f}, {0.66f, 0.05f}, {0.05f, 0.58f}};
+            int[][] ln = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {2, 5}};
+            float cyc = (t * 0.5f) % 4f;
+            for (int k = 0; k < ln.length; k++) {
+                float pr = Math.max(0f, Math.min(1f, (cyc - 0.4f * k) / 0.5f));
+                if (pr <= 0f) continue;
+                float[] a = st[ln[k][0]], b2 = st[ln[k][1]];
+                float ex = a[0] + (b2[0] - a[0]) * pr, ey = a[1] + (b2[1] - a[1]) * pr;
+                p.color(GlassUi.applyAlpha(main, 0.6f)); p.line(a[0], a[1], ex, ey, 0.03f);
+            }
+            for (int i = 0; i < st.length; i++) {
+                float tw = 0.6f + 0.4f * (float) Math.sin(t * 3.1f + i * 2.3f);
+                float r = 0.13f * tw;
+                p.color(GlassUi.applyAlpha(light, 0.9f));
+                p.tri(st[i][0] - r, st[i][1], st[i][0], st[i][1] - 0.025f, st[i][0] + r, st[i][1]);
+                p.tri(st[i][0] - r, st[i][1], st[i][0], st[i][1] + 0.025f, st[i][0] + r, st[i][1]);
+                p.tri(st[i][0], st[i][1] - r, st[i][0] - 0.025f, st[i][1], st[i][0], st[i][1] + r);
+                p.tri(st[i][0], st[i][1] - r, st[i][0] + 0.025f, st[i][1], st[i][0], st[i][1] + r);
+                p.color(GlassUi.applyAlpha(0xFFFFFFFF, 1f)); p.disc(st[i][0], st[i][1], 0.035f);
+            }
+        } else { // Пух: зонтик одуванчика плывёт и вращается
+            for (int q = 0; q < 2; q++) {
+                float ox = q == 0 ? -0.22f : 0.42f, oy = q == 0 ? 0.05f : -0.45f, sc = q == 0 ? 1f : 0.55f;
+                ox += (float) Math.sin(t * 0.8f + q * 2f) * 0.08f;
+                oy += (float) Math.sin(t * 1.1f + q) * 0.06f;
+                float tilt = (float) Math.sin(t * 0.9f + q) * 0.25f;
+                float tx = ox + (float) Math.sin(tilt) * 0.42f * sc, ty = oy - (float) Math.cos(tilt) * 0.42f * sc;
+                p.color(GlassUi.applyAlpha(0xFFB49A78, 0.9f)); p.line(ox, oy + 0.18f * sc, ox, oy, 0.05f * sc);
+                p.color(GlassUi.applyAlpha(0xFFFFFFFF, 0.7f)); p.line(ox, oy, tx, ty, 0.02f * sc);
+                for (int k = 0; k < 9; k++) {
+                    double a = tilt - Math.PI / 2 + (k - 4) * 0.36 + Math.sin(t * 1.3 + k) * 0.03;
+                    float hx = tx + (float) Math.cos(a) * 0.36f * sc, hy = ty + (float) Math.sin(a) * 0.36f * sc;
+                    p.color(GlassUi.applyAlpha(light, 0.75f)); p.line(tx, ty, hx, hy, 0.022f * sc);
+                    p.color(GlassUi.applyAlpha(0xFFFFFFFF, 0.8f)); p.disc(hx, hy, 0.03f * sc);
+                }
             }
         }
         p.end();

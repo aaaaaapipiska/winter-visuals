@@ -27,6 +27,7 @@ import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.LightType;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -60,27 +61,10 @@ public final class WeatherRenderer {
         float size, phase, spin, flutter;
     }
 
-    private static final class Puddle {
-        double x, y, z;      // центр
-        float r;             // радиус
-        float a1, a2, a3;    // форма края
-        float seed;
-    }
-
-    private static final class Ripple {
-        double x, y, z;
-        float born, size;
-    }
-
     private static final class Footprint {
         double x, y, z;
         float yaw, born;
         boolean snow, left;
-    }
-
-    private static final class Splash {
-        double x, y, z;
-        float born, size;
     }
 
     /** Молния: ломаная из отрезков (основной канал и ветви), несколько вспышек подряд. */
@@ -96,36 +80,24 @@ public final class WeatherRenderer {
         float at, volume, pitch;
     }
 
-    private static final class ScreenFlake {
-        float x, y, size, rot, born, hold, melt;
-        int arms;
-        float branch;
-    }
-
-    private static final class ScreenDrop {
-        float x, y, x0, y0, r, born, slideAt, speed, wob;
-    }
-
     private static final List<Drop> DROPS = new ArrayList<>();
-    private static final List<Puddle> PUDDLES = new ArrayList<>();
-    private static final List<Ripple> RIPPLES = new ArrayList<>();
     private static final List<Footprint> FOOTPRINTS = new ArrayList<>();
-    private static final List<Splash> SPLASHES = new ArrayList<>();
     private static final List<Bolt> BOLTS = new ArrayList<>();
     private static final List<Thunder> THUNDER = new ArrayList<>();
-    private static final List<ScreenFlake> SCREEN_FLAKES = new ArrayList<>();
-    private static final List<ScreenDrop> SCREEN_DROPS = new ArrayList<>();
+    /** Шаги по лужам: x, z, время, сила — круги на воде считает шейдер пола. */
+    private static final float[] STEP_DATA = new float[WetFloorRenderer.MAX_STEPS * 4];
+    private static int stepHead = 0, stepCount = 0;
+    private static final float[] FOOT_DATA = new float[WetFloorRenderer.MAX_FOOT * 4];
 
     private static Object lastWorldRef = null;
     private static int lastMode = -1;
     private static double lastStepX = Double.NaN, lastStepZ = Double.NaN;
     private static boolean leftFoot = false;
     private static float nextBoltAt = -1f;
-    private static int puddleScanX = Integer.MIN_VALUE, puddleScanZ = Integer.MIN_VALUE, puddleScanAge = 0;
     /** Намокание мира 0..1: лужи растут под дождём и высыхают после. */
     private static float wetness = 0f;
     private static boolean underSky = false, sunVisible = false;
-    private static float sunFlare = 0f, screenSpawnAcc = 0f;
+    private static float sunFlare = 0f;
     private static long lastHudNanos = System.nanoTime();
 
     private WeatherRenderer() {}
@@ -175,20 +147,16 @@ public final class WeatherRenderer {
         boolean rain = mode == 1 || mode == 3, snow = mode == 2;
 
         underSky = player.getY() + 1.5 >= world.getTopY(Heightmap.Type.MOTION_BLOCKING, player.getBlockX(), player.getBlockZ());
-        // Намокание: ~25 с до полных луж, ~40 с на высыхание
-        wetness = MathHelper.clamp(wetness + (rain ? 0.05f / 25f * 20f / 20f : -0.05f / 40f * 20f / 20f), 0f, 1f);
+        // Намокание: ~12 с до полных луж, ~35 с на высыхание после дождя
+        boolean wetOn = rain && cfg.weatherPuddles;
+        wetness = MathHelper.clamp(wetness + (wetOn ? 1f / (12f * 20f) : -1f / (35f * 20f)), 0f, 1f);
+        if (!cfg.weatherPuddles) wetness = 0f;
 
-        RIPPLES.removeIf(r -> age(now, r.born) > 0.7f);
-        SPLASHES.removeIf(s -> age(now, s.born) > 0.35f);
         FOOTPRINTS.removeIf(f -> age(now, f.born) > (f.snow ? 14f : 9f));
         BOLTS.removeIf(b -> age(now, b.born) > 1.2f);
-        SCREEN_FLAKES.removeIf(f -> age(now, f.born) > f.hold + f.melt);
-        SCREEN_DROPS.removeIf(d -> d.y > 1.08f || age(now, d.born) > 9f);
 
         tickPrecipitation(client, cfg, mode, now);
-        if (cfg.weatherPuddles && (wetness > 0.01f)) tickPuddles(world, player, cfg, rain, now);
-        else PUDDLES.clear();
-        if (cfg.snowFootprints) tickFootprints(world, player, snow, rain, now);
+        if (cfg.snowFootprints || wetness > 0.2f) tickFootprints(world, player, snow, rain, now, cfg.snowFootprints);
         if (mode == 3) tickStorm(client, cfg, now);
         tickThunder(player, now);
         tickSun(client, mode);
@@ -219,12 +187,6 @@ public final class WeatherRenderer {
             if (dx * dx + dz * dz > 24 * 24 || d.y < c.y - 12) { it.remove(); continue; }
             int top = world.getTopY(Heightmap.Type.MOTION_BLOCKING, MathHelper.floor(d.x), MathHelper.floor(d.z));
             if (d.y <= top) {
-                // Капля упала: брызги только рядом — дальше их всё равно не видно
-                if (!snow && dx * dx + dz * dz < 10 * 10 && SPLASHES.size() < 50 && RANDOM.nextFloat() < 0.45f) {
-                    Splash s = new Splash();
-                    s.x = d.x; s.y = top + 0.02; s.z = d.z; s.born = now; s.size = 0.10f + RANDOM.nextFloat() * 0.10f;
-                    SPLASHES.add(s);
-                }
                 it.remove();
             }
         }
@@ -260,76 +222,11 @@ public final class WeatherRenderer {
 
     // ---------------------------------------------------------------- лужи
 
-    private static int hash(int x, int z) {
-        int h = x * 374761393 + z * 668265263;
-        h = (h ^ (h >>> 13)) * 1274126177;
-        return h ^ (h >>> 16);
-    }
-
-    /** Гладкий шум по клеткам 4×4 блока — лужи собираются в пятна, а не рябят по одному блоку. */
-    private static float valueNoise(float x, float z) {
-        int x0 = MathHelper.floor(x), z0 = MathHelper.floor(z);
-        float fx = x - x0, fz = z - z0;
-        fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
-        float a = (hash(x0, z0) & 1023) / 1023f, b = (hash(x0 + 1, z0) & 1023) / 1023f;
-        float c = (hash(x0, z0 + 1) & 1023) / 1023f, d = (hash(x0 + 1, z0 + 1) & 1023) / 1023f;
-        return MathHelper.lerp(fz, MathHelper.lerp(fx, a, b), MathHelper.lerp(fx, c, d));
-    }
-
-    private static void tickPuddles(ClientWorld world, ClientPlayerEntity player, SnowlessConfig cfg, boolean raining, float now) {
-        int px = player.getBlockX(), pz = player.getBlockZ();
-        // Пересчёт раскладки — при переходе на 2+ блока или раз в секунду (рост луж)
-        if (Math.abs(px - puddleScanX) >= 2 || Math.abs(pz - puddleScanZ) >= 2 || ++puddleScanAge >= 20) {
-            puddleScanX = px; puddleScanZ = pz; puddleScanAge = 0;
-            PUDDLES.clear();
-            float thr = 0.70f - 0.16f * wetness * Math.min(1.2f, cfg.getWeatherIntensity());
-            BlockPos.Mutable mp = new BlockPos.Mutable();
-            for (int dx = -16; dx <= 16; dx++) {
-                for (int dz = -16; dz <= 16; dz++) {
-                    if (dx * dx + dz * dz > 16 * 16) continue;
-                    int bx = px + dx, bz = pz + dz;
-                    float n = valueNoise(bx / 4.2f, bz / 4.2f) * 0.8f + ((hash(bx, bz) & 255) / 255f) * 0.2f;
-                    if (n < thr) continue;
-                    int top = world.getTopY(Heightmap.Type.MOTION_BLOCKING, bx, bz);
-                    mp.set(bx, top - 1, bz);
-                    BlockState st = world.getBlockState(mp);
-                    if (st.isAir() || st.isIn(BlockTags.LEAVES) || !st.getFluidState().isEmpty()) continue;
-                    if (!st.isSideSolidFullSquare(world, mp, Direction.UP)) continue;
-                    Puddle p = new Puddle();
-                    int h = hash(bx * 31, bz * 17);
-                    p.x = bx + 0.5 + ((h & 63) / 63f - 0.5f) * 0.25f;
-                    p.z = bz + 0.5 + (((h >> 6) & 63) / 63f - 0.5f) * 0.25f;
-                    p.y = top + 0.012;
-                    // Чем глубже «впадина» шума, тем шире лужа; соседние сливаются в одну
-                    p.r = (0.42f + 0.55f * MathHelper.clamp((n - thr) / 0.18f, 0f, 1f)) * (0.55f + 0.45f * wetness);
-                    p.a1 = ((h >> 12) & 255) / 255f * 6.283f;
-                    p.a2 = ((h >> 20) & 255) / 255f * 6.283f;
-                    p.a3 = ((h >> 4) & 255) / 255f * 6.283f;
-                    p.seed = (h & 1023) / 1023f;
-                    PUDDLES.add(p);
-                }
-            }
-        }
-        // Рябь от капель — только на ближних лужах (дальше её не видно)
-        if (raining) {
-            for (Puddle p : PUDDLES) {
-                double dx = p.x - player.getX(), dz = p.z - player.getZ();
-                if (dx * dx + dz * dz > 9 * 9) continue;
-                if (RANDOM.nextFloat() < 0.18f * cfg.getWeatherIntensity() && RIPPLES.size() < 70) {
-                    Ripple r = new Ripple();
-                    float a = RANDOM.nextFloat() * 6.283f, d = (float) Math.sqrt(RANDOM.nextFloat()) * p.r * 0.75f;
-                    r.x = p.x + MathHelper.cos(a) * d; r.z = p.z + MathHelper.sin(a) * d; r.y = p.y + 0.003;
-                    r.born = now; r.size = 0.12f + RANDOM.nextFloat() * 0.12f;
-                    RIPPLES.add(r);
-                }
-            }
-        }
-    }
-
     // ---------------------------------------------------------------- следы
 
-    private static void tickFootprints(ClientWorld world, ClientPlayerEntity player, boolean snow, boolean rain, float now) {
-        boolean wet = rain && wetness > 0.25f;
+    private static void tickFootprints(ClientWorld world, ClientPlayerEntity player, boolean snow, boolean rain, float now,
+                                       boolean prints) {
+        boolean wet = wetness > 0.2f;
         if ((!snow && !wet) || !player.isOnGround() || player.isTouchingWater()) {
             lastStepX = Double.NaN;
             return;
@@ -350,6 +247,15 @@ public final class WeatherRenderer {
         f.z = player.getZ() + MathHelper.sin(yaw) * side;
         f.y = player.getY() + 0.014;
         f.yaw = yaw; f.born = now; f.snow = snow; f.left = leftFoot;
+        // Шаг по мокрому — круги по воде (видны только там, где под ногой лужа)
+        if (!snow) {
+            int k = stepHead * 4;
+            STEP_DATA[k] = (float) f.x; STEP_DATA[k + 1] = (float) f.z; STEP_DATA[k + 2] = now;
+            STEP_DATA[k + 3] = player.isSprinting() ? 1.3f : 1f;
+            stepHead = (stepHead + 1) % WetFloorRenderer.MAX_STEPS;
+            stepCount = Math.min(WetFloorRenderer.MAX_STEPS, stepCount + 1);
+        }
+        if (!prints) return;
         FOOTPRINTS.add(f);
         if (FOOTPRINTS.size() > 80) FOOTPRINTS.remove(0);
     }
@@ -470,7 +376,7 @@ public final class WeatherRenderer {
         MatrixStack matrices = context.matrixStack();
         if (matrices == null) return;
         int mode = cfg.weatherEnabled ? cfg.getWeatherMode() : 0;
-        boolean anything = !DROPS.isEmpty() || !PUDDLES.isEmpty() || !FOOTPRINTS.isEmpty() || !BOLTS.isEmpty();
+        boolean anything = !DROPS.isEmpty() || wetness > 0.005f || !FOOTPRINTS.isEmpty() || !BOLTS.isEmpty();
         if (!anything) return;
 
         Vec3d cam = context.camera().getPos();
@@ -492,11 +398,9 @@ public final class WeatherRenderer {
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-            // 1. Лужи, рябь, следы — на земле, под осадками
+            // Следы на снегу (мокрый пол рисует renderFloors раньше)
             BufferBuilder ground = begin();
-            boolean g = drawPuddles(ground, m, mc.world, cam, td, now);
-            g |= drawFootprints(ground, m, cam, now);
-            finish(ground, g);
+            finish(ground, drawFootprints(ground, m, cam, now));
 
             // 2. Осадки и брызги
             if (mode == 2) {
@@ -504,9 +408,7 @@ public final class WeatherRenderer {
                 finish(buf, drawSnow(buf, m, cam, right, up, fwd, td, now));
             } else if (mode == 1 || mode == 3) {
                 BufferBuilder buf = begin();
-                boolean any = drawRain(buf, m, cam, fwd, td);
-                any |= drawSplashes(buf, m, cam, now);
-                finish(buf, any);
+                finish(buf, drawRain(buf, m, cam, fwd, td));
             }
 
             // 3. Молнии — свет, складываются с небом
@@ -537,83 +439,83 @@ public final class WeatherRenderer {
 
     // ---------------------------------------------------------------- лужи
 
-    /**
-     * Лужа — тёмная гладь, в которой отражается небо: под косым углом отражение сильнее (Френель),
-     * сверху видно тёмное «дно». Блик солнца или луны там, где он должен отразиться в глаз, и вспышки
-     * молний. Края мягкие, форма неровная.
-     */
-    private static boolean drawPuddles(BufferBuilder buf, Matrix4f m, ClientWorld world, Vec3d cam, float td, float now) {
-        if (PUDDLES.isEmpty() || wetness < 0.01f) return false;
+    // ---------------------------------------------------------------- пол
+
+    private static float glassEnv = 1f;
+
+    /** Пол: стеклянный слой (если включён) или мокрый пол с лужами в дождь. Вызывается до частиц. */
+    public static void renderFloors(WorldRenderContext context) {
+        SnowlessConfig cfg = SnowlessClient.CONFIG;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (cfg == null || mc.world == null || mc.player == null) return;
+        boolean glass = cfg.glassFloor;
+        if (!glass && wetness <= 0.005f) return;
+        MatrixStack matrices = context.matrixStack();
+        if (matrices == null) return;
+        int mode = cfg.weatherEnabled ? cfg.getWeatherMode() : 0;
+        Vec3d cam = context.camera().getPos();
+        float td = context.tickCounter().getTickDelta(false);
+        Fog prevFog = RenderSystem.getShaderFog();
+        try {
+            renderFloorShader(mc, cfg, matrices.peek().getPositionMatrix(), cam, td, now(), prevFog, mode, glass);
+        } finally {
+            RenderSystem.setShaderFog(prevFog);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+            RenderSystem.defaultBlendFunc();
+        }
+    }
+
+    /** Собирает для шейдера пола небо, туман, светило, отпечатки и шаги — и рисует пол. */
+    private static void renderFloorShader(MinecraftClient mc, SnowlessConfig cfg, Matrix4f m, Vec3d cam, float td, float now,
+                                          Fog fog, int mode, boolean glass) {
+        ClientWorld world = mc.world;
+        Matrix4f viewRot = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(m);
+        Matrix4f proj = RenderSystem.getProjectionMatrix();
+        boolean raining = mode == 1 || mode == 3;
+
         int sky = world.getSkyColor(cam, td);
-        int sr = (sky >> 16) & 0xFF, sg = (sky >> 8) & 0xFF, sb = sky & 0xFF;
+        float sr = ((sky >> 16) & 0xFF) / 255f, sg = ((sky >> 8) & 0xFF) / 255f, sb = (sky & 0xFF) / 255f;
+        if (raining) {
+            // Пасмурно: небо в отражении серое, а не ясно-голубое
+            float l = (sr * 0.3f + sg * 0.59f + sb * 0.11f) * 0.75f;
+            sr = MathHelper.lerp(0.7f, sr, l); sg = MathHelper.lerp(0.7f, sg, l * 1.03f); sb = MathHelper.lerp(0.7f, sb, l * 1.1f);
+        }
+        float hr = sr * 0.85f, hg = sg * 0.85f, hb = sb * 0.85f;
+        if (fog != null && fog.end() > fog.start() && fog.alpha() > 0f) { hr = fog.red(); hg = fog.green(); hb = fog.blue(); }
+
         Vec3d sun = sunDir(world, td);
-        float flash = getLightningFlash();
-        float dayLight = (float) MathHelper.clamp(sun.y * 3 + 0.3, 0.15, 1.0);
-        boolean any = false;
-        for (Puddle p : PUDDLES) {
-            float x = (float) (p.x - cam.x), y = (float) (p.y - cam.y), z = (float) (p.z - cam.z);
-            float d2 = x * x + y * y + z * z;
-            if (d2 > 19 * 19 || y > 0.4f) continue;
-            float dist = (float) Math.sqrt(d2);
-            float vx = x / dist, vy = y / dist, vz = z / dist;
-            float fres = 0.18f + 0.82f * (float) Math.pow(1f - Math.abs(vy), 3.0);
-            int r = Math.round(MathHelper.lerp(fres, 18, sr * dayLight + 12)), g = Math.round(MathHelper.lerp(fres, 21, sg * dayLight + 14)),
-                    b = Math.round(MathHelper.lerp(fres, 27, sb * dayLight + 20));
-            r = Math.min(255, r + Math.round(flash * 150)); g = Math.min(255, g + Math.round(flash * 170)); b = Math.min(255, b + Math.round(flash * 210));
-            float fade = wetness * (1f - smooth(14f, 19f, dist));
-            int a = Math.round((95 + 110 * fres) * fade);
-            blob(buf, m, x, y, z, p, r, g, b, a);
-            // Блик: отражённый луч совпадает с направлением на солнце/луну
-            if (dist < 14f) {
-                float rx = vx, ry = -vy, rz = vz;
-                Vec3d light = sun.y > -0.1 ? sun : sun.multiply(-1);
-                float spec = (float) Math.pow(Math.max(0.0, rx * light.x + ry * light.y + rz * light.z), 90.0);
-                if (spec > 0.02f) {
-                    int sa = Math.round(230 * spec * fade);
-                    softDiscFlat(buf, m, x, y + 0.002f, z, p.r * 0.45f, 255, 250, 235, sa);
-                }
-            }
-            any = true;
+        boolean day = sun.y > -0.08;
+        Vec3d light = day ? sun : sun.multiply(-1);
+        float above = (float) MathHelper.clamp(light.y * 5.0, 0.0, 1.0);
+        float strength = above * (raining ? 0.22f : 1f) * (day ? 1f : 0.3f);
+        Vector3f lightCol = day ? new Vector3f(1f, 0.92f, 0.78f) : new Vector3f(0.62f, 0.68f, 0.85f);
+
+        if (glass) {
+            // Под землёй неба не видно: отражение окружения и блик солнца гаснут по небесному свету у камеры
+            int skyLight = world.getLightLevel(LightType.SKY, BlockPos.ofFloored(cam));
+            float target = Math.max(0.12f, skyLight / 15f);
+            glassEnv += (target - glassEnv) * 0.08f;
+            WetFloorRenderer.renderGlass(mc, viewRot, proj, cam, now,
+                    new Vector3f((float) light.x, (float) light.y, (float) light.z), strength * glassEnv, lightCol,
+                    sr, sg, sb, hr, hg, hb, glassEnv, cfg.getGlassFloorStrength(), Math.floorMod(cfg.visualQuality, 3));
+            return;
         }
-        // Рябь от капель
-        for (Ripple rp : RIPPLES) {
-            float t = age(now, rp.born) / 0.7f;
+        int n = 0;
+        for (int i = FOOTPRINTS.size() - 1; i >= 0 && n < WetFloorRenderer.MAX_FOOT; i--) {
+            Footprint f = FOOTPRINTS.get(i);
+            if (f.snow) continue;
+            float t = age(now, f.born) / 9f;
             if (t >= 1f) continue;
-            float x = (float) (rp.x - cam.x), y = (float) (rp.y - cam.y), z = (float) (rp.z - cam.z);
-            float rad = rp.size * (0.15f + 0.85f * (1f - (1f - t) * (1f - t)));
-            int a = Math.round(120 * (1f - t) * wetness);
-            ringFlat(buf, m, x, y, z, rad, 0.012f, 220, 232, 245, a, 16);
-            any = true;
+            int k = n * 4;
+            FOOT_DATA[k] = (float) f.x; FOOT_DATA[k + 1] = (float) f.z; FOOT_DATA[k + 2] = f.yaw; FOOT_DATA[k + 3] = 1f - t * t;
+            n++;
         }
-        return any;
+        WetFloorRenderer.render(mc, viewRot, proj, cam, wetness, raining ? cfg.getWeatherIntensity() : 0f,
+                getLightningFlash(), now, new Vector3f((float) light.x, (float) light.y, (float) light.z), strength, lightCol,
+                sr, sg, sb, hr, hg, hb, Math.floorMod(cfg.visualQuality, 3), FOOT_DATA, n, STEP_DATA, stepCount);
     }
-
-    /** Неровное пятно лужи: веер с мягким краем. */
-    private static void blob(BufferBuilder buf, Matrix4f m, float x, float y, float z, Puddle p, int r, int g, int b, int a) {
-        if (a <= 2) return;
-        int segs = 18;
-        float pcx = 0, pcz = 0, pox = 0, poz = 0;
-        for (int i = 0; i <= segs; i++) {
-            float ang = (float) (Math.PI * 2 * i / segs);
-            float rr = p.r * (1f + 0.16f * MathHelper.sin(2 * ang + p.a1) + 0.10f * MathHelper.sin(3 * ang + p.a2) + 0.06f * MathHelper.sin(5 * ang + p.a3));
-            float c = MathHelper.cos(ang), s = MathHelper.sin(ang);
-            float ix = c * rr * 0.72f, iz = s * rr * 0.72f, ox = c * rr, oz = s * rr;
-            if (i > 0) {
-                buf.vertex(m, x, y, z).color(r, g, b, a);
-                buf.vertex(m, x + pcx, y, z + pcz).color(r, g, b, a);
-                buf.vertex(m, x + ix, y, z + iz).color(r, g, b, a);
-                buf.vertex(m, x + pcx, y, z + pcz).color(r, g, b, a);
-                buf.vertex(m, x + pox, y, z + poz).color(r, g, b, 0);
-                buf.vertex(m, x + ox, y, z + oz).color(r, g, b, 0);
-                buf.vertex(m, x + pcx, y, z + pcz).color(r, g, b, a);
-                buf.vertex(m, x + ox, y, z + oz).color(r, g, b, 0);
-                buf.vertex(m, x + ix, y, z + iz).color(r, g, b, a);
-            }
-            pcx = ix; pcz = iz; pox = ox; poz = oz;
-        }
-    }
-
-    // ---------------------------------------------------------------- следы
 
     private static boolean drawFootprints(BufferBuilder buf, Matrix4f m, Vec3d cam, float now) {
         boolean any = false;
@@ -626,14 +528,10 @@ public final class WeatherRenderer {
             float c = MathHelper.cos(f.yaw), s = MathHelper.sin(f.yaw);
             // Направление шага: вперёд (-sin, cos) повёрнуто по yaw движения
             float fx = -s, fz = c;
-            if (f.snow) {
-                // Вдавленный след: тень вглубь и светлый край сверху
-                footShape(buf, m, x, y, z, fx, fz, 1.15f, 150, 165, 190, Math.round(70 * fade));
-                footShape(buf, m, x, y + 0.001f, z, fx, fz, 0.92f, 95, 108, 135, Math.round(120 * fade));
-            } else {
-                // Мокрый след: тёмный, с лёгким блеском
-                footShape(buf, m, x, y, z, fx, fz, 1f, 22, 26, 32, Math.round(105 * fade * Math.max(0.3f, wetness)));
-            }
+            // Мокрые следы рисует шейдер пола; здесь только вдавленные следы на снегу
+            if (!f.snow) continue;
+            footShape(buf, m, x, y, z, fx, fz, 1.15f, 150, 165, 190, Math.round(70 * fade));
+            footShape(buf, m, x, y + 0.001f, z, fx, fz, 0.92f, 95, 108, 135, Math.round(120 * fade));
             any = true;
         }
         return any;
@@ -712,19 +610,6 @@ public final class WeatherRenderer {
         return any;
     }
 
-    private static boolean drawSplashes(BufferBuilder buf, Matrix4f m, Vec3d cam, float now) {
-        boolean any = false;
-        for (Splash s : SPLASHES) {
-            float t = age(now, s.born) / 0.35f;
-            if (t >= 1f) continue;
-            float x = (float) (s.x - cam.x), y = (float) (s.y - cam.y), z = (float) (s.z - cam.z);
-            float rad = s.size * (0.2f + 0.8f * (1f - (1f - t) * (1f - t)));
-            ringFlat(buf, m, x, y, z, rad, 0.015f, 210, 225, 245, Math.round(140 * (1f - t)), 12);
-            any = true;
-        }
-        return any;
-    }
-
     // ---------------------------------------------------------------- молнии
 
     private static boolean drawBolts(BufferBuilder buf, Matrix4f m, Vec3d cam, float now) {
@@ -768,129 +653,14 @@ public final class WeatherRenderer {
         RenderSystem.disableDepthTest();
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
         try {
-            if (mode == 0) {
-                renderSunFlare(m, mc, td, sw, sh, dt);
-                return;
-            }
-            spawnScreen(mc, cfg, mode, now, dt);
-            RenderSystem.defaultBlendFunc();
-            BufferBuilder buf = begin();
-            boolean any = false;
-            if (mode == 2) any = drawScreenFlakes(buf, m, sw, sh, now);
-            else any = drawScreenDrops(buf, m, sw, sh, now, dt);
-            finish(buf, any);
-            if (mode == 3) {
-                float fl = getLightningFlash();
-                if (fl > 0.02f && underSky) {
-                    BufferBuilder f = begin();
-                    quad2(f, m, 0, 0, sw, sh, 200, 215, 255, Math.round(48 * fl));
-                    finish(f, true);
-                }
-            }
+            // На экране остались только мягкие блики солнца в ясную погоду
+            if (mode == 0) renderSunFlare(m, mc, td, sw, sh, dt);
+            else sunFlare = 0f;
         } finally {
             RenderSystem.defaultBlendFunc();
             RenderSystem.enableDepthTest();
             RenderSystem.enableCull();
         }
-    }
-
-    /** Новые снежинки и капли прилетают по краям обзора; чем выше взгляд, тем чаще. */
-    private static void spawnScreen(MinecraftClient mc, SnowlessConfig cfg, int mode, float now, float dt) {
-        if (!underSky) { screenSpawnAcc = 0f; return; }
-        float lookUp = (float) Math.max(0.0, -mc.player.getPitch() / 90.0);
-        float rate = (mode == 2 ? 1.6f : 2.4f) * cfg.getWeatherScreenRate() * 2f * (0.45f + 1.1f * lookUp)
-                * Math.min(1.3f, cfg.getWeatherIntensity());
-        screenSpawnAcc += rate * dt;
-        int cap = mode == 2 ? 22 : 26;
-        while (screenSpawnAcc >= 1f) {
-            screenSpawnAcc -= 1f;
-            // Точка у края: эллипс, середина экрана остаётся чистой
-            float ang = RANDOM.nextFloat() * 6.283f, r = 0.70f + RANDOM.nextFloat() * 0.28f;
-            float x = 0.5f + 0.5f * r * MathHelper.cos(ang), y = 0.5f + 0.5f * r * MathHelper.sin(ang);
-            if (mode == 2) {
-                if (SCREEN_FLAKES.size() >= cap) continue;
-                ScreenFlake f = new ScreenFlake();
-                f.x = x; f.y = y; f.born = now;
-                f.size = 3.2f + RANDOM.nextFloat() * 3.8f;
-                f.rot = RANDOM.nextFloat() * 6.283f;
-                f.hold = 0.5f + RANDOM.nextFloat() * 0.9f;
-                f.melt = 1.1f + RANDOM.nextFloat() * 0.6f;
-                f.arms = 6;
-                f.branch = 0.45f + RANDOM.nextFloat() * 0.25f;
-                SCREEN_FLAKES.add(f);
-            } else {
-                if (SCREEN_DROPS.size() >= cap) continue;
-                ScreenDrop d = new ScreenDrop();
-                d.x = d.x0 = x; d.y = d.y0 = y; d.born = now;
-                d.r = 0.9f + RANDOM.nextFloat() * 1.6f;
-                d.slideAt = 0.4f + RANDOM.nextFloat() * 1.8f;
-                d.speed = 0.05f + RANDOM.nextFloat() * 0.07f;
-                d.wob = RANDOM.nextFloat() * 6.283f;
-                SCREEN_DROPS.add(d);
-            }
-        }
-    }
-
-    /** Хлопья на «стекле»: прилетают, держат форму кристалла, затем тают в каплю и исчезают. */
-    private static boolean drawScreenFlakes(BufferBuilder buf, Matrix4f m, float sw, float sh, float now) {
-        boolean any = false;
-        for (ScreenFlake f : SCREEN_FLAKES) {
-            float t = age(now, f.born);
-            if (t >= f.hold + f.melt) continue;
-            float x = f.x * sw, y = f.y * sh;
-            float arrive = smooth(0f, 0.12f, t);
-            float melt = smooth(f.hold, f.hold + f.melt, t);
-            float scale = (1.35f - 0.35f * arrive) * (1f - 0.55f * melt);
-            float s = f.size * scale;
-            int aCrystal = Math.round(225 * arrive * (1f - melt));
-            int aWater = Math.round(150 * arrive * melt * (1f - smooth(0.65f, 1f, melt)));
-            // мягкий иней под кристаллом
-            disc2(buf, m, x, y, s * 1.5f, 220, 235, 255, Math.round(45 * arrive * (1f - melt)), 14);
-            for (int k = 0; k < f.arms; k++) {
-                float a = f.rot + (float) (Math.PI * 2 * k / f.arms);
-                float cx = MathHelper.cos(a), cy = MathHelper.sin(a);
-                line2(buf, m, x, y, x + cx * s, y + cy * s, 0.55f, 240, 248, 255, aCrystal);
-                // веточки
-                float bx = x + cx * s * f.branch, by = y + cy * s * f.branch, bl = s * 0.32f;
-                for (int side = -1; side <= 1; side += 2) {
-                    float ba = a + side * 0.75f;
-                    line2(buf, m, bx, by, bx + MathHelper.cos(ba) * bl, by + MathHelper.sin(ba) * bl, 0.45f, 235, 245, 255, Math.round(aCrystal * 0.85f));
-                }
-            }
-            // растаявшая капля: линза с бликом
-            if (aWater > 2) waterDrop(buf, m, x, y + melt * 2f, f.size * 0.38f, aWater);
-            any = true;
-        }
-        return any;
-    }
-
-    /** Капли дождя: садятся по краям, через миг начинают стекать, оставляя тонкий влажный след. */
-    private static boolean drawScreenDrops(BufferBuilder buf, Matrix4f m, float sw, float sh, float now, float dt) {
-        boolean any = false;
-        for (ScreenDrop d : SCREEN_DROPS) {
-            float t = age(now, d.born);
-            if (t > d.slideAt) {
-                float k = Math.min(1f, (t - d.slideAt) * 1.5f);
-                d.y += d.speed * k * dt;
-                d.x += 0.002f * MathHelper.sin(t * 3f + d.wob) * dt * 10f;
-            }
-            float arrive = smooth(0f, 0.08f, t);
-            float fade = arrive * (1f - smooth(6f, 9f, t));
-            int a = Math.round(255 * fade);
-            if (a <= 3) continue;
-            float x = d.x * sw, y = d.y * sh;
-            if (d.y - d.y0 > 0.005f) line2(buf, m, d.x0 * sw, d.y0 * sh, x, y - d.r, d.r * 0.55f, 190, 210, 235, Math.round(40 * fade));
-            waterDrop(buf, m, x, y, d.r, a);
-            any = true;
-        }
-        return any;
-    }
-
-    /** Капля-линза: прозрачное тело, тёмная кромка снизу, яркий блик сверху. */
-    private static void waterDrop(BufferBuilder buf, Matrix4f m, float x, float y, float r, int a) {
-        disc2(buf, m, x, y + r * 0.15f, r * 1.25f, 20, 30, 45, Math.round(a * 0.22f), 12);
-        disc2(buf, m, x, y, r, 200, 220, 245, Math.round(a * 0.30f), 12);
-        disc2(buf, m, x - r * 0.32f, y - r * 0.35f, r * 0.38f, 255, 255, 255, Math.round(a * 0.85f), 8);
     }
 
     /**
@@ -1117,26 +887,6 @@ public final class WeatherRenderer {
         }
     }
 
-    /** Мягкая линия на экране: яркая середина, прозрачные края. */
-    private static void line2(BufferBuilder buf, Matrix4f m, float x1, float y1, float x2, float y2, float halfW, int r, int g, int b, int a) {
-        if (a <= 2) return;
-        float dx = x2 - x1, dy = y2 - y1, l = (float) Math.sqrt(dx * dx + dy * dy);
-        if (l < 0.01f) return;
-        float nx = -dy / l * halfW, ny = dx / l * halfW;
-        buf.vertex(m, x1 + nx, y1 + ny, 0f).color(r, g, b, 0);
-        buf.vertex(m, x1, y1, 0f).color(r, g, b, a);
-        buf.vertex(m, x2, y2, 0f).color(r, g, b, a);
-        buf.vertex(m, x1 + nx, y1 + ny, 0f).color(r, g, b, 0);
-        buf.vertex(m, x2, y2, 0f).color(r, g, b, a);
-        buf.vertex(m, x2 + nx, y2 + ny, 0f).color(r, g, b, 0);
-        buf.vertex(m, x1, y1, 0f).color(r, g, b, a);
-        buf.vertex(m, x1 - nx, y1 - ny, 0f).color(r, g, b, 0);
-        buf.vertex(m, x2 - nx, y2 - ny, 0f).color(r, g, b, 0);
-        buf.vertex(m, x1, y1, 0f).color(r, g, b, a);
-        buf.vertex(m, x2 - nx, y2 - ny, 0f).color(r, g, b, 0);
-        buf.vertex(m, x2, y2, 0f).color(r, g, b, a);
-    }
-
     /** Линия, гаснущая к концам (луч блика). */
     private static void streak2(BufferBuilder buf, Matrix4f m, float x1, float y1, float x2, float y2, float halfW, int r, int g, int b, int a) {
         float mx = (x1 + x2) * 0.5f, my = (y1 + y2) * 0.5f;
@@ -1154,15 +904,6 @@ public final class WeatherRenderer {
         }
     }
 
-    private static void quad2(BufferBuilder buf, Matrix4f m, float x, float y, float w, float h, int r, int g, int b, int a) {
-        buf.vertex(m, x, y, 0f).color(r, g, b, a);
-        buf.vertex(m, x, y + h, 0f).color(r, g, b, a);
-        buf.vertex(m, x + w, y + h, 0f).color(r, g, b, a);
-        buf.vertex(m, x, y, 0f).color(r, g, b, a);
-        buf.vertex(m, x + w, y + h, 0f).color(r, g, b, a);
-        buf.vertex(m, x + w, y, 0f).color(r, g, b, a);
-    }
-
     private static float smooth(float a, float b, float x) {
         float t = MathHelper.clamp((x - a) / (b - a), 0f, 1f);
         return t * t * (3f - 2f * t);
@@ -1170,17 +911,13 @@ public final class WeatherRenderer {
 
     private static void clearAll() {
         DROPS.clear();
-        PUDDLES.clear();
-        RIPPLES.clear();
         FOOTPRINTS.clear();
-        SPLASHES.clear();
         BOLTS.clear();
         THUNDER.clear();
-        SCREEN_FLAKES.clear();
-        SCREEN_DROPS.clear();
+        stepCount = 0;
         lastStepX = Double.NaN;
         lastStepZ = Double.NaN;
-        puddleScanX = Integer.MIN_VALUE;
+        WetFloorRenderer.invalidate();
         wetness = 0f;
         nextBoltAt = -1f;
     }
