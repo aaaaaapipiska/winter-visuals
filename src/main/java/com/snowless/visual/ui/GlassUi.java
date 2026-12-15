@@ -452,6 +452,170 @@ public final class GlassUi {
         RenderSystem.disableBlend();
     }
 
+    // ===================== Noir: глянцевый чёрный и матовый белый =====================
+    // Все примитивы нового стиля живут здесь, чтобы при переносе на новые версии игры
+    // (другой конвейер отрисовки) менять один файл, а не экраны.
+
+    /** Матовый белый — единственный акцент стиля. */
+    public static final int NOIR_WHITE = 0xECECEA;
+    /** Верх и низ глянцевого чёрного. */
+    public static final int NOIR_TOP = 0x1A1A1D, NOIR_BOT = 0x0B0B0D;
+
+    /** Срезанный угол: 0 — верхний правый, 1 — нижний правый, 2 — нижний левый, 3 — верхний левый, -1 — без среза. */
+    public static float[] shapePoints(float x, float y, float w, float h, float radius, float cut, int cutCorner) {
+        float r = Math.max(0f, Math.min(radius, Math.min(w, h) * 0.5f));
+        float c = Math.max(0f, Math.min(cut, Math.min(w, h) * 0.5f));
+        int seg = 8;
+        float[][] corners = {
+                {x + w - r, y + r, (float) (-Math.PI / 2.0), 0f},
+                {x + w - r, y + h - r, 0f, (float) (Math.PI / 2.0)},
+                {x + r, y + h - r, (float) (Math.PI / 2.0), (float) Math.PI},
+                {x + r, y + r, (float) Math.PI, (float) (Math.PI * 1.5)}
+        };
+        float[][] tips = {{x + w, y}, {x + w, y + h}, {x, y + h}, {x, y}};
+        float[] out = new float[(seg + 1) * 4 * 2 + 8];
+        int n = 0;
+        for (int k = 0; k < 4; k++) {
+            if (k == cutCorner && c > 0.5f) {
+                // Срез: две точки на сторонах вместо дуги
+                float tx = tips[k][0], ty = tips[k][1];
+                float sx = k == 0 || k == 1 ? -1f : 1f, sy = k == 0 || k == 3 ? 1f : -1f;
+                boolean cw = k == 0 || k == 2;
+                float ax = cw ? tx + sx * c : tx, ay = cw ? ty : ty + sy * c;
+                float bx = cw ? tx : tx + sx * c, by = cw ? ty + sy * c : ty;
+                out[n++] = ax; out[n++] = ay; out[n++] = bx; out[n++] = by;
+                continue;
+            }
+            float[] cc = corners[k];
+            for (int i = 0; i <= seg; i++) {
+                float a = cc[2] + (cc[3] - cc[2]) * ((float) i / seg);
+                out[n++] = cc[0] + (float) Math.cos(a) * r;
+                out[n++] = cc[1] + (float) Math.sin(a) * r;
+            }
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    /** Фигура (скругление + срез) с вертикальным градиентом. */
+    public static void drawShape(DrawContext context, float x, float y, float w, float h, float radius, float cut,
+                                 int cutCorner, int topColor, int bottomColor) {
+        if (w <= 0f || h <= 0f) return;
+        if ((((topColor >>> 24) & 0xFF) | ((bottomColor >>> 24) & 0xFF)) <= 1) return;
+        float[] p = shapePoints(x, y, w, h, radius, cut, cutCorner);
+        beginTris();
+        Matrix4f m = context.getMatrices().peek().getPositionMatrix();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
+        putVertGrad(buf, m, x + w * 0.5f, y + h * 0.5f, y, h, topColor, bottomColor);
+        for (int i = 0; i < p.length; i += 2) putVertGrad(buf, m, p[i], p[i + 1], y, h, topColor, bottomColor);
+        putVertGrad(buf, m, p[0], p[1], y, h, topColor, bottomColor);
+        endTris(buf);
+    }
+
+    /** Фигура с горизонтальным градиентом — для подсветки «свечением слева». */
+    public static void drawShapeHorizontal(DrawContext context, float x, float y, float w, float h, float radius, float cut,
+                                           int cutCorner, int leftColor, int rightColor) {
+        if (w <= 0f || h <= 0f) return;
+        if ((((leftColor >>> 24) & 0xFF) | ((rightColor >>> 24) & 0xFF)) <= 1) return;
+        float[] p = shapePoints(x, y, w, h, radius, cut, cutCorner);
+        beginTris();
+        Matrix4f m = context.getMatrices().peek().getPositionMatrix();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
+        putHorizGrad(buf, m, x + w * 0.5f, y + h * 0.5f, x, w, leftColor, rightColor);
+        for (int i = 0; i < p.length; i += 2) putHorizGrad(buf, m, p[i], p[i + 1], x, w, leftColor, rightColor);
+        putHorizGrad(buf, m, p[0], p[1], x, w, leftColor, rightColor);
+        endTris(buf);
+    }
+
+    /** Контур фигуры: верх ярче низа, как ребро стекла под светом сверху. */
+    public static void drawShapeOutline(DrawContext context, float x, float y, float w, float h, float radius, float cut,
+                                        int cutCorner, float thickness, int topColor, int bottomColor) {
+        if ((((topColor >>> 24) & 0xFF) | ((bottomColor >>> 24) & 0xFF)) <= 1) return;
+        float[] p = shapePoints(x, y, w, h, radius, cut, cutCorner);
+        float cxm = x + w * 0.5f, cym = y + h * 0.5f;
+        beginTris();
+        Matrix4f m = context.getMatrices().peek().getPositionMatrix();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
+        int n = p.length / 2;
+        for (int i = 0; i <= n; i++) {
+            float px = p[(i % n) * 2], py = p[(i % n) * 2 + 1];
+            // Внутренняя точка: сдвиг к центру на толщину (для выпуклой фигуры этого достаточно)
+            float dx = cxm - px, dy = cym - py;
+            float l = (float) Math.sqrt(dx * dx + dy * dy);
+            float k = l > 1e-4f ? thickness / l : 0f;
+            putVertGrad(buf, m, px, py, y, h, topColor, bottomColor);
+            putVertGrad(buf, m, px + dx * k, py + dy * k, y, h, topColor, bottomColor);
+        }
+        endTris(buf);
+    }
+
+    /**
+     * Глянцевая чёрная панель: тень, вертикальный градиент, «лак» на верхней трети, светлая кромка сверху
+     * и тёмная снизу. sheen 0..1 — проход блика слева направо (0 или 1 — нет блика).
+     */
+    public static void drawGlossPanel(DrawContext ctx, float x, float y, float w, float h, float radius, float cut,
+                                      int cutCorner, float alpha, float sheen) {
+        if (alpha <= 0.01f) return;
+        drawSoftShadow(ctx, x, y + 4f, w, h, radius, 20f, applyAlpha(0x99000000, alpha));
+        drawShape(ctx, x, y, w, h, radius, cut, cutCorner,
+                applyAlpha(0xF4000000 | NOIR_TOP, alpha), applyAlpha(0xFA000000 | NOIR_BOT, alpha));
+        drawShape(ctx, x, y, w, h * 0.36f, radius, cut, cutCorner, applyAlpha(0x17FFFFFF, alpha), 0x00FFFFFF);
+        drawShapeOutline(ctx, x, y, w, h, radius, cut, cutCorner, 0.8f,
+                applyAlpha(0x2EFFFFFF, alpha), applyAlpha(0x08FFFFFF, alpha));
+        drawShapeOutline(ctx, x + 1.2f, y + 1.2f, w - 2.4f, h - 2.4f, Math.max(0f, radius - 1.2f), Math.max(0f, cut - 0.5f),
+                cutCorner, 1.6f, applyAlpha(0x00000000, alpha), applyAlpha(0x66000000, alpha));
+        drawTopHighlight(ctx, x, y, w, radius, applyAlpha(0x66FFFFFF, alpha));
+        if (sheen > 0.001f && sheen < 0.999f) drawSheen(ctx, x, y, w, h, sheen, alpha);
+    }
+
+    /** Косой блик, пробегающий по панели (рисуется полосой; панель задаёт ножницы снаружи при нужде). */
+    public static void drawSheen(DrawContext ctx, float x, float y, float w, float h, float t, float alpha) {
+        float bandW = Math.max(18f, w * 0.12f), slant = h * 0.45f;
+        float cx = x - bandW - slant + (w + bandW * 2f + slant) * t;
+        float fade = (float) Math.sin(Math.PI * t);
+        int a = Math.round(26f * fade * Math.max(0f, Math.min(1f, alpha)));
+        if (a <= 1) return;
+        float top = y + 1f, bot = y + h * 0.6f;
+        float x0 = Math.max(x, cx), x1 = Math.min(x + w, cx + bandW);
+        if (x1 <= x0) return;
+        beginTris();
+        Matrix4f m = ctx.getMatrices().peek().getPositionMatrix();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
+        float mid = cx + bandW * 0.5f;
+        buf.vertex(m, cx, top, 0f).color(255, 255, 255, 0);
+        buf.vertex(m, cx - slant * 0.6f, bot, 0f).color(255, 255, 255, 0);
+        buf.vertex(m, mid, top, 0f).color(255, 255, 255, a);
+        buf.vertex(m, mid - slant * 0.6f, bot, 0f).color(255, 255, 255, 0);
+        buf.vertex(m, cx + bandW, top, 0f).color(255, 255, 255, 0);
+        buf.vertex(m, cx + bandW - slant * 0.6f, bot, 0f).color(255, 255, 255, 0);
+        endTris(buf);
+    }
+
+    /** Тонкая косая штриховка в прямоугольнике (фон шапки), clip — ножницами снаружи. */
+    public static void drawHatch(DrawContext ctx, float x, float y, float w, float h, float step, int color) {
+        if (((color >>> 24) & 0xFF) <= 1) return;
+        for (float sx = x - h; sx < x + w; sx += step) {
+            float x0 = sx, y0 = y + h, x1 = sx + h, y1 = y;
+            // Обрезаем по краям прямоугольника, чтобы линии не вылезали без ножниц
+            if (x0 < x) { y0 -= (x - x0); x0 = x; }
+            if (x1 > x + w) { y1 += (x1 - (x + w)); x1 = x + w; }
+            if (x1 - x0 > 0.5f) drawLine(ctx, x0, y0, x1, y1, 0.6f, color);
+        }
+    }
+
+    private static void beginTris() {
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+    }
+
+    private static void endTris(BufferBuilder buf) {
+        BuiltBuffer built = buf.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+    }
+
     public static int darken(int rgb, float factor) {
         int r = Math.max(0, Math.min(255, Math.round(((rgb >> 16) & 0xFF) * factor)));
         int g = Math.max(0, Math.min(255, Math.round(((rgb >> 8) & 0xFF) * factor)));

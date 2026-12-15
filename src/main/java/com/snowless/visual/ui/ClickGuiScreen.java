@@ -267,6 +267,8 @@ public class ClickGuiScreen extends Screen {
     private float camHintAnim = 0f;
 
     private float openAnim = 0f;
+    /** Проход блика по лаку окна сразу после открытия (0..1). */
+    private float sheenT = 0f;
     private boolean closing = false;
     private float scrollY = 0f, targetScrollY = 0f, scrollBarA = 0f, contentH = 0f;
     private long lastNanos = System.nanoTime();
@@ -1103,8 +1105,9 @@ public class ClickGuiScreen extends Screen {
         if (tabAnim < 1f) { tabAnim = Math.min(1f, tabAnim + dt * 6.4f); if (tabAnim >= 1f) outgoing = null; }
         searchAnim = GlassUi.smooth(searchAnim, searchFocus ? 1f : 0f, 15f, dt);
 
-        int accent = SnowlessClient.CONFIG.getUiAccent();
-        Pal pal = new Pal(accent, GlassUi.brighten(accent, 0.30f), GlassUi.darken(accent, 0.62f));
+        // Стиль Noir: глянцевый чёрный, единственный акцент — матовый белый
+        Pal pal = new Pal(GlassUi.NOIR_WHITE, 0xFFFFFF, 0x6E6E74);
+        if (openAnim > 0.55f && !closing) sheenT = Math.min(1f, sheenT + dt / 0.9f);
 
         if (camOn) {
             // Затемняем только правую часть, где окно: модель слева остаётся чистой и чёткой
@@ -1116,7 +1119,7 @@ public class ClickGuiScreen extends Screen {
             text(ctx, hint, 14f, this.height - 16f, a(0xFFC8D2E4, ease * 0.55f * camHintAnim), 0.58f);
         } else {
             applyFrostedBackdrop();
-            ctx.fill(0, 0, this.width, this.height, a(0x4005070C, ease));
+            ctx.fill(0, 0, this.width, this.height, a(0x8C050506, ease));
         }
 
         // Анимации всех строк — даже свёрнутых, чтобы при раскрытии они были в актуальном состоянии
@@ -1127,9 +1130,10 @@ public class ClickGuiScreen extends Screen {
         for (Cosm c : cosmetics) for (Item it : c.extras) tickItem(it, dt);
         hits.clear();
 
-        float offX = (1f - ease) * 26f;
+        // Окно поднимается снизу и проявляется
+        float offY = (1f - ease) * 12f;
         ctx.getMatrices().push();
-        ctx.getMatrices().translate(offX, 0f, 0f);
+        ctx.getMatrices().translate(0f, offY, 0f);
 
         drawWindow(ctx, ease, pal);
         boolean inter = !closing && popup == null;
@@ -1161,7 +1165,7 @@ public class ClickGuiScreen extends Screen {
             float thumbH = Math.max(18f, viewH * Math.max(0.18f, viewH / (viewH + maxScroll)));
             float thumbY = listY0 + (scrollY / maxScroll) * (viewH - thumbH);
             GlassUi.drawRoundedRect(ctx, sbX, listY0, 2f, viewH, 1f, a(0x14FFFFFF, ease * scrollBarA));
-            GlassUi.drawRoundedRect(ctx, sbX, thumbY, 2f, thumbH, 1f, a(0xCC000000 | pal.accent(), ease * scrollBarA));
+            GlassUi.drawRoundedRect(ctx, sbX, thumbY, 2f, thumbH, 1f, a(0x99FFFFFF, ease * scrollBarA));
         }
 
         renderPopup(ctx, mouseX, mouseY, dt, ease, pal);
@@ -1181,56 +1185,39 @@ public class ClickGuiScreen extends Screen {
     // ---------- Окно ----------
 
     private void drawWindow(DrawContext ctx, float ease, Pal pal) {
-        int glass = SnowlessClient.CONFIG.menuGlassColor;
-        float glassOp = Math.max(0.62f, ((glass >>> 24) & 0xFF) / 255f);
-        int rgb = glass & 0x00FFFFFF;
-
-        GlassUi.drawSoftShadow(ctx, px, py + 3f, pw, ph, WIN_R, 22f, a(0x8C000000, ease));
-        // Матовое стекло: сверху чуть светлее, к низу мягко глубже
-        GlassUi.drawRoundedGradient(ctx, px, py, pw, ph, WIN_R,
-                a((Math.round(glassOp * 236) << 24) | GlassUi.brighten(rgb, 0.07f), ease),
-                a((Math.round(glassOp * 246) << 24) | GlassUi.darken(rgb, 0.76f), ease));
-        // Едва заметные рефлексы акцента в толще стекла
-        scissor(ctx, px, py, px + pw, py + ph);
-        GlassUi.drawGlowCircle(ctx, px + pw * 0.88f, py + 2f, pw * 0.30f, a(0x14000000 | pal.accent(), ease));
-        GlassUi.drawGlowCircle(ctx, px + pw * 0.30f, py + ph + 8f, pw * 0.26f, a(0x0C000000 | pal.accent(), ease));
+        // Глянцевый чёрный лак со срезанным верхним правым углом — фирменная деталь стиля
+        GlassUi.drawGlossPanel(ctx, px, py, pw, ph, WIN_R, 16f, 0, ease, sheenT);
+        // Тонкая косая штриховка за шапкой
+        scissor(ctx, cx, py + 3f, px + pw - 18f, py + HEAD_H - 2f);
+        GlassUi.drawHatch(ctx, cx, py + 3f, px + pw - 18f - cx, HEAD_H - 5f, 7f, a(0x09FFFFFF, ease));
         ctx.disableScissor();
-        // Глянец: светлая полоса сверху, внутренняя кромка и яркий блик по верхнему краю
-        GlassUi.drawRoundedGradient(ctx, px, py, pw, ph * 0.34f, WIN_R, a(0x18FFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, px + 1f, py + 1f, pw - 2f, ph - 2f, WIN_R - 1f, 0.6f, a(0x10FFFFFF, ease));
-        GlassUi.drawRoundedOutline(ctx, px, py, pw, ph, WIN_R, 0.8f, a(0x34FFFFFF, ease));
-        GlassUi.drawTopHighlight(ctx, px, py, pw, WIN_R, a(0x7AFFFFFF, ease));
     }
 
     // ---------- Боковая панель: марка, разделы, профиль ----------
 
     private void renderSidebar(DrawContext ctx, int mx, int my, float ease, float dt, Pal pal, boolean inter) {
         float sx = sideX, sy = sideY, sw = SIDE_W, sh = sideH;
-        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh, 9f, a(0x2A000000, ease), a(0x3E000000, ease));
-        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, 28f, 9f, a(0x0CFFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 9f, 0.6f, a(0x16FFFFFF, ease));
+        GlassUi.drawShape(ctx, sx, sy, sw, sh, 9f, 0f, -1, a(0x66000000, ease), a(0x80000000, ease));
+        GlassUi.drawShapeOutline(ctx, sx, sy, sw, sh, 9f, 0f, -1, 0.6f, a(0x16FFFFFF, ease), a(0x05FFFFFF, ease));
 
         // Марка: «Snowless» полужирным и «Visual» цветом акцента
         float bs = 0.74f;
         if (tw("Snowless", bs) + 3.2f + tw("Visual", bs) > sw - 18f) bs = 0.62f;
         textB(ctx, "Snowless", sx + 9f, sy + 11f, a(0xFFFFFFFF, ease), bs);
-        text(ctx, "Visual", sx + 9f + tw("Snowless", bs) + 3.6f, sy + 11f, a(0xFF000000 | pal.bright(), ease), bs);
+        text(ctx, "Visual", sx + 9f + tw("Snowless", bs) + 3.6f, sy + 11f, a(0xFF77777D, ease), bs);
 
         float[] m = navMetrics();
-        text(ctx, "Visuals", sx + 9f, m[0] - 10.5f, a(TXT_DIM, ease), 0.50f);
-        text(ctx, "Client", sx + 9f, navY(FIRST_CLIENT, m) - 10.5f, a(TXT_DIM, ease), 0.50f);
+        text(ctx, "VISUALS", sx + 9f, m[0] - 10.5f, a(0xFF5E5E66, ease), 0.48f);
+        text(ctx, "CLIENT", sx + 9f, navY(FIRST_CLIENT, m) - 10.5f, a(0xFF5E5E66, ease), 0.48f);
 
         Category[] cats = Category.values();
         float navX = sx + 5f, navW = sw - 10f, ih = m[2];
         if (search.isEmpty()) {
             float target = navY(selected.ordinal(), m);
             pillY = pillY < 0f ? target : GlassUi.smooth(pillY, target, 18f, dt);
-            int top = 0xFF000000 | GlassUi.brighten(pal.accent(), 0.10f);
-            int bot = 0xFF000000 | GlassUi.darken(pal.accent(), 0.80f);
-            GlassUi.drawSoftShadow(ctx, navX, pillY + 1f, navW, ih, 5f, 6f, a(0x50000000 | pal.accent(), ease));
-            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih, 5f, a(top, ease), a(bot, ease));
-            GlassUi.drawRoundedGradient(ctx, navX, pillY, navW, ih * 0.5f, 5f, a(0x26FFFFFF, ease), 0x00FFFFFF);
-            GlassUi.drawRoundedOutline(ctx, navX, pillY, navW, ih, 5f, 0.6f, a(0x3CFFFFFF, ease));
+            // Выбранный раздел — матово-белая плашка без бликов (главный белый акцент экрана)
+            GlassUi.drawSoftShadow(ctx, navX, pillY + 1f, navW, ih, 4f, 4f, a(0x60000000, ease));
+            GlassUi.drawShape(ctx, navX, pillY, navW, ih, 4f, 0f, -1, a(0xFFF0F0EE, ease), a(0xFFDCDCDA, ease));
         }
 
         for (int i = 0; i < cats.length; i++) {
@@ -1239,17 +1226,17 @@ public class ClickGuiScreen extends Screen {
             boolean hov = inter && isInside(mx, my, navX, ty, navW, ih);
             catHover[i] = GlassUi.smooth(catHover[i], hov && !act ? 1f : 0f, 15f, dt);
             if (catHover[i] > 0.01f) {
-                GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 5f, a(0x12FFFFFF, ease * catHover[i]));
+                GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 4f, a(0x0FFFFFFF, ease * catHover[i]));
             }
             float midY = ty + ih * 0.5f;
             if (cats[i].icon != null) {
-                int ic = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF9CA3B0, 0xFF000000 | pal.bright(), catHover[i]);
+                int ic = act ? 0xFF0B0B0D : GlassUi.lerpColor(0xFF8A8A90, 0xFFF2F2F0, catHover[i]);
                 Icons.glyph(ctx, cats[i].icon, navX + 8f, midY, 3.3f, a(ic, ease), time());
             } else {
-                int dc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFF6F7683, 0xFFC9CED6, catHover[i]);
+                int dc = act ? 0xFF0B0B0D : GlassUi.lerpColor(0xFF55555B, 0xFFC9C9CC, catHover[i]);
                 GlassUi.drawCircle(ctx, navX + 8f, midY, 1.2f, a(dc, ease));
             }
-            int tc = act ? 0xFFFFFFFF : GlassUi.lerpColor(0xFFB6BCC7, 0xFFF3F5F8, catHover[i]);
+            int tc = act ? 0xFF0B0B0D : GlassUi.lerpColor(0xFF9A9AA0, 0xFFF2F2F0, catHover[i]);
             text(ctx, fit(cats[i].title(), 0.60f, navW - 22f), navX + 16f + catHover[i] * 0.8f, midY - 2.9f, a(tc, ease), 0.60f);
         }
 
@@ -1259,13 +1246,9 @@ public class ClickGuiScreen extends Screen {
                     a(0x22FFFFFF, ease), a(0x02FFFFFF, ease));
             String nick = username();
             float ax = sx + 8f, ay = by + 2f, as = 17f;
-            GlassUi.drawSoftShadow(ctx, ax, ay + 1f, as, as, 4.5f, 4f, a(0x40000000 | pal.accent(), ease));
-            GlassUi.drawRoundedGradient(ctx, ax, ay, as, as, 4.5f,
-                    a(0xFF000000 | GlassUi.brighten(pal.accent(), 0.12f), ease),
-                    a(0xFF000000 | GlassUi.darken(pal.accent(), 0.74f), ease));
-            GlassUi.drawRoundedGradient(ctx, ax, ay, as, as * 0.5f, 4.5f, a(0x2EFFFFFF, ease), 0x00FFFFFF);
+            GlassUi.drawShape(ctx, ax, ay, as, as, 4f, 4f, 1, a(0xFFF0F0EE, ease), a(0xFFD6D6D4, ease));
             String ini = nick.substring(0, 1).toUpperCase(Locale.ROOT);
-            textBC(ctx, ini, ax + as * 0.5f - 0.2f, ay + as * 0.5f - 3.3f, a(0xFFFFFFFF, ease), 0.72f);
+            textBC(ctx, ini, ax + as * 0.5f - 0.2f, ay + as * 0.5f - 3.3f, a(0xFF0B0B0D, ease), 0.72f);
             text(ctx, fit(nick, 0.60f, sw - 36f), ax + as + 6f, ay + 2.4f, a(0xFFF2F4F8, ease), 0.60f);
             int ti = SnowlessClient.CONFIG.lastTheme;
             String theme = ti >= 0 && ti < Lang.THEME_EN.length ? Lang.THEME_EN[ti] : "Custom";
@@ -1279,22 +1262,35 @@ public class ClickGuiScreen extends Screen {
         float[] s = searchRect();
         float hy = py + 12f, sc = 0.68f;
         boolean searching = !search.isEmpty();
-        String first = searching ? "Search" : selected.section();
-        String last = searching ? "\"" + search + "\"" : selected.title();
-        float x = cx + 1f;
-        text(ctx, first, x, hy, a(0xFF969DAA, ease), sc);
-        x += tw(first, sc) + 4.5f;
-        text(ctx, "/", x, hy, a(0xFF6A717E, ease), sc);
-        x += tw("/", sc) + 4.5f;
-        textB(ctx, fit(last, sc, s[0] - x - 8f), x, hy, a(0xFFFFFFFF, ease), sc);
+        String first = (searching ? "Search" : selected.section()).toUpperCase(Locale.ROOT);
+        String last = (searching ? "\"" + search + "\"" : selected.title()).toUpperCase(Locale.ROOT);
+        float x = cx + 1f, big = 0.84f;
+        text(ctx, first, x, hy + 1.6f, a(0xFF5E5E66, ease), 0.48f);
+        x += tw(first, 0.48f) + 5f;
+        float maxT = s[0] - x - 8f;
+        String title = fit(last, big, maxT * 0.7f);
+        textB(ctx, title, x, hy - 1.4f, a(0xFFF2F2F0, ease), big);
+        x += tw(title, big) + 6f;
+        if (!searching) {
+            int total = 0, on = 0;
+            for (Group g : groups) {
+                if (g.cat != selected || g.master == null) continue;
+                total++;
+                if (g.master.boolGet.getAsBoolean()) on++;
+            }
+            if (total > 0) {
+                String cnt = on + " / " + total + Lang.tr("  АКТИВНО", "  ACTIVE");
+                if (x + tw(cnt, 0.46f) < s[0] - 6f) text(ctx, cnt, x, hy + 1.8f, a(0xFF6A6A72, ease), 0.46f);
+            }
+        }
 
         float sx = s[0], sy = s[1], sw = s[2], sh = s[3];
-        GlassUi.drawRoundedRect(ctx, sx, sy, sw, sh, 7.5f, a(GlassUi.lerpColor(0x30000000, 0x4A000000, searchAnim), ease));
-        GlassUi.drawRoundedGradient(ctx, sx, sy, sw, sh * 0.5f, 7.5f, a(0x0CFFFFFF, ease), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, sx, sy, sw, sh, 7.5f, 0.6f,
-                a(GlassUi.lerpColor(0x1EFFFFFF, 0xB0000000 | pal.accent(), searchAnim), ease));
+        GlassUi.drawShape(ctx, sx, sy, sw, sh, 6f, 0f, -1, a(GlassUi.lerpColor(0x55000000, 0x80000000, searchAnim), ease),
+                a(GlassUi.lerpColor(0x66000000, 0x90000000, searchAnim), ease));
+        GlassUi.drawShapeOutline(ctx, sx, sy, sw, sh, 6f, 0f, -1, 0.6f,
+                a(GlassUi.lerpColor(0x22FFFFFF, 0x99FFFFFF, searchAnim), ease), a(GlassUi.lerpColor(0x08FFFFFF, 0x40FFFFFF, searchAnim), ease));
         Icons.glyph(ctx, "search", sx + 8.5f, sy + sh * 0.5f, 3.2f,
-                a(GlassUi.lerpColor(0xFF7D8491, 0xFF000000 | pal.bright(), searchAnim), ease), 0f);
+                a(GlassUi.lerpColor(0xFF6A6A72, 0xFFF2F2F0, searchAnim), ease), 0f);
         boolean blink = searchFocus && ((System.currentTimeMillis() / 500L) % 2L == 0L);
         String sTxt = search.isEmpty() && !searchFocus ? "Search..." : search + (blink ? "|" : "");
         text(ctx, fit(sTxt, 0.58f, sw - 21f), sx + 15.5f, sy + 4.7f,
@@ -1332,14 +1328,17 @@ public class ClickGuiScreen extends Screen {
             float bodyFull = bodyHeight(v);
             float h = CARD_HEAD + bodyFull * smoothstep(open);
             float x0 = x + col * (colW + COL_GAP);
-            drawCard(ctx, v, x0, colY[col], colW, h, bodyFull, open, !forceOpen, mx, my, inter, alpha, dt, upd, pal);
+            // Карточки появляются лесенкой: каждая следующая чуть позже и чуть ниже
+            float st = smoothstep(Math.max(0f, Math.min(1f, tabAnim * 1.6f - i * 0.09f)));
+            drawCard(ctx, v, i, x0, colY[col] + (1f - st) * 6f, colW, h, bodyFull, open, !forceOpen, mx, my, inter,
+                    alpha * st, dt, upd, pal);
             colY[col] += h + CARD_GAP;
         }
         if (views.isEmpty()) return 0f;
         return Math.max(colY[0], colY[1]) - y0 - CARD_GAP;
     }
 
-    private void drawCard(DrawContext ctx, View v, float x, float y, float w, float h, float bodyFull, float open,
+    private void drawCard(DrawContext ctx, View v, int idx, float x, float y, float w, float h, float bodyFull, float open,
                           boolean foldable, int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
         Group g = v.group();
         float viewT = listY0, viewB = listY0 + viewH;
@@ -1352,19 +1351,28 @@ public class ClickGuiScreen extends Screen {
         float e = smoothstep(open);
         boolean hasBody = bodyFull > 0f;
 
-        // Корпус: тёмное матовое стекло поверх окна, глянец по шапке и тонкая кромка
-        GlassUi.drawRoundedGradient(ctx, x, y, w, h, CARD_R,
-                a(GlassUi.lerpColor(0x24000000, 0x30000000, hv), alpha),
-                a(GlassUi.lerpColor(0x34000000, 0x3C000000, hv), alpha));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, Math.min(h, CARD_HEAD), CARD_R, a(0x10FFFFFF, alpha), 0x00FFFFFF);
-        int border = GlassUi.lerpColor(GlassUi.lerpColor(0x18FFFFFF, 0x30FFFFFF, hv), 0x66000000 | pal.accent(), on * 0.45f);
-        GlassUi.drawRoundedOutline(ctx, x, y, w, h, CARD_R, 0.6f, a(border, alpha));
-        GlassUi.drawTopHighlight(ctx, x, y, w, CARD_R, a(0x2CFFFFFF, alpha));
+        // Корпус: чёрный лак чуть светлее окна, срез снизу справа, глянец по шапке, кромка-свет сверху
+        GlassUi.drawShape(ctx, x, y, w, h, CARD_R, 6f, 1,
+                a(GlassUi.lerpColor(0x12FFFFFF, 0x1AFFFFFF, hv), alpha),
+                a(GlassUi.lerpColor(0x05FFFFFF, 0x08FFFFFF, hv), alpha));
+        // Включённый модуль подсвечен не цветом, а мягким белым свечением слева
+        if (on > 0.01f) {
+            GlassUi.drawShapeHorizontal(ctx, x, y, w, h, CARD_R, 6f, 1, a(0x1CFFFFFF, alpha * on), 0x00FFFFFF);
+        }
+        GlassUi.drawShape(ctx, x, y, w, Math.min(h, CARD_HEAD), CARD_R, 0f, -1, a(0x0CFFFFFF, alpha), 0x00FFFFFF);
+        int edgeTop = GlassUi.lerpColor(GlassUi.lerpColor(0x1CFFFFFF, 0x3AFFFFFF, hv), 0x5CFFFFFF, on * 0.6f);
+        GlassUi.drawShapeOutline(ctx, x, y, w, h, CARD_R, 6f, 1, 0.6f, a(edgeTop, alpha), a(0x06FFFFFF, alpha));
+        GlassUi.drawTopHighlight(ctx, x, y, w, CARD_R, a(0x34FFFFFF, alpha));
 
-        int tc = g.master == null ? GlassUi.lerpColor(0xFFE6E9EE, 0xFFFFFFFF, hv)
-                : GlassUi.lerpColor(0xFFBCC2CC, 0xFFFFFFFF, Math.max(on, hv * 0.6f));
+        int tc = g.master == null ? GlassUi.lerpColor(0xFFD6D6D8, 0xFFFFFFFF, hv)
+                : GlassUi.lerpColor(0xFF9A9AA0, 0xFFF2F2F0, Math.max(on, hv * 0.7f));
         float rightW = g.master != null ? (hasBody && foldable ? 32f : 25f) : (hasBody ? 12f : 0f);
-        textB(ctx, fit(g.title(), 0.62f, w - 16f - rightW), x + 8f, y + (CARD_HEAD - 5.9f) * 0.5f, a(tc, alpha), 0.62f);
+        // Номер модуля мелко и тускло, при наведении строка чуть сдвигается вправо
+        float shift = hv * 1.5f;
+        String num = (idx < 9 ? "0" : "") + (idx + 1);
+        text(ctx, num, x + 7f + shift, y + (CARD_HEAD - 4.6f) * 0.5f, a(on > 0.5f ? 0xFF8A8A90 : 0xFF46464C, alpha), 0.48f);
+        float tx = x + 8f + tw("00", 0.48f) + 4f + shift;
+        textB(ctx, fit(g.title(), 0.62f, x + w - 8f - rightW - tx), tx, y + (CARD_HEAD - 5.9f) * 0.5f, a(tc, alpha), 0.62f);
 
         float chy = y + CARD_HEAD * 0.5f;
         if (g.master != null) {
@@ -1383,7 +1391,7 @@ public class ClickGuiScreen extends Screen {
         if (hasBody && e > 0.005f) {
             float bodyY = y + CARD_HEAD;
             GlassUi.drawRoundedHorizontalGradient(ctx, x + 8f, bodyY - 0.3f, w - 16f, 0.6f, 0f,
-                    a(0x22FFFFFF, alpha * e), a(0x06FFFFFF, alpha * e));
+                    a(0x1CFFFFFF, alpha * e), a(0x02FFFFFF, alpha * e));
             float clipT = Math.max(viewT, bodyY), clipB = Math.min(viewB, y + h);
             if (clipB > clipT) {
                 scissor(ctx, x, bodyY, x + w, y + h);
@@ -1513,23 +1521,21 @@ public class ClickGuiScreen extends Screen {
                 float kw = Math.max(24f, tw(kl, 0.54f) + 10f), kx = x + w - kw, ky = y + 2f, kh = 11f;
                 text(ctx, fit(it.label(), 0.58f, w - kw - 6f), x, ty, a(TXT_MAIN, al), 0.58f);
                 if (lis) {
-                    GlassUi.drawRoundedGradient(ctx, kx, ky, kw, kh, 4f, a(0xFF000000 | pal.bright(), al), a(0xFF000000 | pal.accent(), al));
-                    GlassUi.drawRoundedOutline(ctx, kx, ky, kw, kh, 4f, 0.6f, a(0x70FFFFFF, al));
+                    GlassUi.drawRoundedGradient(ctx, kx, ky, kw, kh, 3f, a(0xFFF2F2F0, al), a(0xFFDADAD8, al));
                 } else {
-                    GlassUi.drawRoundedRect(ctx, kx, ky, kw, kh, 4f, a(0x3A000000, al));
-                    GlassUi.drawRoundedOutline(ctx, kx, ky, kw, kh, 4f, 0.6f, a(0x26FFFFFF, al));
+                    GlassUi.drawRoundedRect(ctx, kx, ky, kw, kh, 3f, a(0x55000000, al));
+                    GlassUi.drawRoundedOutline(ctx, kx, ky, kw, kh, 3f, 0.6f, a(0x26FFFFFF, al));
                 }
-                textC(ctx, kl, kx + kw * 0.5f, ky + 3.1f, a(0xFFF4F6F9, al), 0.54f);
+                textC(ctx, kl, kx + kw * 0.5f, ky + 3.1f, a(lis ? 0xFF0B0B0D : 0xFFD6D6D8, al), 0.54f);
             }
             case R_ACTION -> {
                 addHit(HitKind.ACTION, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
                 String bl = it.valLbl.get();
                 float bw = Math.max(28f, tw(bl, 0.54f) + 12f), bx = x + w - bw, by = y + 2f, bh = 11f;
                 text(ctx, fit(it.label(), 0.58f, w - bw - 6f), x, ty, a(TXT_MAIN, al), 0.58f);
-                GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh, 4f, a(0xFF000000 | pal.bright(), al), a(0xFF000000 | pal.accent(), al));
-                GlassUi.drawRoundedGradient(ctx, bx, by, bw, bh * 0.5f, 4f, a(0x24FFFFFF, al), 0x00FFFFFF);
-                GlassUi.drawRoundedOutline(ctx, bx, by, bw, bh, 4f, 0.6f, a(0x50FFFFFF, al));
-                textC(ctx, bl, bx + bw * 0.5f, by + 3.1f, a(0xFFFFFFFF, al), 0.54f);
+                // Главная кнопка — матовый белый, чёрный текст
+                GlassUi.drawShape(ctx, bx, by, bw, bh, 3f, 3f, 1, a(0xFFF2F2F0, al), a(0xFFDADAD8, al));
+                textC(ctx, bl, bx + bw * 0.5f, by + 3.1f, a(0xFF0B0B0D, al), 0.54f);
             }
             case R_THEME -> {
                 addHit(HitKind.THEME, x - 4f, y, w + 8f, ROW_H, null, it, 0, 0f, 0f, clipT, clipB);
@@ -1577,22 +1583,24 @@ public class ClickGuiScreen extends Screen {
         if (anim > 0.01f) {
             float k = 0.55f + 0.45f * anim, cs = s * k, o = (s - cs) * 0.5f;
             GlassUi.drawRoundedGradient(ctx, x + o, y + o, cs, cs, r * k,
-                    a(0xFF000000 | pal.bright(), al * anim), a(0xFF000000 | pal.accent(), al * anim));
-            Icons.glyph(ctx, "check", x + s * 0.5f, y + s * 0.5f, 2.6f, a(0xFFFFFFFF, al * anim), 0f);
+                    a(0xFFF2F2F0, al * anim), a(0xFFDCDCDA, al * anim));
+            Icons.glyph(ctx, "check", x + s * 0.5f, y + s * 0.5f, 2.6f, a(0xFF0B0B0D, al * anim), 0f);
         }
     }
 
     private void drawSwitch(DrawContext ctx, float x, float y, float anim, float al, Pal pal) {
         float w = 17f, h = 9f, r = 4.5f;
-        if (anim > 0.02f) GlassUi.drawSoftShadow(ctx, x, y, w, h, r, 4f, a(0x5A000000 | pal.accent(), al * anim));
-        int trT = GlassUi.lerpColor(0x4C000000, 0xFF000000 | pal.bright(), anim);
-        int trB = GlassUi.lerpColor(0x5E000000, 0xFF000000 | pal.accent(), anim);
+        // Выключен — тёмная утопленная дорожка и серая ручка; включён — матово-белая дорожка и чёрная ручка
+        if (anim > 0.02f) GlassUi.drawSoftShadow(ctx, x, y, w, h, r, 4f, a(0x30FFFFFF, al * anim));
+        int trT = GlassUi.lerpColor(0x66000000, 0xFFF2F2F0, anim);
+        int trB = GlassUi.lerpColor(0x80000000, 0xFFDADAD8, anim);
         GlassUi.drawRoundedGradient(ctx, x, y, w, h, r, a(trT, al), a(trB, al));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, h * 0.5f, r, a(0x1EFFFFFF, al), 0x00FFFFFF);
-        GlassUi.drawRoundedOutline(ctx, x, y, w, h, r, 0.6f, a(GlassUi.lerpColor(0x34FFFFFF, 0x55FFFFFF, anim), al));
-        float kx = x + r + (w - 2f * r) * anim, ky = y + h * 0.5f;
+        GlassUi.drawRoundedOutline(ctx, x, y, w, h, r, 0.6f, a(GlassUi.lerpColor(0x30FFFFFF, 0x00FFFFFF, anim), al));
+        // Ручка с лёгким пружинящим перелётом
+        float t1 = anim - 1f, bk = 1f + 2.2f * t1 * t1 * t1 + 1.2f * t1 * t1;
+        float kx = x + r + (w - 2f * r) * Math.max(-0.05f, Math.min(1.08f, bk)), ky = y + h * 0.5f;
         GlassUi.drawCircle(ctx, kx, ky + 0.5f, 3.7f, a(0x50000000, al));
-        GlassUi.drawCircle(ctx, kx, ky, 3.3f, a(0xFFFFFFFF, al));
+        GlassUi.drawCircle(ctx, kx, ky, 3.3f, a(GlassUi.lerpColor(0xFF8A8A90, 0xFF0B0B0D, anim), al));
     }
 
     // ---------- Выдвижная палитра цвета ----------
@@ -1869,7 +1877,7 @@ public class ClickGuiScreen extends Screen {
         textC(ctx, nm, x + w * 0.5f, y + h - 11f, a(sel ? 0xFFFFFFFF : GlassUi.lerpColor(0xFFA9B0BC, 0xFFFFFFFF, hv), al), 0.56f);
         if (sel) {
             GlassUi.drawCircle(ctx, x + w - 9f, y + 9f, 5.2f, a(0xFF000000 | pal.accent(), al));
-            Icons.glyph(ctx, "check", x + w - 9f, y + 9f, 3.0f, a(0xFFFFFFFF, al), 0f);
+            Icons.glyph(ctx, "check", x + w - 9f, y + 9f, 3.0f, a(0xFF0B0B0D, al), 0f);
         }
     }
 
