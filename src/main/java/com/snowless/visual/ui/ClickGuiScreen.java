@@ -5,6 +5,7 @@ import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
+import com.snowless.visual.render.HitEffectRenderer;
 import com.snowless.visual.util.CrushAuraController;
 import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
@@ -222,7 +223,7 @@ public class ClickGuiScreen extends Screen {
     private static final float WIN_RATIO = 1.56f;
     private static final float WIN_R = 12f;
     private static final float PAD = 6f;
-    private static final float SIDE_W = 98f;
+    private static final float SIDE_W = 84f;
     private static final float HEAD_H = 30f;
     private static final float COL_GAP = 6f;
     private static final float CARD_GAP = 6f;
@@ -281,6 +282,9 @@ public class ClickGuiScreen extends Screen {
     // Раскладка окна (пересчитывается каждый кадр и перед кликом)
     private float px, py, pw, ph, sideX, sideY, sideH, cx, cw, listY0, viewH;
     private boolean sideLayout;
+    // Своя шкала меню: окно — компактная панель ~58% высоты экрана при любом масштабе GUI.
+    // vw/vh — размеры экрана в единицах меню
+    private float uiS = 1f, vw = 1f, vh = 1f;
 
     public ClickGuiScreen() {
         super(Text.literal(SnowlessClient.NAME));
@@ -395,10 +399,14 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Цвет при ударе", "Hit Color", Category.COMBAT,
                 () -> c.hitColor, v -> { c.hitColor = v; c.save(); },
                 null, null, () -> c.hitColorArgb, v -> { c.hitColorArgb = v; c.save(); }));
-        add(Item.slider("Гемы при ударе", "Hit Gems", Category.COMBAT,
-                () -> c.getHitCrystalCount() / 20.0,
-                t -> c.hitCrystalCount = (int) Math.round(t * 20.0),
-                () -> c.getHitCrystalCount() == 0 ? Lang.tr("Выкл", "Off") : String.valueOf(c.getHitCrystalCount())));
+        add(Item.expand("Эффект удара", "Hit Effect", Category.COMBAT,
+                () -> c.hitEffect, v -> { c.hitEffect = v; c.save(); if (v) HitEffectRenderer.preview(); },
+                d -> { c.hitEffectStyle = Math.floorMod(c.hitEffectStyle + d, SnowlessConfig.HIT_EFFECT_NAMES.length); c.save(); HitEffectRenderer.preview(); },
+                c::getHitEffectStyleName, () -> c.hitEffectColor, v -> { c.hitEffectColor = v; c.save(); }));
+        add(Item.slider("Сила эффекта удара", "Hit Effect Power", Category.COMBAT,
+                () -> (c.getHitCrystalCount() - 1) / 19.0,
+                t -> { c.hitCrystalCount = 1 + (int) Math.round(t * 19.0); },
+                () -> String.valueOf(c.getHitCrystalCount())));
         add(Item.expand("Звук при ударе", "Hit Sound", Category.COMBAT, null, null,
                 d -> { c.hitSoundStyle = Math.floorMod(c.hitSoundStyle + d, SnowlessConfig.HIT_SOUND_NAMES.length); c.save(); },
                 c::getHitSoundStyleName, null, null));
@@ -546,13 +554,19 @@ public class ClickGuiScreen extends Screen {
                 () -> c.weatherEnabled, v -> { c.weatherEnabled = v; c.save(); },
                 d -> { c.weatherMode = Math.floorMod(c.weatherMode + d, SnowlessConfig.WEATHER_MODE_NAMES.length); c.save(); },
                 c::getWeatherModeName, null, null));
-        add(Item.slider("Интенсивность осадков", "Precipitation Density", Category.SKY,
+        add(Item.slider("Плотность осадков", "Precipitation Density", Category.SKY,
                 () -> (c.getWeatherIntensity() - 0.25f) / 1.25f,
                 t -> c.weatherIntensity = 0.25f + (float) t * 1.25f,
                 () -> Math.round(c.getWeatherIntensity() * 100f) + "%"));
-        add(Item.toggle("Эффекты на экране (капли/блики)", "Screen Effects (Drops/Flare)", Category.SKY,
+        add(Item.toggle("Эффекты на экране", "Screen Effects", Category.SKY,
                 () -> c.weatherScreenEffects, v -> { c.weatherScreenEffects = v; c.save(); }));
-        add(Item.toggle("Следы на снегу", "Snow Footprints", Category.SKY,
+        add(Item.slider("Частота эффектов на экране", "Screen Effects Rate", Category.SKY,
+                () -> c.getWeatherScreenRate(),
+                t -> c.weatherScreenRate = (float) t,
+                () -> Math.round(c.getWeatherScreenRate() * 100f) + "%"));
+        add(Item.toggle("Лужи с отражениями", "Glossy Puddles", Category.SKY,
+                () -> c.weatherPuddles, v -> { c.weatherPuddles = v; c.save(); }));
+        add(Item.toggle("Следы (снег и мокрая земля)", "Footprints (Snow & Wet)", Category.SKY,
                 () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
         add(Item.toggle("Звук грома при грозе", "Thunder Sounds", Category.SKY,
                 () -> c.weatherSounds, v -> { c.weatherSounds = v; c.save(); }));
@@ -832,21 +846,28 @@ public class ClickGuiScreen extends Screen {
 
     // ===================== Раскладка =====================
 
+    private void updateScale() {
+        uiS = Math.max(0.5f, Math.min(1f, this.height * 0.58f / WIN_MAX_H));
+        vw = this.width / uiS;
+        vh = this.height / uiS;
+    }
+
     private void computeLayout() {
-        ph = Math.max(180f, Math.min(this.height - 30f, WIN_MAX_H));
-        pw = Math.min(this.width - 16f, Math.round(ph * WIN_RATIO));
+        updateScale();
+        ph = Math.max(180f, Math.min(vh - 30f, WIN_MAX_H));
+        pw = Math.min(vw - 16f, Math.round(ph * WIN_RATIO));
         if (pw < ph * 1.2f) ph = Math.max(170f, pw / 1.2f);
-        float margin = Math.max(10f, this.width * 0.03f);
+        float margin = Math.max(10f, vw * 0.03f);
         // Камера меню разворачивается к игроку — оставляем ему место слева даже на крупном масштабе GUI
         MinecraftClient mcl = MinecraftClient.getInstance();
         if (SnowlessClient.CONFIG.menuCamera && mcl.world != null && mcl.player != null) {
-            float room = Math.max(110f, this.width * 0.27f);
-            float maxW = this.width - margin - room;
+            float room = Math.max(110f, vw * 0.27f);
+            float maxW = vw - margin - room;
             if (pw > maxW && maxW >= 300f) pw = maxW;
         }
-        sideLayout = this.width - pw - margin >= Math.max(110f, Math.min(this.width * 0.27f, pw * 0.28f));
-        px = sideLayout ? this.width - pw - margin : (this.width - pw) * 0.5f;
-        py = (this.height - ph) * 0.5f;
+        sideLayout = vw - pw - margin >= Math.max(110f, Math.min(vw * 0.27f, pw * 0.28f));
+        px = sideLayout ? vw - pw - margin : (vw - pw) * 0.5f;
+        py = (vh - ph) * 0.5f;
         sideX = px + PAD;
         sideY = py + PAD;
         sideH = ph - PAD * 2f;
@@ -1124,6 +1145,17 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
+        updateScale();
+        ctx.getMatrices().push();
+        ctx.getMatrices().scale(uiS, uiS, 1f);
+        try {
+            renderScaled(ctx, Math.round(mouseX / uiS), Math.round(mouseY / uiS), delta);
+        } finally {
+            ctx.getMatrices().pop();
+        }
+    }
+
+    private void renderScaled(DrawContext ctx, int mouseX, int mouseY, float delta) {
         long now = System.nanoTime();
         float dt = Math.min(0.05f, Math.max(0.001f, (now - lastNanos) / 1_000_000_000f));
         lastNanos = now;
@@ -1138,7 +1170,7 @@ public class ClickGuiScreen extends Screen {
         computeLayout();
         MinecraftClient mc = MinecraftClient.getInstance();
         boolean camAllowed = SnowlessClient.CONFIG.menuCamera && sideLayout && mc.world != null && mc.player != null;
-        InspectCamera.setMenuWanted(!closing && camAllowed, (px * 0.5f) / Math.max(1f, this.width));
+        InspectCamera.setMenuWanted(!closing && camAllowed, (px * 0.5f) / Math.max(1f, vw));
         boolean camOn = camAllowed && camActive();
 
         float ease = GlassUi.easeOutCubic(openAnim);
@@ -1152,14 +1184,14 @@ public class ClickGuiScreen extends Screen {
         if (camOn) {
             // Затемняем только правую часть, где окно: модель слева остаётся чистой и чёткой
             float gx = px - 110f;
-            GlassUi.drawRoundedHorizontalGradient(ctx, gx, 0f, this.width - gx, this.height, 0f,
+            GlassUi.drawRoundedHorizontalGradient(ctx, gx, 0f, vw - gx, vh, 0f,
                     0x00000000, a(0x6605070C, ease));
             camHintAnim = GlassUi.smooth(camHintAnim, popup == null && !dragCam ? 1f : 0.35f, 4f, dt);
             String hint = "Drag to rotate  |  Scroll to zoom  |  Right-click to reset";
-            text(ctx, hint, 14f, this.height - 16f, a(0xFFC8D2E4, ease * 0.55f * camHintAnim), 0.58f);
+            text(ctx, hint, 14f, vh - 16f, a(0xFFC8D2E4, ease * 0.55f * camHintAnim), 0.58f);
         } else {
             applyFrostedBackdrop();
-            ctx.fill(0, 0, this.width, this.height, a(0x8C050506, ease));
+            ctx.fill(0, 0, (int) Math.ceil(vw), (int) Math.ceil(vh), a(0x8C050506, ease));
         }
 
         // Анимации всех строк — даже свёрнутых, чтобы при раскрытии они были в актуальном состоянии
@@ -2079,6 +2111,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
+        mx /= uiS; my /= uiS;
         if (closing) return true;
         computeLayout();
         if (popup != null) {
@@ -2096,6 +2129,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        mx /= uiS; my /= uiS;
         if (closing || (button != 0 && button != 1)) return true;
         computeLayout();
 
@@ -2254,6 +2288,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        mx /= uiS; my /= uiS;
         if (button == 0 && dragCam) {
             InspectCamera.addMenuDrag((float) dx, (float) dy);
             return true;
@@ -2268,6 +2303,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        mx /= uiS; my /= uiS;
         if (button == 0 && dragCam) {
             dragCam = false;
             return true;

@@ -24,14 +24,15 @@ import java.util.WeakHashMap;
  * перетаскивание, шифт-клик и подсказки работают как обычно.
  */
 public final class InvPanel {
-    public static final int W = 322, H = 194;
+    // Компактно, примерно с ванильный инвентарь: броня тонкими строками, без лишних заголовков
+    public static final int W = 294, H = 160;
 
     // Раскладка (локальные координаты панели, левый верхний угол предмета 16×16)
-    private static final float LEFT_X = 9f, LEFT_W = 132f, CARD_H = 24f, CARD_STEP = 27f, CARDS_Y = 46f;
-    private static final float HAND_Y = CARDS_Y + 4 * CARD_STEP + 2f, HAND_H = 30f;
-    private static final float HAND_W = (LEFT_W - 4f) * 0.5f;
-    private static final int GRID_X = 152, GRID_Y = 47, HOTBAR_Y = GRID_Y + 3 * 18 + 5;
-    private static final int CRAFT_Y = 138, RESULT_X = GRID_X + 2 * 18 + 20, RESULT_Y = CRAFT_Y + 9;
+    private static final float LEFT_X = 9f, LEFT_W = 104f, CARD_H = 18f, CARD_STEP = 19f, CARDS_Y = 30f;
+    private static final float HAND_Y = CARDS_Y + 4 * CARD_STEP + 2f, HAND_H = 20f;
+    private static final float HAND_W = (LEFT_W - 3f) * 0.5f;
+    private static final int GRID_X = 123, GRID_Y = 31, HOTBAR_Y = GRID_Y + 3 * 18 + 4;
+    private static final int CRAFT_Y = 117, RESULT_X = GRID_X + 2 * 18 + 20, RESULT_Y = CRAFT_Y + 9;
 
     private static final Map<Slot, int[]> ORIGINAL = new WeakHashMap<>();
 
@@ -59,10 +60,10 @@ public final class InvPanel {
     private static int[] position(int idx) {
         if (idx == 0) return new int[]{RESULT_X, RESULT_Y};
         if (idx >= 1 && idx <= 4) { int k = idx - 1; return new int[]{GRID_X + (k % 2) * 18, CRAFT_Y + (k / 2) * 18}; }
-        if (idx >= 5 && idx <= 8) return new int[]{Math.round(LEFT_X + 4f), Math.round(CARDS_Y + 4f + (idx - 5) * CARD_STEP)};
+        if (idx >= 5 && idx <= 8) return new int[]{Math.round(LEFT_X + 1f), Math.round(CARDS_Y + 1f + (idx - 5) * CARD_STEP)};
         if (idx >= 9 && idx <= 35) { int k = idx - 9; return new int[]{GRID_X + (k % 9) * 18, GRID_Y + (k / 9) * 18}; }
         if (idx >= 36 && idx <= 44) return new int[]{GRID_X + (idx - 36) * 18, HOTBAR_Y};
-        if (idx == 45) return new int[]{Math.round(LEFT_X + HAND_W + 4f + 5f), Math.round(HAND_Y + 11.5f)};
+        if (idx == 45) return new int[]{Math.round(LEFT_X + HAND_W + 3f + 2f), Math.round(HAND_Y + 2f)};
         return null;
     }
 
@@ -85,73 +86,65 @@ public final class InvPanel {
         GlassUi.drawRoundedOutline(ctx, x, y, w, hgt, 10f, 0.9f, GlassUi.applyAlpha(0x58000000 | accent, ease));
         GlassUi.drawTopHighlight(ctx, x, y, w, 10f, GlassUi.applyAlpha(0x30FFFFFF, ease));
 
-        // Шапка: голова, ник, HP
-        PlayerSkinDrawer.draw(ctx, pl.getSkinTextures(), Math.round(x + 9f), Math.round(y + 8f), 18);
-        GlassUi.drawText(ctx, tr, pl.getName().getString(), x + 32f, y + 9.5f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.78f);
-        String stats = String.format(Locale.US, "HP %.1f  •  ABS %.1f  •  LVL %d",
-                TargetHealth.health(pl), pl.getAbsorptionAmount(), pl.experienceLevel);
-        GlassUi.drawText(ctx, tr, stats, x + 32f, y + 19.5f, GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.58f);
+        // Шапка: голова, ник, HP — одной строкой
+        PlayerSkinDrawer.draw(ctx, pl.getSkinTextures(), Math.round(x + 9f), Math.round(y + 6f), 14);
+        GlassUi.drawText(ctx, tr, pl.getName().getString(), x + 28f, y + 6.5f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.68f);
+        String stats = String.format(Locale.US, "HP %.1f  •  ABS %.1f  •  LVL %d  •  %s %d",
+                TargetHealth.health(pl), pl.getAbsorptionAmount(), pl.experienceLevel, Lang.tr("Броня", "Armor"), pl.getArmor());
+        GlassUi.drawText(ctx, tr, stats, x + 28f, y + 15f, GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.5f);
         String hint = "[" + mc.options.inventoryKey.getBoundKeyLocalizedText().getString() + " / ESC]";
-        float hw = GlassUi.getTextWidth(tr, hint, 0.56f);
-        GlassUi.drawText(ctx, tr, hint, x + w - hw - 9f, y + 11f, GlassUi.applyAlpha(0xFF8C97AB, ease), 0.56f);
-        GlassUi.drawRoundedHorizontalGradient(ctx, x + 9f, y + 30f, w - 18f, 0.7f, 0f,
+        float hw = GlassUi.getTextWidth(tr, hint, 0.5f);
+        GlassUi.drawText(ctx, tr, hint, x + w - hw - 9f, y + 9f, GlassUi.applyAlpha(0xFF8C97AB, ease), 0.5f);
+        GlassUi.drawRoundedHorizontalGradient(ctx, x + 9f, y + 25f, w - 18f, 0.6f, 0f,
                 GlassUi.applyAlpha(0x26FFFFFF, ease), GlassUi.applyAlpha(0x06FFFFFF, ease));
 
-        // ===== Левая колонка: броня с чарами и прочностью =====
+        // ===== Левая колонка: броня тонкими строками — предмет, чары, прочность =====
         float lx = x + LEFT_X;
-        GlassUi.drawText(ctx, tr, Lang.tr("Броня и зачарования", "Armor & Enchantments"),
-                lx, y + 35f, GlassUi.applyAlpha(0xFFD2DCEC, ease), 0.62f);
         for (int i = 0; i < 4; i++) {
             float ay = y + CARDS_Y + i * CARD_STEP;
             ItemStack piece = h.slots.get(5 + i).getStack();
             boolean hov = inside(mx, my, lx, ay, LEFT_W, CARD_H);
-            GlassUi.drawRoundedRect(ctx, lx, ay, LEFT_W, CARD_H, 5f, GlassUi.applyAlpha(hov ? 0xAA1D2332 : 0x7A131722, ease));
-            GlassUi.drawRoundedOutline(ctx, lx, ay, LEFT_W, CARD_H, 5f, 0.65f,
-                    GlassUi.applyAlpha(hov ? (0x78000000 | accentBright) : 0x1EFFFFFF, ease));
+            GlassUi.drawRoundedRect(ctx, lx, ay, LEFT_W, CARD_H, 4f, GlassUi.applyAlpha(hov ? 0xAA1D2332 : 0x6A131722, ease));
+            if (hov) GlassUi.drawRoundedOutline(ctx, lx, ay, LEFT_W, CARD_H, 4f, 0.6f, GlassUi.applyAlpha(0x78000000 | accentBright, ease));
             if (!piece.isEmpty()) {
+                float tx = lx + 20f;
                 int pct = TargetIntelTracker.getDurabilityPercent(piece);
+                float pw = 0f;
                 if (pct >= 0) {
                     int dCol = TargetIntelTracker.getDurabilityColor(pct);
                     String pStr = pct + "%";
-                    float pw = GlassUi.getTextWidth(tr, pStr, 0.58f);
-                    GlassUi.drawText(ctx, tr, pStr, lx + LEFT_W - pw - 5f, ay + 4.5f, GlassUi.applyAlpha(0xFF000000 | dCol, ease), 0.58f);
-                    float bw = LEFT_W - 28f;
-                    GlassUi.drawRoundedRect(ctx, lx + 23f, ay + 20.5f, bw, 1.5f, 0.75f, GlassUi.applyAlpha(0x441B202C, ease));
-                    GlassUi.drawRoundedRect(ctx, lx + 23f, ay + 20.5f, Math.max(2f, bw * (pct / 100f)), 1.5f, 0.75f,
-                            GlassUi.applyAlpha(0xEE000000 | dCol, ease));
+                    pw = GlassUi.getTextWidth(tr, pStr, 0.5f);
+                    GlassUi.drawText(ctx, tr, pStr, lx + LEFT_W - pw - 4f, ay + 4f, GlassUi.applyAlpha(0xFF000000 | dCol, ease), 0.5f);
+                    float bw = LEFT_W - 24f;
+                    GlassUi.drawRoundedRect(ctx, tx, ay + 14.6f, bw, 1.2f, 0.6f, GlassUi.applyAlpha(0x441B202C, ease));
+                    GlassUi.drawRoundedRect(ctx, tx, ay + 14.6f, Math.max(1.5f, bw * (pct / 100f)), 1.2f, 0.6f,
+                            GlassUi.applyAlpha(0xDD000000 | dCol, ease));
                 }
                 List<String> ench = TargetIntelTracker.getShortEnchants(piece);
-                if (ench.isEmpty()) {
-                    GlassUi.drawText(ctx, tr, Lang.tr("Без чар", "No enchants"), lx + 23f, ay + 9.0f, GlassUi.applyAlpha(0xFF6F798E, ease), 0.54f);
-                } else {
-                    GlassUi.drawText(ctx, tr, join(ench, 0, Math.min(3, ench.size())), lx + 23f, ay + 4.5f, GlassUi.applyAlpha(0xFFC8E4FF, ease), 0.54f);
-                    if (ench.size() > 3) {
-                        GlassUi.drawText(ctx, tr, join(ench, 3, Math.min(6, ench.size())), lx + 23f, ay + 12.2f, GlassUi.applyAlpha(0xFF9EB8D8, ease), 0.52f);
-                    }
-                }
-            } else {
-                GlassUi.drawText(ctx, tr, Lang.tr("Пусто", "Empty"), lx + 23f, ay + 9.0f, GlassUi.applyAlpha(0xFF5A6376, ease), 0.56f);
+                float maxW = LEFT_W - 24f - pw - 3f;
+                String line = ench.isEmpty() ? Lang.tr("без чар", "no enchants") : join(ench, 0, ench.size());
+                GlassUi.drawText(ctx, tr, clip(tr, line, 0.48f, maxW), tx, ay + 4.3f,
+                        GlassUi.applyAlpha(ench.isEmpty() ? 0xFF6F798E : 0xFFC8E4FF, ease), 0.48f);
             }
         }
 
         // Руки: основная (выбранный слот хотбара, только показ) и вторая (настоящий слот)
         float hy = y + HAND_Y;
         drawHandCard(ctx, tr, lx, hy, Lang.tr("Осн.", "Main"), pl.getMainHandStack(), true, mx, my, ease, accentBright);
-        drawHandCard(ctx, tr, lx + HAND_W + 4f, hy, Lang.tr("Втор.", "Off"), h.slots.get(45).getStack(), false, mx, my, ease, accentBright);
+        drawHandCard(ctx, tr, lx + HAND_W + 3f, hy, Lang.tr("Втор.", "Off"), h.slots.get(45).getStack(), false, mx, my, ease, accentBright);
 
         // ===== Правая колонка: инвентарь, хотбар, крафт =====
         float rx = x + GRID_X - 1f;
-        GlassUi.drawText(ctx, tr, Lang.tr("Инвентарь", "Inventory"), rx, y + 35f, GlassUi.applyAlpha(0xFFD2DCEC, ease), 0.62f);
         int sel = pl.getInventory().selectedSlot;
         for (int i = 9; i <= 44; i++) {
             Slot s = h.slots.get(i);
             boolean selected = i - 36 == sel;
             drawCell(ctx, x + s.x, y + s.y, inside(mx, my, x + s.x - 0.5f, y + s.y - 0.5f, 17f, 17f), selected, ease, accentBright);
         }
-        GlassUi.drawRoundedHorizontalGradient(ctx, rx, y + HOTBAR_Y - 3.5f, 9 * 18f - 1f, 0.6f, 0f,
+        GlassUi.drawRoundedHorizontalGradient(ctx, rx, y + HOTBAR_Y - 2.5f, 9 * 18f - 1f, 0.6f, 0f,
                 GlassUi.applyAlpha(0x1EFFFFFF, ease), GlassUi.applyAlpha(0x04FFFFFF, ease));
 
-        GlassUi.drawText(ctx, tr, Lang.tr("Крафт", "Crafting"), rx, y + CRAFT_Y - 10f, GlassUi.applyAlpha(0xFFD2DCEC, ease), 0.62f);
+        GlassUi.drawText(ctx, tr, Lang.tr("Крафт", "Crafting"), rx, y + CRAFT_Y - 8f, GlassUi.applyAlpha(0xFFB8C2D4, ease), 0.5f);
         for (int i = 1; i <= 4; i++) {
             Slot s = h.slots.get(i);
             drawCell(ctx, x + s.x, y + s.y, inside(mx, my, x + s.x - 0.5f, y + s.y - 0.5f, 17f, 17f), false, ease, accentBright);
@@ -167,30 +160,33 @@ public final class InvPanel {
         GlassUi.drawRoundedOutline(ctx, x + res.x - 3f, y + res.y - 3f, 22f, 22f, 5f, 0.75f,
                 GlassUi.applyAlpha(res.hasStack() ? (0x90000000 | accentBright) : 0x26FFFFFF, ease));
 
-        // Сводка справа от крафта
-        float sx = x + RESULT_X + 28f, sy = y + CRAFT_Y - 1f;
-        GlassUi.drawText(ctx, tr, Lang.tr("Броня", "Armor") + "  " + pl.getArmor(), sx, sy, GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.56f);
-        GlassUi.drawText(ctx, tr, Lang.tr("Опыт", "XP") + "  " + Math.round(pl.experienceProgress * 100f) + "%", sx, sy + 9f,
-                GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.56f);
+        // Опыт справа от крафта
+        float sx = x + RESULT_X + 28f, sy = y + CRAFT_Y + 3f;
+        GlassUi.drawText(ctx, tr, Lang.tr("Опыт", "XP") + "  " + Math.round(pl.experienceProgress * 100f) + "%", sx, sy,
+                GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.5f);
+    }
+
+    private static String clip(TextRenderer tr, String s, float scale, float maxW) {
+        if (GlassUi.getTextWidth(tr, s, scale) <= maxW) return s;
+        int n = s.length();
+        while (n > 1 && GlassUi.getTextWidth(tr, s.substring(0, n) + "..", scale) > maxW) n--;
+        return s.substring(0, n) + "..";
     }
 
     private static void drawHandCard(DrawContext ctx, TextRenderer tr, float x, float y, String lbl, ItemStack st,
                                      boolean drawItem, int mx, int my, float ease, int accentBright) {
         boolean hov = inside(mx, my, x, y, HAND_W, HAND_H);
-        GlassUi.drawRoundedRect(ctx, x, y, HAND_W, HAND_H, 5f, GlassUi.applyAlpha(hov ? 0xAA1D2332 : 0x7A131722, ease));
-        GlassUi.drawRoundedOutline(ctx, x, y, HAND_W, HAND_H, 5f, 0.65f, GlassUi.applyAlpha(hov ? (0x78000000 | accentBright) : 0x1EFFFFFF, ease));
-        GlassUi.drawText(ctx, tr, lbl, x + 5f, y + 3.5f, GlassUi.applyAlpha(0xFF8C97AB, ease), 0.52f);
+        GlassUi.drawRoundedRect(ctx, x, y, HAND_W, HAND_H, 4f, GlassUi.applyAlpha(hov ? 0xAA1D2332 : 0x6A131722, ease));
+        if (hov) GlassUi.drawRoundedOutline(ctx, x, y, HAND_W, HAND_H, 4f, 0.6f, GlassUi.applyAlpha(0x78000000 | accentBright, ease));
+        GlassUi.drawText(ctx, tr, lbl, x + 21f, y + 4f, GlassUi.applyAlpha(0xFF8C97AB, ease), 0.46f);
         if (st.isEmpty()) return;
         if (drawItem) {
-            ctx.drawItem(st, Math.round(x + 5f), Math.round(y + 11.5f));
-            ctx.drawStackOverlay(tr, st, Math.round(x + 5f), Math.round(y + 11.5f));
+            ctx.drawItem(st, Math.round(x + 2f), Math.round(y + 2f));
+            ctx.drawStackOverlay(tr, st, Math.round(x + 2f), Math.round(y + 2f));
         }
         int pct = TargetIntelTracker.getDurabilityPercent(st);
         if (pct >= 0) {
-            GlassUi.drawText(ctx, tr, pct + "%", x + 25f, y + 16f, GlassUi.applyAlpha(0xFF000000 | TargetIntelTracker.getDurabilityColor(pct), ease), 0.56f);
-        } else {
-            List<String> en = TargetIntelTracker.getShortEnchants(st);
-            if (!en.isEmpty()) GlassUi.drawText(ctx, tr, en.get(0), x + 24f, y + 16f, GlassUi.applyAlpha(0xFFC8E4FF, ease), 0.52f);
+            GlassUi.drawText(ctx, tr, pct + "%", x + 21f, y + 11f, GlassUi.applyAlpha(0xFF000000 | TargetIntelTracker.getDurabilityColor(pct), ease), 0.48f);
         }
     }
 

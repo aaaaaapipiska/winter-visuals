@@ -42,7 +42,7 @@ public class SnowlessConfig {
         public float getOpacity() { return Math.max(0.10f, ((color >>> 24) & 0xFF) / 255.0f); }
     }
 
-    public static final String[] WINGS_STYLE_NAMES = {"Без крыльев", "Ангел", "Демон", "Кристалл", "Феникс"};
+    public static final String[] WINGS_STYLE_NAMES = {"Без крыльев", "Ангел", "Серафим", "Демон"};
     public static final String[] HAT_STYLE_NAMES = {"Без шляпы", "China Hat", "Нимб", "Корона", "Рога"};
     public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
     // Старые 3D-модели мечей и яблок удалены; слоты оставлены под новые модели
@@ -50,11 +50,12 @@ public class SnowlessConfig {
     public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
     public static final String[] ARMOR_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
+    public static final String[] HIT_EFFECT_NAMES = {"Искры", "Волна", "Рой", "Иней"};
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад", "Нова"};
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
-    public static final String[] PARTICLE_STYLE_NAMES = {"Кристаллы", "Сферы", "Кубы", "Снежинки", "Атом", "Звёзды", "Кольца"};
+    public static final String[] PARTICLE_STYLE_NAMES = {"Светлячки", "Снегопад"};
     public static final String[] OPT_PRESET_NAMES = {"Картошка", "Низкие", "Средние", "Супер"};
     public static final String[] IMPACT_PRESET_NAMES = {"FunTime", "Рекоменд.", "Легит", "Агрессив", "Офлайн"};
     private static final String[] IMPACT_LEGACY_RU = {"Рекоменд.", "Легит", "Агрессив", "Офлайн"};
@@ -172,6 +173,9 @@ public class SnowlessConfig {
     public boolean weatherScreenEffects = true;
     public boolean snowFootprints = true;
     public boolean weatherSounds = true;
+    /** Частота снежинок/капель на экране 0..1. */
+    public float weatherScreenRate = 0.5f;
+    public boolean weatherPuddles = true;
 
     public boolean customSky = true;
     public int skyMode = 0;
@@ -333,6 +337,9 @@ public class SnowlessConfig {
     public boolean pearlTrajectory = true;
     public boolean pearlTrails = true;
     public int hitCrystalCount = 5;
+    public boolean hitEffect = true;
+    public int hitEffectStyle = 0;
+    public int hitEffectColor = 0xFFFFFFFF;
 
     public boolean viewModel = true;
     public float handDistance = 0.28f;
@@ -481,6 +488,7 @@ public class SnowlessConfig {
         this.killEffectColor = p[6];
         this.landingWaveColor = p[7];
         this.particleColor = p[8];
+        this.hitEffectColor = p[8];
         this.arrowSmokeColor = p[9];
         this.fogColor = p[10];
         this.blockColorStart = p[11];
@@ -556,6 +564,7 @@ public class SnowlessConfig {
     // Геттеры погоды, неба и обводки руки
     public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
     public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
+    public float getWeatherScreenRate() { return Math.max(0f, Math.min(1f, weatherScreenRate)); }
     public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
     public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
@@ -670,6 +679,8 @@ public class SnowlessConfig {
     public int getKillEffectColor() { return killEffectColor & 0x00FFFFFF; }
     public float getTargetEspGlow() { return Math.max(0f, Math.min(1f, targetEspGlow)); }
     public int getTrailColor() { return trailColor & 0x00FFFFFF; }
+    public int getHitEffectStyle() { return Math.floorMod(hitEffectStyle, HIT_EFFECT_NAMES.length); }
+    public String getHitEffectStyleName() { return Lang.pick(HIT_EFFECT_NAMES, Lang.HIT_EFFECT_EN, hitEffectStyle); }
     public int getHitCrystalCount() { return Math.max(0, Math.min(20, hitCrystalCount)); }
 
     public String getOptPresetName() { return Lang.pick(OPT_PRESET_NAMES, Lang.OPT_PRESET_EN, optPreset); }

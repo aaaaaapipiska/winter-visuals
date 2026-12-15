@@ -17,7 +17,7 @@ public final class Lang {
         return arr[Math.floorMod(idx, arr.length)];
     }
 
-    public static final String[] WINGS_EN = {"None", "Angel", "Demon", "Crystal", "Phoenix"};
+    public static final String[] WINGS_EN = {"None", "Angel", "Seraph", "Demon"};
     public static final String[] HAT_EN = {"None", "China Hat", "Halo", "Crown", "Horns"};
     public static final String[] CAPE_EN = {"None", "Winter", "Starry", "Neon", "Gradient"};
     public static final String[] KAGUNE_EN = {"None", "Tendrils", "Twin Tails", "Shards", "Tail"};
@@ -29,7 +29,8 @@ public final class Lang {
     public static final String[] THEME_EN = {"Snowless", "Neon", "Sunset", "Emerald", "Crimson", "Mono", "Gold", "Ocean", "Rowan Frost"};
     public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
-    public static final String[] PARTICLE_STYLE_EN = {"Crystals", "Spheres", "Cubes", "Snowflakes", "Atom", "Stars", "Rings"};
+    public static final String[] HIT_EFFECT_EN = {"Sparks", "Shockwave", "Swarm", "Frost"};
+    public static final String[] PARTICLE_STYLE_EN = {"Fireflies", "Snowfall"};
     public static final String[] OPT_PRESET_EN = {"Potato", "Low", "Medium", "Ultra"};
     public static final String[] IMPACT_PRESET_EN = {"Balanced", "Legit", "Aggressive", "Offline"};
     public static final String[] VANILLA_PARTICLES_EN = {"Off", "Minimal", "All"};

@@ -7,6 +7,7 @@ import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.render.EnderPearlRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
+import com.snowless.visual.render.HitEffectRenderer;
 import com.snowless.visual.render.LandingWaveRenderer;
 import com.snowless.visual.render.ProjectileHelperRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
@@ -131,6 +132,7 @@ public class SnowlessClient implements ClientModInitializer {
             KillEffectRenderer.tick(client);
             LandingWaveRenderer.tick(client);
             CrystalParticleRenderer.tick(client);
+            HitEffectRenderer.tick(client);
             EnderPearlRenderer.tick(client);
             ProjectileHelperRenderer.tick(client);
             WeatherRenderer.tick(client);
@@ -205,7 +207,7 @@ public class SnowlessClient implements ClientModInitializer {
                 ImpactModeController.onAttack(target);
                 KillEffectRenderer.onAttack(target);
                 if (CONFIG.hitColor) HitColorTracker.markHit(target);
-                if (CONFIG.whiteCrystals) CrystalParticleRenderer.spawnHitBurst(target);
+                HitEffectRenderer.onHit(target);
 
                 int hs = CONFIG.getHitSoundStyle();
                 if (hs > 0) {
@@ -240,6 +242,7 @@ public class SnowlessClient implements ClientModInitializer {
             KillEffectRenderer.render(context);
             CosmeticsRenderer.render(context);
             CrystalParticleRenderer.render(context);
+            HitEffectRenderer.render(context);
             WeatherRenderer.renderWorld(context);
         });
         // Оверлейные ESP (Уголки) — после воды/стекла/частиц, чтобы не конфликтовать с их текстурами
