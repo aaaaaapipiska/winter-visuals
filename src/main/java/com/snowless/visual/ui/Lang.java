@@ -17,6 +17,7 @@ public final class Lang {
         return arr[Math.floorMod(idx, arr.length)];
     }
 
+    public static final String[] HAND_MATERIALS_EN = {"Cosmos", "Abyss", "Magma", "Vanilla"};
     public static final String[] WINGS_EN = {"None", "Angel", "Seraph", "Demon"};
     public static final String[] HAT_EN = {"None", "China Hat", "Halo", "Crown", "Horns"};
     public static final String[] CAPE_EN = {"None", "Winter", "Starry", "Neon", "Gradient"};

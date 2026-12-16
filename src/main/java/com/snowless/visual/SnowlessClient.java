@@ -5,6 +5,7 @@ import com.snowless.visual.render.BlockOverlayRenderer;
 import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.CrystalParticleRenderer;
 import com.snowless.visual.render.CustomSkyRenderer;
+import com.snowless.visual.render.HandOutlineRenderer;
 import com.snowless.visual.render.EnderPearlRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
 import com.snowless.visual.render.HitEffectRenderer;
@@ -75,6 +76,7 @@ public class SnowlessClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> KillEffectRenderer.preload());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> KillEffectRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CustomSkyRenderer.shutdown());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HandOutlineRenderer.shutdown());
         registerKeybinds();
         registerTickEvents();
         registerCombatEvents();

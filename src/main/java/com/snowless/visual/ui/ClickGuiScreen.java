@@ -464,14 +464,30 @@ public class ClickGuiScreen extends Screen {
         add(Item.slider("Размер предметов", "Item Scale", Category.HANDS,
                 () -> (c.getHandScale() - 0.50f) / 0.50f, t -> c.handScale = 0.50f + (float) t * 0.50f,
                 () -> Math.round(c.getHandScale() * 100f) + "%"));
+        group("Материал руки", "Hand Material", Category.HANDS);
+        add(Item.expand("Материал руки", "Hand Material", Category.HANDS, null, null,
+                d -> { c.handMaterial = Math.floorMod(c.getHandMaterial() + d, SnowlessConfig.HAND_MATERIALS.length); c.save(); },
+                c::getHandMaterialName, null, null));
         group("Обводка", "Outline", Category.HANDS);
-        add(Item.expand("Неоновая обводка руки", "Hand Neon Outline", Category.HANDS,
-                () -> c.handOutline, v -> { c.handOutline = v; c.save(); },
-                null, null, () -> c.handOutlineColor, v -> { c.handOutlineColor = v; c.save(); }));
+        add(Item.toggle("Обводка руки", "Hand Outline", Category.HANDS,
+                () -> c.handOutline, v -> { c.handOutline = v; c.save(); }));
+        add(Item.toggle("Градиент", "Gradient", Category.HANDS,
+                () -> c.handGradient, v -> { c.handGradient = v; c.save(); }).when(() -> c.handOutline));
+        add(Item.expand("Цвет контура", "Outline Color", Category.HANDS, null, null, null, null,
+                () -> c.handOutlineColor, v -> { c.handOutlineColor = v; c.save(); })
+                .when(() -> c.handOutline && !c.handGradient));
+        add(Item.expand("Цвета градиента", "Gradient Colors", Category.HANDS, null, null, null, null,
+                () -> c.handGradientStart, v -> { c.handGradientStart = v; c.save(); })
+                .withSecondColor(() -> c.handGradientEnd, v -> { c.handGradientEnd = v; c.save(); })
+                .when(() -> c.handOutline && c.handGradient));
+        add(Item.slider("Переливание", "Gradient Speed", Category.HANDS,
+                () -> c.getHandGradientSpeed() / 100.0,
+                t -> c.handGradientSpeed = (int) Math.round(t * 100),
+                () -> c.getHandGradientSpeed() + "%").when(() -> c.handOutline && c.handGradient));
         add(Item.slider("Толщина обводки руки", "Hand Outline Width", Category.HANDS,
                 () -> (c.getHandOutlineWidth() - 0.8f) / 3.2f,
                 t -> c.handOutlineWidth = 0.8f + (float) t * 3.2f,
-                () -> String.format(Locale.US, "%.1fpx", c.getHandOutlineWidth())));
+                () -> String.format(Locale.US, "%.1fpx", c.getHandOutlineWidth())).when(() -> c.handOutline));
         group("Мелкие предметы", "Compact Items", Category.HANDS);
         add(Item.toggle("Small Shield", "Small Shield", Category.HANDS, () -> c.smallShield, v -> { c.smallShield = v; c.save(); }));
         add(Item.toggle("Small Totem", "Small Totem", Category.HANDS, () -> c.smallTotem, v -> { c.smallTotem = v; c.save(); }));

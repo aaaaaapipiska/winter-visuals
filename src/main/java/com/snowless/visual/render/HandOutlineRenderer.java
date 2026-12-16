@@ -9,7 +9,10 @@ import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
+import org.slf4j.LoggerFactory;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
@@ -28,49 +31,34 @@ public final class HandOutlineRenderer {
             #version 150
             uniform sampler2D uDepthTex;
             uniform vec2 uTexel;
-            uniform vec4 uColor;
-            uniform float uWidth;
-
+            uniform vec4 uColor, uEnd;
+            uniform float uWidth, uPhase;
             in vec2 vUv;
             out vec4 fragColor;
 
-            float isHand(vec2 uv) {
-                float d = texture(uDepthTex, clamp(uv, vec2(0.0), vec2(1.0))).r;
-                return step(d, 0.99985);
-            }
-
             void main() {
-                float center = isHand(vUv);
-                if (center > 0.5) discard;
-
-                float edge = 0.0;
-                float glow = 0.0;
-
-                // 8 направлений для чёткого контура
-                vec2 dirs[8] = vec2[8](
-                    vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
-                    vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707)
+                if (texture(uDepthTex,vUv).r < 0.99985) discard;
+                const vec2 dirs[8] = vec2[8](
+                    vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1),
+                    vec2(0.707,0.707), vec2(-0.707,0.707), vec2(0.707,-0.707), vec2(-0.707,-0.707)
                 );
-
-                for (int i = 0; i < 8; i++) {
-                    edge = max(edge, isHand(vUv + dirs[i] * uTexel * uWidth));
-                    glow += isHand(vUv + dirs[i] * uTexel * (uWidth * 2.1));
-                    glow += isHand(vUv + dirs[i] * uTexel * (uWidth * 3.4)) * 0.55;
+                float coverage = 0.0;
+                for (int i=0; i<8; i++) {
+                    vec2 uv = vUv + dirs[i]*uTexel*(uWidth+0.45);
+                    coverage += 1.0-step(0.99985,texture(uDepthTex,uv).r);
                 }
-
-                float halo = clamp(glow / 9.5, 0.0, 1.0);
-                float alpha = max(edge * 0.95, halo * 0.55) * uColor.a;
-                if (alpha <= 0.01) discard;
-
-                // Яркое белое ядро на самом крае + цветной неон наружу
-                vec3 col = mix(uColor.rgb, vec3(1.0), edge * 0.42);
-                fragColor = vec4(col, alpha);
+                if (coverage == 0.0) discard;
+                vec2 p = gl_FragCoord.xy*uTexel.y;
+                float gradient = 0.5+0.5*sin(15.0*p.x+10.0*p.y+uPhase);
+                vec4 ink = mix(uColor,uEnd,gradient);
+                fragColor = vec4(ink.rgb,ink.a*smoothstep(0.0,1.65,coverage));
             }
             """;
 
     private static int programId = 0;
     private static int emptyVao = 0;
-    private static boolean initialized = false;
+    private static int depthCopy, copyWidth, copyHeight;
+    private static int uEndLoc, uPhaseLoc;
     private static boolean failed = false;
 
     private static int uDepthLoc = -1;
@@ -95,36 +83,44 @@ public final class HandOutlineRenderer {
         int h = fb.textureHeight;
         if (depthTex <= 0 || w <= 0 || h <= 0) return;
 
-        if (!initialized && !init()) return;
-
-        // Без glGet*: запросы состояния у драйвера заставляют процессор ждать видеокарту.
-        // Текстуру связываем через трекер игры, программу и VAO игра сама ставит перед каждой отрисовкой.
-
-        int argb = cfg.handOutlineColor;
-        float r = ((argb >>> 16) & 0xFF) / 255.0f;
-        float g = ((argb >>> 8) & 0xFF) / 255.0f;
-        float b = (argb & 0xFF) / 255.0f;
-        float a = Math.max(0.15f, ((argb >>> 24) & 0xFF) / 255.0f);
-
         try {
+            if (programId == 0) init();
+            // The main depth attachment is still attached for drawing. Sample a separate snapshot.
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            if (depthCopy == 0) {
+                depthCopy = GL11.glGenTextures();
+                GlStateManager._bindTexture(depthCopy);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            } else GlStateManager._bindTexture(depthCopy);
+            if (w != copyWidth || h != copyHeight) {
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24, w, h, 0,
+                        GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, 0L);
+                copyWidth = w;
+                copyHeight = h;
+            }
+            GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
 
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            GlStateManager._bindTexture(depthTex);
             GlStateManager._glUseProgram(programId);
             GL20.glUniform1i(uDepthLoc, 0);
             GL20.glUniform2f(uTexelLoc, 1.0f / w, 1.0f / h);
-            GL20.glUniform4f(uColorLoc, r, g, b, a);
+            color(uColorLoc, cfg.handGradient ? cfg.handGradientStart : cfg.handOutlineColor);
+            color(uEndLoc, cfg.handGradient ? cfg.handGradientEnd : cfg.handOutlineColor);
+            GL20.glUniform1f(uPhaseLoc, HandMaterialRenderer.seconds() * cfg.getHandGradientSpeed() * 0.065f);
             GL20.glUniform1f(uWidthLoc, cfg.getHandOutlineWidth());
 
             GlStateManager._glBindVertexArray(emptyVao);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError error) {
             failed = true;
+            LoggerFactory.getLogger("snowless-hands").warn("Hand outline unavailable", error);
         } finally {
             GlStateManager._glBindVertexArray(0);
             GlStateManager._glUseProgram(0);
@@ -138,49 +134,56 @@ public final class HandOutlineRenderer {
         }
     }
 
-    private static boolean init() {
-        initialized = true;
+    private static void color(int location, int argb) {
+        GL20.glUniform4f(location, (argb >> 16 & 255)/255f, (argb >> 8 & 255)/255f,
+                (argb & 255)/255f, (argb >>> 24)/255f);
+    }
+
+    private static void init() {
+        programId = link(VERT_SRC, FRAG_SRC);
+        uDepthLoc = GL20.glGetUniformLocation(programId, "uDepthTex");
+        uTexelLoc = GL20.glGetUniformLocation(programId, "uTexel");
+        uColorLoc = GL20.glGetUniformLocation(programId, "uColor");
+        uEndLoc = GL20.glGetUniformLocation(programId, "uEnd");
+        uPhaseLoc = GL20.glGetUniformLocation(programId, "uPhase");
+        uWidthLoc = GL20.glGetUniformLocation(programId, "uWidth");
+        emptyVao = GL30.glGenVertexArrays();
+    }
+
+    static int link(String vertex, String fragment) {
+        int vs = GL20.glCreateShader(GL20.GL_VERTEX_SHADER);
+        int fs = GL20.glCreateShader(GL20.GL_FRAGMENT_SHADER);
+        int program = GL20.glCreateProgram();
         try {
-            int vs = compileShader(GL20.GL_VERTEX_SHADER, VERT_SRC);
-            int fs = compileShader(GL20.GL_FRAGMENT_SHADER, FRAG_SRC);
-            if (vs == 0 || fs == 0) {
-                failed = true;
-                return false;
-            }
-            programId = GL20.glCreateProgram();
-            GL20.glAttachShader(programId, vs);
-            GL20.glAttachShader(programId, fs);
-            GL20.glLinkProgram(programId);
+            compile(vs, vertex);
+            compile(fs, fragment);
+            GL20.glAttachShader(program, vs);
+            GL20.glAttachShader(program, fs);
+            GL20.glLinkProgram(program);
+            if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == 0)
+                throw new IllegalStateException(GL20.glGetProgramInfoLog(program));
+            return program;
+        } catch (RuntimeException error) {
+            GL20.glDeleteProgram(program);
+            throw error;
+        } finally {
             GL20.glDeleteShader(vs);
             GL20.glDeleteShader(fs);
-
-            if (GL20.glGetProgrami(programId, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-                GL20.glDeleteProgram(programId);
-                programId = 0;
-                failed = true;
-                return false;
-            }
-
-            uDepthLoc = GL20.glGetUniformLocation(programId, "uDepthTex");
-            uTexelLoc = GL20.glGetUniformLocation(programId, "uTexel");
-            uColorLoc = GL20.glGetUniformLocation(programId, "uColor");
-            uWidthLoc = GL20.glGetUniformLocation(programId, "uWidth");
-            emptyVao = GL30.glGenVertexArrays();
-            return true;
-        } catch (Throwable t) {
-            failed = true;
-            return false;
         }
     }
 
-    private static int compileShader(int type, String src) {
-        int id = GL20.glCreateShader(type);
+    private static void compile(int id, String src) {
         GL20.glShaderSource(id, src);
         GL20.glCompileShader(id);
-        if (GL20.glGetShaderi(id, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            GL20.glDeleteShader(id);
-            return 0;
-        }
-        return id;
+        if (GL20.glGetShaderi(id, GL20.GL_COMPILE_STATUS) == 0)
+            throw new IllegalStateException(GL20.glGetShaderInfoLog(id));
+    }
+
+    public static void shutdown() {
+        if (depthCopy != 0) GlStateManager._deleteTexture(depthCopy);
+        if (emptyVao != 0) GL30.glDeleteVertexArrays(emptyVao);
+        if (programId != 0) GL20.glDeleteProgram(programId);
+        depthCopy = emptyVao = programId = copyWidth = copyHeight = 0;
+        HandMaterialRenderer.shutdown();
     }
 }

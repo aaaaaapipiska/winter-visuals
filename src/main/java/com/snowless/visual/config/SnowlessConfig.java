@@ -198,7 +198,13 @@ public class SnowlessConfig {
     public int skyGradColor2 = 0xFF4A6BFF;
     public int skyGradColor3 = 0xFF111833;
 
-    // Неоновая обводка руки
+    public static final String[] HAND_MATERIALS = {"Космос", "Бездна", "Магма", "Ваниль"};
+    public static final int HAND_VANILLA = 3;
+    public int handMaterial = HAND_VANILLA;
+    public boolean handGradient = true;
+    public int handGradientStart = 0xFFFF4219;
+    public int handGradientEnd = 0xFFFFED79;
+    public int handGradientSpeed = 35;
     public boolean handOutline = false;
     public int handOutlineColor = 0xFF52D0FF;
     public float handOutlineWidth = 1.6f;
@@ -597,6 +603,9 @@ public class SnowlessConfig {
     public float getSkyLightScale() { return Math.max(0.20f, Math.min(1.80f, skyLightScale)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
     public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, getSkyMode()); }
+    public int getHandMaterial() { return Math.floorMod(handMaterial, HAND_MATERIALS.length); }
+    public String getHandMaterialName() { return Lang.pick(HAND_MATERIALS, Lang.HAND_MATERIALS_EN, handMaterial); }
+    public int getHandGradientSpeed() { return Math.clamp(handGradientSpeed, 0, 100); }
     public int getHandOutlineColor() { return handOutlineColor & 0x00FFFFFF; }
     public int getKaguneStyle() { return Math.floorMod(kaguneStyle, KAGUNE_STYLE_NAMES.length); }
     public String getKaguneStyleName() { return Lang.pick(KAGUNE_STYLE_NAMES, Lang.KAGUNE_EN, kaguneStyle); }
@@ -747,6 +756,7 @@ public class SnowlessConfig {
                     if (cfg.skyGradColor1 == 0) cfg.skyGradColor1 = 0xFF6BCBFF;
                     if (cfg.skyGradColor2 == 0) cfg.skyGradColor2 = 0xFF4A6BFF;
                     if (cfg.skyGradColor3 == 0) cfg.skyGradColor3 = 0xFF111833;
+                    if (!data.has("handGradient") && cfg.handOutline) cfg.handGradient = false;
                     if (cfg.handOutlineColor == 0) cfg.handOutlineColor = 0xFF52D0FF;
                     if (cfg.handOutlineWidth < 0.8f || cfg.handOutlineWidth > 4.0f) cfg.handOutlineWidth = 1.6f;
                     if (cfg.weatherIntensity < 0.25f || cfg.weatherIntensity > 1.50f) cfg.weatherIntensity = 0.85f;

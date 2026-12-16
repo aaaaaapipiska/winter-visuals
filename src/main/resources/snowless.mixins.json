@@ -18,6 +18,7 @@
     "HandledScreenMixin",
     "InventoryHelperMixin",
     "HeldItemRendererMixin",
+    "PlayerArmMixin",
     "ItemModelManagerMixin",
     "ArmorFeatureRendererMixin",
     "CameraMixin",
