@@ -2,6 +2,7 @@ package com.snowless.visual.render;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.snowless.visual.SnowlessClient;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
@@ -200,12 +201,53 @@ final class WetFloorRenderer {
                 return sat * (1.0 - 0.36 * w);
             }
 
+            // Снег и следы используют ту же сетку открытых поверхностей, что и лужи.
+            // Один пиксель отпечатка равен одному текселю стандартного блока.
+            float snowPrint(vec2 p) {
+                ivec2 pixel = ivec2(floor((p - uFootRect.xy) * 16.0));
+                if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, textureSize(uFootMap, 0)))) return 0.0;
+                return texelFetch(uFootMap, pixel, 0).r;
+            }
+
+            vec4 snowCover(vec2 xz, float fade, float dist) {
+                vec2 pixel = floor(mod(xz + uFootRect.zw, 64.0) * 16.0);
+                vec3 h = fract(vec3(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
+                h += dot(h, h.yzx + 33.33);
+                float grain = fract((h.x + h.y) * h.z) - 0.5;
+                vec4 edges = textureLod(uEdge, (floor(xz) + 0.5 - uEdgeRect.xy) * uEdgeRect.zw, 0.0);
+                vec2 f = fract(xz);
+                vec4 proximity = 1.0 - smoothstep(0.0, 0.22, vec4(f.x, 1.0-f.x, f.y, 1.0-f.y));
+                float shade = dot(proximity, max(vec4(0.0), 1.0 - edges * 2.0));
+                float edge = dot(proximity, max(vec4(0.0), edges * 2.0 - 1.0));
+                float detail = 1.0 - smoothstep(5.0, 16.0, dist);
+                vec3 snow = vec3(0.79, 0.835, 0.915) * uEnvDim *
+                        (1.0 + grain * 0.075 * detail - 0.085 * shade + 0.035 * edge);
+                float depth = snowPrint(xz);
+                // Неровный покров у края блока. Дальние пиксели сглаживаются до однотонного снега.
+                vec2 patchCell = floor(pixel / 7.0);
+                float patchiness = fract(dot(patchCell, vec2(0.4142, 0.7321)));
+                float thin = smoothstep(0.32, 0.49, grain + edge * 0.18)
+                        * smoothstep(0.65, 0.90, patchiness);
+                float coverage = 0.94 - 0.36 * thin * detail;
+                if (depth > 0.0) {
+                    // Ближняя кромка закрывает часть дна при взгляде под углом.
+                    vec2 offset = (xz - uCam.xz) * (0.046 / max(uCam.y - vWorld.y, 0.6));
+                    float wall = 1.0 - smoothstep(0.0, depth, snowPrint(xz + offset));
+                    float contact = 1.0 - smoothstep(0.0, depth, snowPrint(xz + vec2(0.014, -0.014)));
+                    vec3 pit = mix(vec3(0.115, 0.15, 0.205), vec3(0.065, 0.085, 0.14), wall);
+                    snow = mix(snow, pit * (1.0 - 0.23 * contact), depth);
+                    coverage = mix(coverage, 0.44 + wall * 0.41, depth);
+                }
+                return vec4(snow, fade * coverage);
+            }
+
             void main() {
                 if (uMode == 1) { fragColor = glassSurface(); return; }
                 vec2 xz = vWorld.xz;
                 float dist = length(xz - uCam.xz);
                 float fade = 1.0 - smoothstep(uRadius - 6.0, uRadius, dist);
                 if (fade <= 0.0) discard;
+                if (uMode == 2) { fragColor = snowCover(xz, fade, dist); return; }
 
                 // Лужи: маска шума, чем дольше дождь — тем ниже порог и тем их больше
                 float n = textureLod(uMask, (xz - uMaskRect.xy) * uMaskRect.zw, 0.0).r;
@@ -268,7 +310,7 @@ final class WetFloorRenderer {
                     vec3 Rv = reflect(V, N);
                     vec3 Rw = transpose(mat3(uMV)) * Rv;
                     vec3 env = mix(uHorizon, uSky, smoothstep(-0.05, 0.5, Rw.y));
-                    vec4 t = trace(vView, Rv, dist > 14.0 ? uSteps / 2 : uSteps, length(g) * 0.05);
+                    vec4 t = uSteps > 0 ? trace(vView, Rv, dist > 14.0 ? uSteps / 2 : uSteps, length(g) * 0.05) : vec4(0.0);
                     t.a *= 1.0 - smoothstep(-0.15, 0.35, Rv.z); // луч к камере — данных на экране нет
                     vec3 refl = mix(env, t.rgb, t.a);
                     refl += max(refl - 0.62, 0.0) * 1.6;      // огни и освещённое солнцем — ярче
@@ -372,10 +414,12 @@ final class WetFloorRenderer {
     private static long glassSampledMs;
     private static ByteBuffer maskPixels, spareMask;
     private static int meshRadius;
+    private static int[] heightGrid, spareHeight;
+    private static byte[] surfaceGrid, spareSurface;
+    private static long gridRefreshMs;
 
     // Сетка верхних граней вокруг игрока
     private static int meshX = Integer.MIN_VALUE, meshZ, originX, originY, originZ;
-    private static long meshBuiltMs = 0L;
     private static Object meshWorld = null;
     // Маска луж
     private static int maskX = Integer.MIN_VALUE, maskZ, maskX0, maskZ0, maskBlocks;
@@ -389,9 +433,64 @@ final class WetFloorRenderer {
         glassWorld = null;
         glassCells = spareCells = null;
         meshWorld = null;
+        footSig = Long.MIN_VALUE;
         maskPixels = spareMask = null;
         maskX = Integer.MIN_VALUE;
         vertexCount = 0;
+    }
+
+    // Для снега не нужны копирование кадра, рябь, отражения и маска луж.
+    static void renderSnow(MinecraftClient mc, Matrix4f view, Matrix4f proj, Vec3d cam, float[] foot, int count) {
+        if (failed || mc.world == null || mc.player == null || (!initialized && !init())) return;
+        int radius = switch (Math.floorMod(SnowlessClient.CONFIG.visualQuality, 3)) {
+            case 0 -> 18;
+            case 1 -> 26;
+            default -> 34;
+        };
+        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            rebuildMeshIfNeeded(mc.world, px, pz, radius);
+            if (vertexCount == 0) return;
+            rebuildFootIfNeeded(px, pz, foot, count, true);
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(false);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.enableCull();
+            RenderSystem.enablePolygonOffset();
+            RenderSystem.polygonOffset(-1f, -5f);
+            GlStateManager._glUseProgram(program);
+            GL20.glUniform1i(uMode, 2);
+            GL20.glUniform1f(uEnvDim, 0.42f + 0.48f * mc.world.getSkyBrightness(1f));
+            FloatBuffer matrix = stack.mallocFloat(16);
+            view.translate((float) (originX - cam.x), (float) (originY - cam.y), (float) (originZ - cam.z));
+            GL20.glUniformMatrix4fv(uMV, false, view.get(matrix));
+            GL20.glUniformMatrix4fv(uProj, false, proj.get(matrix));
+            // Координаты рядом с нулём сохраняют точность отпечатка далеко от спавна.
+            GL20.glUniform3f(uOrigin, 0, 0, 0);
+            GL20.glUniform3f(uCam, (float) (cam.x - originX), (float) (cam.y - originY), (float) (cam.z - originZ));
+            GL20.glUniform1f(uRadius, radius);
+            GL20.glUniform4f(uFootRect, footX0 - originX, footZ0 - originZ, originX & 63, originZ & 63);
+            GL20.glUniform4f(uEdgeRect, edgeX0 - originX, edgeZ0 - originZ, 1f / edgeSize, 1f / edgeSize);
+            GL20.glUniform1i(uFootMap, 0);
+            GL20.glUniform1i(uEdge, 1);
+            GlStateManager._bindTexture(footTex);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            GlStateManager._bindTexture(edgeTex);
+            GlStateManager._glBindVertexArray(vao);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, vertexCount);
+        } finally {
+            GlStateManager._glBindVertexArray(0);
+            GlStateManager._glUseProgram(0);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            GlStateManager._bindTexture(0);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            GlStateManager._bindTexture(0);
+            BufferRenderer.resetCurrentVertexBuffer();
+            RenderSystem.polygonOffset(0, 0);
+            RenderSystem.disablePolygonOffset();
+        }
     }
 
     /**
@@ -415,7 +514,7 @@ final class WetFloorRenderer {
         try {
             rebuildMeshIfNeeded(mc.world, px, pz, radius);
             rebuildMaskIfNeeded(px, pz, radius);
-            rebuildFootIfNeeded(px, pz, foot, footN);
+            rebuildFootIfNeeded(px, pz, foot, footN, false);
         } catch (Throwable t) {
             failed = true;
             LOG.error("Wet floor mesh failed", t);
@@ -433,7 +532,7 @@ final class WetFloorRenderer {
                 GlStateManager._glUseProgram(rippleProgram);
                 GL20.glUniform1f(rippleTime, time);
                 GL20.glUniform1f(rippleDensity, rain > 0f ? Math.max(0.15f, Math.min(1f, rain * 0.75f)) : 0f);
-                GL20.glUniform1f(rippleWind, rain > 0f ? 0.6f + 0.4f * Math.min(1f, rain) : 0.35f);
+                GL20.glUniform1f(rippleWind, SnowlessClient.CONFIG.getWeatherWind());
                 GlStateManager._glBindVertexArray(emptyVao);
                 GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             }
@@ -444,7 +543,7 @@ final class WetFloorRenderer {
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.fbo);
             GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copy.fbo);
             GlStateManager._glBlitFrameBuffer(0, 0, w, h, 0, 0, w, h,
-                    GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+                    GL11.GL_COLOR_BUFFER_BIT | (SnowlessClient.CONFIG.puddleReflections ? GL11.GL_DEPTH_BUFFER_BIT : 0), GL11.GL_NEAREST);
             main.beginWrite(true);
 
             // 3. Сам пол
@@ -486,7 +585,8 @@ final class WetFloorRenderer {
             GL20.glUniform1f(uFlash, flash);
             GL20.glUniform3f(uCam, (float) cam.x, (float) cam.y, (float) cam.z);
             GL20.glUniform1f(uRadius, radius);
-            GL20.glUniform1i(uSteps, quality == 0 ? 8 : quality == 1 ? 12 : 18);
+            GL20.glUniform1i(uSteps, !SnowlessClient.CONFIG.puddleReflections ? 0
+                    : quality == 0 || SnowlessClient.perfScale() < 0.5f ? 8 : quality == 1 ? 12 : 18);
             int sn = Math.min(stepN, MAX_STEPS);
             float bx0 = Float.MAX_VALUE, bz0 = Float.MAX_VALUE, bx1 = -Float.MAX_VALUE, bz1 = -Float.MAX_VALUE;
             for (int i = 0; i < sn; i++) {
@@ -765,23 +865,39 @@ final class WetFloorRenderer {
     private static void rebuildMeshIfNeeded(ClientWorld world, int px, int pz, int radius) {
         long nowMs = System.currentTimeMillis();
         if (meshWorld == world && meshRadius == radius && meshX != Integer.MIN_VALUE && Math.abs(px - meshX) < 2 && Math.abs(pz - meshZ) < 2
-                && nowMs - meshBuiltMs < 1500L) return;
+                && nowMs - gridRefreshMs < 1500L) return;
+        int shiftX = px - meshX, shiftZ = pz - meshZ;
+        boolean reuse = meshWorld == world && meshRadius == radius && meshX != Integer.MIN_VALUE
+                && nowMs - gridRefreshMs < 1500L;
+        if (!reuse) gridRefreshMs = nowMs;
         meshWorld = world;
         meshRadius = radius;
         meshX = px;
         meshZ = pz;
-        meshBuiltMs = nowMs;
         originX = px;
         originZ = pz;
         originY = world.getTopY(Heightmap.Type.MOTION_BLOCKING, px, pz);
 
         // Высоты в квадрате на блок шире радиуса: по ним и сетка пола, и карта перепадов для луж
         int er = radius + 1, size = 2 * er + 1, g = size + 2;
-        int[] tops = new int[g * g];
-        byte[] kind = new byte[g * g]; // 1 — ровный пол, 2 — вода/лава, 0 — прочее (ступень, плита, листва)
+        // При движении берём совпадающие колонки из предыдущей сетки.
+        if (heightGrid == null || heightGrid.length != g * g) {
+            heightGrid = new int[g * g]; spareHeight = new int[g * g];
+            surfaceGrid = new byte[g * g]; spareSurface = new byte[g * g];
+            reuse = false;
+        }
+        int[] tops = spareHeight;
+        byte[] kind = spareSurface;
         BlockPos.Mutable mp = new BlockPos.Mutable();
         for (int j = 0; j < g; j++) {
             for (int i = 0; i < g; i++) {
+                int oldX = i + shiftX, oldZ = j + shiftZ;
+                if (reuse && oldX >= 0 && oldX < g && oldZ >= 0 && oldZ < g) {
+                    tops[j * g + i] = heightGrid[oldZ * g + oldX];
+                    kind[j * g + i] = surfaceGrid[oldZ * g + oldX];
+                    continue;
+                }
+                kind[j * g + i] = 0;
                 int bx = px - er - 1 + i, bz = pz - er - 1 + j;
                 int top = world.getTopY(Heightmap.Type.MOTION_BLOCKING, bx, bz);
                 tops[j * g + i] = top;
@@ -793,6 +909,8 @@ final class WetFloorRenderer {
             }
         }
 
+        spareHeight = heightGrid; heightGrid = tops;
+        spareSurface = surfaceGrid; surfaceGrid = kind;
         int maxQuads = (2 * radius + 1) * (2 * radius + 1);
         FloatBuffer data = MemoryUtil.memAllocFloat(maxQuads * 18);
         ByteBuffer edges = MemoryUtil.memAlloc(size * size * 4);
@@ -915,8 +1033,8 @@ final class WetFloorRenderer {
     // ------------------------------------------------------------------ карта отпечатков
 
     /** Отпечатки подошв рисуются на процессоре в карту 16×16 блоков вокруг игрока — шейдеру один выбор текстуры. */
-    private static void rebuildFootIfNeeded(int px, int pz, float[] foot, int footN) {
-        long sig = footN;
+    private static void rebuildFootIfNeeded(int px, int pz, float[] foot, int footN, boolean snow) {
+        long sig = snow ? -1 - footN + 31L * px + 1000003L * pz : footN;
         for (int i = 0; i < footN; i++) sig = sig * 31 + Float.floatToIntBits(foot[i * 4]) + Float.floatToIntBits(foot[i * 4 + 1]) * 7L;
         long nowMs = System.currentTimeMillis();
         int x0 = px - FOOT_BLOCKS / 2, z0 = pz - FOOT_BLOCKS / 2;
@@ -926,21 +1044,32 @@ final class WetFloorRenderer {
         footSig = sig;
         footBuiltMs = nowMs;
         ByteBuffer b = footBuf;
-        for (int i = 0; i < FOOT_RES * FOOT_RES; i++) b.put(i, (byte) 0);
+        MemoryUtil.memSet(MemoryUtil.memAddress(b), 0, FOOT_RES * FOOT_RES);
         float tpb = FOOT_RES / (float) FOOT_BLOCKS;
         for (int n = 0; n < footN; n++) {
             float fx = foot[n * 4], fz = foot[n * 4 + 1], yaw = foot[n * 4 + 2], wgt = foot[n * 4 + 3];
             float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
-            int cx = Math.round((fx - footX0) * tpb), cz = Math.round((fz - footZ0) * tpb);
+            fx = snow ? fx + (px - footX0) : fx - footX0;
+            fz = snow ? fz + (pz - footZ0) : fz - footZ0;
+            int cx = Math.round(fx * tpb), cz = Math.round(fz * tpb);
             int r = (int) Math.ceil(0.28f * tpb);
             for (int j = Math.max(1, cz - r); j <= Math.min(FOOT_RES - 2, cz + r); j++) {
                 for (int i = Math.max(1, cx - r); i <= Math.min(FOOT_RES - 2, cx + r); i++) {
-                    float dx = footX0 + (i + 0.5f) / tpb - fx, dz = footZ0 + (j + 0.5f) / tpb - fz;
+                    float dx = (i + 0.5f) / tpb - fx, dz = (j + 0.5f) / tpb - fz;
                     float lf = dx * -s + dz * c, ls = dx * c + dz * s;
-                    float toe = len((lf - 0.05f) / 0.115f, ls / 0.062f);
-                    float heel = len((lf + 0.115f) / 0.055f, ls / 0.05f);
-                    float t = Math.min(toe, heel);
-                    float v = t <= 0.7f ? 1f : t >= 1f ? 0f : 1f - smoothstep((t - 0.7f) / 0.3f);
+                    float v;
+                    if (snow) {
+                        // Широкий носок и короткая пятка. При повороте контур остаётся пиксельным.
+                        boolean toe = lf >= -0.045f && lf <= 0.164f && Math.abs(ls) < 0.115f;
+                        boolean heel = lf < -0.045f && lf >= -0.14f && Math.abs(ls) < 0.067f;
+                        if (!toe && !heel) continue;
+                        v = 1f;
+                    } else {
+                        float toe = len((lf - 0.05f) / 0.115f, ls / 0.062f);
+                        float heel = len((lf + 0.115f) / 0.055f, ls / 0.05f);
+                        float t = Math.min(toe, heel);
+                        v = t <= 0.7f ? 1f : t >= 1f ? 0f : 1f - smoothstep((t - 0.7f) / 0.3f);
+                    }
                     v *= wgt;
                     if (v <= 0f) continue;
                     int idx = j * FOOT_RES + i;
@@ -951,7 +1080,12 @@ final class WetFloorRenderer {
             }
         }
         b.position(0).limit(FOOT_RES * FOOT_RES);
-        uploadR8(footTex, b, FOOT_RES, false);
+        GlStateManager._bindTexture(footTex);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, FOOT_RES, FOOT_RES, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, b);
+        GlStateManager._bindTexture(0);
     }
 
     private static float len(float x, float y) {

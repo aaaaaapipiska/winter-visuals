@@ -3,9 +3,13 @@ package com.snowless.visual.render;
 /** Время в секундах, длина в блоках. Все траектории зависят от возраста, а не от частоты кадров. */
 final class DeathMotion {
     static final float SOUL_END = 2.45f;
-    static final float FREEZE_END = 0.55f;
-    static final float FALL_START = 0.66f;
-    static final float SHARDS_END = 0.89f;
+    static final float FREEZE_END = 0.78f;
+    static final float FALL_START = 1.57f;
+    static final float SHARDS_END = 1.78f;
+    static final float BURN_END = 0.30f;
+    static final float ASH_START = 0.40f;
+    static final float ASH_SWEEP = 0.44f;
+    static final float EMBER_END = ASH_START + ASH_SWEEP + 0.60f;
     static final float SHATTER_END = 1.65f;
     private static final float G = 18f;
 
@@ -22,12 +26,16 @@ final class DeathMotion {
     }
 
     static float impact(float drop) {
-        return FALL_START + Math.max(0.52f, (float) Math.sqrt(2f * drop / G));
+        return FALL_START + Math.max(0.56f, (float) Math.sqrt(2f * drop / G));
     }
 
     static float fall(float age, float impact) {
         float t = Math.clamp((age - FALL_START) / (impact - FALL_START), 0f, 1f);
-        return t * (0.12f + 0.88f * t);
+        return t * (0.20f + 0.80f * t);
+    }
+
+    static float ashAt(float height, float side) {
+        return ASH_START + ASH_SWEEP * Math.clamp(0.79f - 0.72f * height + 0.54f * side, 0f, 1f);
     }
 
     // Два участка параболы и один короткий отскок. Контакт рассчитывается при создании.

@@ -30,7 +30,8 @@ import java.util.Random;
 public final class TrailRenderer {
     private static final long RIBBON_LIFE_MS = 820L;
     private static final long HOLOGRAM_LIFE_MS = 1050L;
-    private static final long WIND_LIFE_MS = 950L;
+    private static final long WIND_LIFE_MS = 1150L;
+    private static int previousMode = -1;
     private static final Random RANDOM = new Random();
 
     private static class RibbonPoint {
@@ -45,6 +46,10 @@ public final class TrailRenderer {
         final double x, y, z;
         final float sideX, sideZ;
         final long timeMs;
+        double distanceSquared(double px, double py, double pz) {
+            double dx = px - x, dy = py - y, dz = pz - z;
+            return dx * dx + dy * dy + dz * dz;
+        }
         WindNode(double x, double y, double z, float sideX, float sideZ, long timeMs) {
             this.x = x; this.y = y; this.z = z; this.sideX = sideX; this.sideZ = sideZ; this.timeMs = timeMs;
         }
@@ -103,7 +108,12 @@ public final class TrailRenderer {
             clearAll();
         }
 
-        long nowMs = System.currentTimeMillis();
+        int mode = SnowlessClient.CONFIG.getTrailMode();
+        if (previousMode != mode) {
+            clearAll();
+            previousMode = mode;
+        }
+        long nowMs = System.nanoTime() / 1_000_000L;
         long nowNanos = System.nanoTime();
         float dt = Math.min(0.05f, Math.max(0.001f, (nowNanos - lastUpdateNanos) / 1_000_000_000f));
         lastUpdateNanos = nowNanos;
@@ -118,10 +128,9 @@ public final class TrailRenderer {
 
         Vec3d curPos = new Vec3d(px, py, pz);
         double movedSq = (lastPlayerPos == null) ? 0.0 : curPos.squaredDistanceTo(lastPlayerPos);
-        if (movedSq > 100.0) clearAll();
+        if (movedSq > 16.0) clearAll();
         lastPlayerPos = curPos;
 
-        int mode = SnowlessClient.CONFIG.getTrailMode(); // 0=Полоса, 1=Голограммы, 2=Частицы, 3=Ветер
         int col = SnowlessClient.CONFIG.getTrailColor();
         // Прозрачность цвета тропы из редактора цвета в меню
         trailAlphaMul = ((SnowlessClient.CONFIG.trailColor >>> 24) & 0xFF) / 255f;
@@ -184,19 +193,13 @@ public final class TrailRenderer {
                 while (BACK_PARTICLES.size() > 140) BACK_PARTICLES.remove(0);
             }
         } else {
-            // Режим 3: Ветер (поток из 5 светящихся струящихся нитей за игроком, как на видео)
-            double bx = px + backDirX * 0.24;
-            double bz = pz + backDirZ * 0.24;
-            double by = py + 0.82;
-            boolean needAdd = WIND_NODES.isEmpty();
-            if (!needAdd) {
-                WindNode last = WIND_NODES.get(WIND_NODES.size() - 1);
-                double dSq = (last.x - bx) * (last.x - bx) + (last.y - by) * (last.y - by) + (last.z - bz) * (last.z - bz);
-                needAdd = dSq > 0.003;
-            }
-            if (needAdd) {
-                WIND_NODES.add(new WindNode(bx, by, bz, (float) (-backDirZ), (float) backDirX, nowMs));
-                if (WIND_NODES.size() > 130) WIND_NODES.remove(0);
+            // Sample by distance, keeping a stable anchor when the player turns in place.
+            WindNode last = WIND_NODES.isEmpty() ? null : WIND_NODES.getLast();
+            double by = py + (player.isSneaking() ? 0.83 : 1.02);
+            if (movedSq > 1e-8 && (last == null || last.distanceSquared(px, by, pz) > 0.0144)) {
+                if (last != null && nowMs - last.timeMs > 220) WIND_NODES.clear();
+                WIND_NODES.add(new WindNode(px, by, pz, (float) -backDirZ, (float) backDirX, nowMs));
+                if (WIND_NODES.size() > 64) WIND_NODES.remove(0);
             }
         }
 
@@ -244,58 +247,57 @@ public final class TrailRenderer {
         }
     }
 
-    // ==================== РЕЖИМ 3: ПОТОК ВЕТРА (5 СВЕТЯЩИХСЯ НИТЕЙ) ====================
+    private static final float[] HEIGHTS = {-0.41f, -0.29f, -0.17f, -0.06f, 0.08f, 0.19f, 0.31f, 0.43f};
+    private static final float[] SIDES = {-0.13f, 0.21f, -0.25f, 0.09f, -0.04f, 0.28f, -0.21f, 0.15f};
+
     private static void renderWindStreams(MatrixStack matrices, Vec3d cam, long nowMs, int col) {
-        int cr = (col >> 16) & 0xFF, cg = (col >> 8) & 0xFF, cb = col & 0xFF;
-        int wr = Math.min(255, cr + (255 - cr) * 3 / 4);
-        int wg = Math.min(255, cg + (255 - cg) * 3 / 4);
-        int wb = Math.min(255, cb + (255 - cb) * 3 / 4);
-
-        float timeSec = (nowMs % 100000L) / 1000.0f;
+        int r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
+        int core = ((192 + r / 4) << 16) | ((192 + g / 4) << 8) | (192 + b / 4);
         Matrix4f m = matrices.peek().getPositionMatrix();
-        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
-        RenderSystem.lineWidth(1.75f);
-
-        BufferBuilder lines = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+        RenderSystem.defaultBlendFunc();
+        BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        Vector3f a = new Vector3f(), p = new Vector3f(), normal = new Vector3f(), previous = new Vector3f();
         int n = WIND_NODES.size();
-        float[] baseYOff = {-0.48f, -0.22f, 0.02f, 0.28f, 0.52f};
-        float[] baseSide = {-0.26f, 0.24f, -0.06f, 0.28f, -0.22f};
-
-        for (int s = 0; s < 5; s++) {
-            float phase = s * 1.35f;
-            for (int i = 0; i < n - 1; i++) {
-                WindNode n0 = WIND_NODES.get(i);
-                WindNode n1 = WIND_NODES.get(i + 1);
-                float t0 = (float) i / (n - 1);
-                float t1 = (float) (i + 1) / (n - 1);
-
-                float f0 = Math.max(0f, 1f - (float) (nowMs - n0.timeMs) / (float) WIND_LIFE_MS) * t0;
-                float f1 = Math.max(0f, 1f - (float) (nowMs - n1.timeMs) / (float) WIND_LIFE_MS) * t1;
-                if (f0 <= 0.01f && f1 <= 0.01f) continue;
-
-                float spread0 = 1.0f + (1.0f - t0) * 0.95f;
-                float spread1 = 1.0f + (1.0f - t1) * 0.95f;
-                float wave0 = (float) Math.sin(timeSec * 5.2f - i * 0.28f + phase) * 0.14f * spread0;
-                float wave1 = (float) Math.sin(timeSec * 5.2f - (i + 1) * 0.28f + phase) * 0.14f * spread1;
-                float sw0 = (float) Math.cos(timeSec * 4.4f - i * 0.24f + phase) * 0.12f * spread0;
-                float sw1 = (float) Math.cos(timeSec * 4.4f - (i + 1) * 0.24f + phase) * 0.12f * spread1;
-
-                float x0 = (float) (n0.x - cam.x) + n0.sideX * (baseSide[s] * spread0 + sw0);
-                float y0 = (float) (n0.y - cam.y) + baseYOff[s] + wave0;
-                float z0 = (float) (n0.z - cam.z) + n0.sideZ * (baseSide[s] * spread0 + sw0);
-
-                float x1 = (float) (n1.x - cam.x) + n1.sideX * (baseSide[s] * spread1 + sw1);
-                float y1 = (float) (n1.y - cam.y) + baseYOff[s] + wave1;
-                float z1 = (float) (n1.z - cam.z) + n1.sideZ * (baseSide[s] * spread1 + sw1);
-
-                int a0 = Math.round(230f * f0 * trailAlphaMul);
-                int a1 = Math.round(230f * f1 * trailAlphaMul);
-                lines.vertex(m, x0, y0, z0).color(wr, wg, wb, a0);
-                lines.vertex(m, x1, y1, z1).color(wr, wg, wb, a1);
+        float clock = (nowMs % 12000L) * ((float) (Math.PI * 2.0) / 12000f);
+        for (int s = 0; s < HEIGHTS.length; s++) {
+            int alpha = 0;
+            float phase = s * 2.4f + clock * 3f;
+            for (int i = 0; i < n; i++) {
+                WindNode node = WIND_NODES.get(i);
+                float age = Math.clamp((nowMs - node.timeMs) / (float) WIND_LIFE_MS, 0f, 1f);
+                float wave = phase - age * (6.6f + s * 0.32f);
+                float side = SIDES[s] * (1f + age) + MathHelper.cos(wave) * (0.04f + age * 0.28f);
+                float y = HEIGHTS[s] + MathHelper.sin(wave) * (0.055f + age * 0.4f);
+                p.set((float) (node.x - cam.x) + node.sideX * side, (float) (node.y - cam.y) + y,
+                        (float) (node.z - cam.z) + node.sideZ * side);
+                float fade = 1f - age * age * (3f - 2f * age);
+                int next = Math.round(230f * trailAlphaMul * fade * Math.min(1f, i * 0.32f));
+                if (i > 0) {
+                    // A shared cross section keeps neighboring quads joined even on sharp turns.
+                    normal.set(a).cross(p);
+                    if (normal.lengthSquared() < 1e-10f) normal.set(previous);
+                    else normal.normalize((0.009f + 0.005f * fade) * (s % 3 == 0 ? 1.18f : 1f));
+                    if (i == 1) previous.set(normal);
+                    if (normal.dot(previous) < 0f) normal.negate();
+                    strip(buf, m, a, p, previous, normal, -4f, -1f, col, core, 0, alpha / 3, 0, next / 3);
+                    strip(buf, m, a, p, previous, normal, -1f, 1f, core, core, alpha, alpha, next, next);
+                    strip(buf, m, a, p, previous, normal, 1f, 4f, core, col, alpha / 3, 0, next / 3, 0);
+                    previous.set(normal);
+                }
+                a.set(p);
+                alpha = next;
             }
         }
-        BuiltBuffer built = lines.endNullable();
+        BuiltBuffer built = buf.endNullable();
         if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+    }
+
+    private static void strip(BufferBuilder buf, Matrix4f m, Vector3f a, Vector3f b, Vector3f u, Vector3f v,
+                              float low, float high, int c0, int c1, int a0, int a1, int b0, int b1) {
+        buf.vertex(m, a.x + u.x * low, a.y + u.y * low, a.z + u.z * low).color(c0 | a0 << 24);
+        buf.vertex(m, a.x + u.x * high, a.y + u.y * high, a.z + u.z * high).color(c1 | a1 << 24);
+        buf.vertex(m, b.x + v.x * high, b.y + v.y * high, b.z + v.z * high).color(c1 | b1 << 24);
+        buf.vertex(m, b.x + v.x * low, b.y + v.y * low, b.z + v.z * low).color(c0 | b0 << 24);
     }
 
     private static void renderWideBackRibbon(MatrixStack matrices, Vec3d cam, long nowMs, int col) {
@@ -372,55 +374,56 @@ public final class TrailRenderer {
     }
 
     private static void renderHolograms(MatrixStack matrices, Vec3d cam, long nowMs) {
-        RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
-        RenderSystem.lineWidth(1.35f);
-
+        RenderSystem.defaultBlendFunc();
+        BufferBuilder glass = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
         for (Hologram h : HOLOGRAMS) {
             float progress = (float) (nowMs - h.createdMs) / (float) HOLOGRAM_LIFE_MS;
             if (progress < 0f || progress >= 1f) continue;
 
-            float fade = (float) Math.pow(1.0f - progress, 1.45);
+            float fade = trailAlphaMul * (1f - progress * progress * (3f - 2f * progress))
+                    * Math.min(1f, progress * 10f);
+            fade *= (float) Math.clamp((cam.squaredDistanceTo(h.x, h.y + 1.1, h.z) - 0.45) * 1.7, 0.0, 1.0);
             int r = (h.colorRgb >> 16) & 0xFF, g = (h.colorRgb >> 8) & 0xFF, b = h.colorRgb & 0xFF;
-            int wr = Math.min(255, r + (255 - r) * 2 / 3), wg = Math.min(255, g + (255 - g) * 2 / 3), wb = Math.min(255, b + (255 - b) * 2 / 3);
-            int fillA = Math.round(58f * fade), edgeA = Math.round(195f * fade);
-            if (edgeA <= 2) continue;
+            int edge = ((192 + r / 4) << 16) | ((192 + g / 4) << 8) | (192 + b / 4);
+            int tint = ((108 + r * 147 / 255) << 16) | ((108 + g * 147 / 255) << 8) | (108 + b * 147 / 255);
+            int fill = tint | Math.round(32f * fade) << 24;
+            int rim = edge | Math.round(196f * fade) << 24;
+            if ((rim >>> 24) <= 2) continue;
 
             float legSwing = (float) Math.cos(h.limbAngle * 0.6662f) * 1.35f * h.limbSpeed;
             float armSwing = (float) Math.cos(h.limbAngle * 0.6662f + Math.PI) * 1.15f * h.limbSpeed;
             float punchPitch = (float) Math.sin(Math.sqrt(h.swingProgress) * Math.PI) * 1.1f;
 
             matrices.push();
-            matrices.translate(h.x - cam.x, h.y - cam.y + progress * 0.08, h.z - cam.z);
+            matrices.translate(h.x - cam.x, h.y - cam.y, h.z - cam.z);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0f - h.bodyYaw));
 
-            BufferBuilder tri = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
-            BufferBuilder lin = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
             float hipY = h.sneaking ? 0.66f : 0.75f, shoulderY = h.sneaking ? 1.24f : 1.44f;
 
             matrices.push(); matrices.translate(0.12f, hipY, 0f); matrices.multiply(RotationAxis.POSITIVE_X.rotation(legSwing));
-            drawHoloBox(tri, lin, matrices.peek().getPositionMatrix(), 0f, -0.375f, 0f, 0.12f, 0.375f, 0.12f, r, g, b, fillA, wr, wg, wb, edgeA); matrices.pop();
+            drawHoloBox(glass, matrices.peek().getPositionMatrix(), 0f, -0.375f, 0f, 0.12f, 0.375f, 0.12f, fill, rim); matrices.pop();
 
             matrices.push(); matrices.translate(-0.12f, hipY, 0f); matrices.multiply(RotationAxis.POSITIVE_X.rotation(-legSwing));
-            drawHoloBox(tri, lin, matrices.peek().getPositionMatrix(), 0f, -0.375f, 0f, 0.12f, 0.375f, 0.12f, r, g, b, fillA, wr, wg, wb, edgeA); matrices.pop();
+            drawHoloBox(glass, matrices.peek().getPositionMatrix(), 0f, -0.375f, 0f, 0.12f, 0.375f, 0.12f, fill, rim); matrices.pop();
 
             matrices.push(); matrices.translate(0f, hipY, 0f); if (h.sneaking) matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-24f));
-            drawHoloBox(tri, lin, matrices.peek().getPositionMatrix(), 0f, 0.375f, 0f, 0.24f, 0.375f, 0.12f, r, g, b, fillA, wr, wg, wb, edgeA); matrices.pop();
+            drawHoloBox(glass, matrices.peek().getPositionMatrix(), 0f, 0.375f, 0f, 0.24f, 0.375f, 0.12f, fill, rim); matrices.pop();
 
-            matrices.push(); matrices.translate(0.35f, shoulderY, h.sneaking ? -0.10f : 0f); matrices.multiply(RotationAxis.POSITIVE_X.rotation(armSwing - punchPitch));
-            drawHoloBox(tri, lin, matrices.peek().getPositionMatrix(), 0f, -0.32f, 0f, 0.11f, 0.36f, 0.11f, r, g, b, fillA, wr, wg, wb, edgeA); matrices.pop();
+            matrices.push(); matrices.translate(0.35f, shoulderY, h.sneaking ? -0.25f : 0f); matrices.multiply(RotationAxis.POSITIVE_X.rotation(armSwing - punchPitch));
+            drawHoloBox(glass, matrices.peek().getPositionMatrix(), 0f, -0.32f, 0f, 0.12f, 0.36f, 0.12f, fill, rim); matrices.pop();
 
-            matrices.push(); matrices.translate(-0.35f, shoulderY, h.sneaking ? -0.10f : 0f); matrices.multiply(RotationAxis.POSITIVE_X.rotation(-armSwing));
-            drawHoloBox(tri, lin, matrices.peek().getPositionMatrix(), 0f, -0.32f, 0f, 0.11f, 0.36f, 0.11f, r, g, b, fillA, wr, wg, wb, edgeA); matrices.pop();
+            matrices.push(); matrices.translate(-0.35f, shoulderY, h.sneaking ? -0.25f : 0f); matrices.multiply(RotationAxis.POSITIVE_X.rotation(-armSwing));
+            drawHoloBox(glass, matrices.peek().getPositionMatrix(), 0f, -0.32f, 0f, 0.12f, 0.36f, 0.12f, fill, rim); matrices.pop();
 
-            matrices.push(); matrices.translate(0f, shoulderY + 0.05f, h.sneaking ? -0.12f : 0f);
+            matrices.push(); matrices.translate(0f, shoulderY + 0.05f, h.sneaking ? -0.30f : 0f);
             matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-MathHelper.wrapDegrees(h.headYaw - h.bodyYaw)));
             matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-h.headPitch));
-            drawHoloBox(tri, lin, matrices.peek().getPositionMatrix(), 0f, 0.24f, 0f, 0.24f, 0.24f, 0.24f, r, g, b, fillA, wr, wg, wb, edgeA); matrices.pop();
+            drawHoloBox(glass, matrices.peek().getPositionMatrix(), 0f, 0.24f, 0f, 0.24f, 0.24f, 0.24f, fill, rim); matrices.pop();
 
             matrices.pop();
-            BuiltBuffer tb = tri.endNullable(); if (tb != null) BufferRenderer.drawWithGlobalProgram(tb);
-            BuiltBuffer lb = lin.endNullable(); if (lb != null) BufferRenderer.drawWithGlobalProgram(lb);
         }
+        BuiltBuffer built = glass.endNullable();
+        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
     }
 
     private static void renderBackParticles(MatrixStack matrices, Vec3d cam, Vector3f right, Vector3f up, Vec3d camLook, long nowMs) {
@@ -494,39 +497,46 @@ public final class TrailRenderer {
         buf.vertex(m, cx + u.x * x2 + v.x * y2, cy + u.y * x2 + v.y * y2, cz + u.z * x2 + v.z * y2).color(r, g, b, a);
     }
 
-    private static void drawHoloBox(BufferBuilder tri, BufferBuilder lin, Matrix4f m,
-                                    float cx, float cy, float cz, float hx, float hy, float hz,
-                                    int r, int g, int b, int fillA, int er, int eg, int eb, int edgeA) {
-        float x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz;
-        quad(tri, m, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, r, g, b, fillA);
-        quad(tri, m, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, fillA);
-        quad(tri, m, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, fillA);
-        quad(tri, m, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, r, g, b, fillA);
-        quad(tri, m, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, r, g, b, fillA);
-        quad(tri, m, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, fillA);
-
-        line(lin, m, x0, y0, z0, x1, y0, z0, er, eg, eb, edgeA); line(lin, m, x1, y0, z0, x1, y0, z1, er, eg, eb, edgeA);
-        line(lin, m, x1, y0, z1, x0, y0, z1, er, eg, eb, edgeA); line(lin, m, x0, y0, z1, x0, y0, z0, er, eg, eb, edgeA);
-        line(lin, m, x0, y1, z0, x1, y1, z0, er, eg, eb, edgeA); line(lin, m, x1, y1, z0, x1, y1, z1, er, eg, eb, edgeA);
-        line(lin, m, x1, y1, z1, x0, y1, z1, er, eg, eb, edgeA); line(lin, m, x0, y1, z1, x0, y1, z0, er, eg, eb, edgeA);
-        line(lin, m, x0, y0, z0, x0, y1, z0, er, eg, eb, edgeA); line(lin, m, x1, y0, z0, x1, y1, z0, er, eg, eb, edgeA);
-        line(lin, m, x1, y0, z1, x1, y1, z1, er, eg, eb, edgeA); line(lin, m, x0, y0, z1, x0, y1, z1, er, eg, eb, edgeA);
+    // Face axes cycle XYZ -> YZX -> ZXY. Inset each face in model units so the
+    // bright rim is equally thick on the head, torso and limbs at any angle.
+    private static void drawHoloBox(BufferBuilder buf, Matrix4f m, float x, float y, float z,
+                                    float hx, float hy, float hz, int fill, int rim) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            glassFace(buf, m, x, y, z + sign * hz, hx, hy, 0, fill, rim);
+            glassFace(buf, m, x + sign * hx, y, z, hy, hz, 1, fill, rim);
+            glassFace(buf, m, x, y + sign * hy, z, hz, hx, 2, fill, rim);
+        }
     }
 
-    private static void quad(BufferBuilder buf, Matrix4f m, float ax, float ay, float az, float bx, float by, float bz,
-                             float cx, float cy, float cz, float dx, float dy, float dz, int r, int g, int b, int a) {
-        buf.vertex(m, ax, ay, az).color(r, g, b, a); buf.vertex(m, bx, by, bz).color(r, g, b, a); buf.vertex(m, cx, cy, cz).color(r, g, b, a);
-        buf.vertex(m, ax, ay, az).color(r, g, b, a); buf.vertex(m, cx, cy, cz).color(r, g, b, a); buf.vertex(m, dx, dy, dz).color(r, g, b, a);
+    private static void glassFace(BufferBuilder buf, Matrix4f m, float x, float y, float z,
+                                  float w, float h, int axis, int fill, int rim) {
+        float innerW = w - 0.035f, innerH = h - 0.035f;
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) & 3;
+            corner(buf, m, x, y, z, axis, i, w, h, rim);
+            corner(buf, m, x, y, z, axis, j, w, h, rim);
+            corner(buf, m, x, y, z, axis, j, innerW, innerH, fill);
+            corner(buf, m, x, y, z, axis, i, innerW, innerH, fill);
+        }
+        for (int i = 0; i < 4; i++) corner(buf, m, x, y, z, axis, i, innerW, innerH, fill);
     }
 
-    private static void line(BufferBuilder buf, Matrix4f m, float ax, float ay, float az, float bx, float by, float bz, int r, int g, int b, int a) {
-        buf.vertex(m, ax, ay, az).color(r, g, b, a); buf.vertex(m, bx, by, bz).color(r, g, b, a);
+    private static void corner(BufferBuilder buf, Matrix4f m, float x, float y, float z, int axis,
+                               int index, float w, float h, int color) {
+        float u = index == 0 || index == 3 ? -w : w;
+        float v = index < 2 ? -h : h;
+        switch (axis) {
+            case 0 -> buf.vertex(m, x + u, y + v, z).color(color);
+            case 1 -> buf.vertex(m, x, y + u, z + v).color(color);
+            default -> buf.vertex(m, x + v, y, z + u).color(color);
+        }
     }
 
     private static void clearAll() {
         RIBBON.clear();
         WIND_NODES.clear();
         HOLOGRAMS.clear();
+        lastHologramSpawnMs = 0;
         BACK_PARTICLES.clear();
         lastPlayerPos = null;
     }

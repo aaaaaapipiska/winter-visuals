@@ -25,7 +25,7 @@ public final class Lang {
     public static final String[] APPLE_EN = {"Vanilla", "Dragon PvP", "Grey PvP"};
     public static final String[] ARMOR_EN = {"Vanilla", "Dragon PvP", "Grey PvP"};
     public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners", "Vortex", "Scanner"};
-    public static final String[] KILL_EFFECT_EN = {"Soul", "Ice", "Shatter"};
+    public static final String[] KILL_EFFECT_EN = {"Soul", "Ice", "Shatter", "Ember", "Balloon"};
     public static final String[] THEME_EN = {"Snowless", "Neon", "Sunset", "Emerald", "Crimson", "Mono", "Gold", "Ocean", "Rowan Frost"};
     public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
@@ -39,5 +39,6 @@ public final class Lang {
     public static final String[] SHADER_PRESET_EN = {"Off", "Vibrant PvP", "Warm Sunset", "Frost Ice", "Cinema"};
     public static final String[] HIT_SOUND_EN = {"Off", "Crystal", "Bell", "Click", "Bass"};
     public static final String[] WEATHER_MODE_EN = {"Clear", "Rain", "Snow", "Thunder"};
-    public static final String[] SKY_MODE_EN = {"Weather", "Solid Color", "Gradient", "Custom", "Northern Lights", "Black Hole", "Arctic Tundra"};
+    public static final String[] SKY_MODE_EN = {"Weather", "Custom", "Northern Lights", "Black Hole",
+            "Arctic Tundra", "Mirror Horizon", "Monochrome Storm", "Azure Day"};
 }

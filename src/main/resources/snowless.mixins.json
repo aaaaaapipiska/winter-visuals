@@ -12,6 +12,8 @@
     "LivingEntityRendererMixin",
     "GameRendererMixin",
     "WorldRendererMixin",
+    "SkyRenderingMixin",
+    "WeatherRenderingMixin",
     "InGameHudMixin",
     "HandledScreenMixin",
     "InventoryHelperMixin",

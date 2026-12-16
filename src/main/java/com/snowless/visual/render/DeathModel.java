@@ -31,13 +31,13 @@ import java.util.List;
 
 /** Снимок вершин в локальных координатах тела. Общие модели рендерера не нужны после захвата. */
 final class DeathModel implements VertexConsumer {
-    private static final int STRIDE = 6; // xyz, uv, освещённость грани
-    private final Identifier texture;
+    static final int STRIDE = 6; // xyz, uv, освещённость грани
+    final Identifier texture;
     private final boolean player;
     private float[] data = new float[STRIDE * 288];
     private int size;
     final List<Part> parts = new ArrayList<>();
-    float bottom = Float.MAX_VALUE, top = -Float.MAX_VALUE, back;
+    float bottom = Float.MAX_VALUE, top = -Float.MAX_VALUE, back, front;
     float headX, headZ;
 
     record Part(int start, int end, float x, float y, float z, float radius) {}
@@ -103,6 +103,7 @@ final class DeathModel implements VertexConsumer {
         bottom = Math.min(bottom, ly);
         top = Math.max(top, hy);
         back = Math.max(back, hz);
+        front = Math.max(front, -lz);
         float x = (lx + hx) * 0.5f, z = (lz + hz) * 0.5f;
         if (head) { headX = x; headZ = z; }
         float radius = Math.max(0.03f, Math.min(hx - lx, Math.min(hy - ly, hz - lz)) * 0.5f);
@@ -110,6 +111,23 @@ final class DeathModel implements VertexConsumer {
     }
 
     float height() { return Math.max(0.1f, top - bottom); }
+
+    int vertexCount() { return size / STRIDE; }
+
+    void uploadVertices() {
+        org.lwjgl.opengl.GL15.glBufferData(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, data,
+                org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW);
+    }
+
+    // Точка на одной из внешних граней снимка для вылетающего пепла.
+    void sample(int face, float u, float v, org.joml.Vector3f result) {
+        int start = face * 4 * STRIDE;
+        for (int axis = 0; axis < 3; axis++) {
+            int k = start + axis;
+            result.setComponent(axis, data[k] + u * (data[k + STRIDE] - data[k])
+                    + v * (data[k + 3 * STRIDE] - data[k]));
+        }
+    }
 
     BufferBuilder begin(Sprite ice) {
         RenderSystem.setShaderTexture(0, ice == null ? texture : ice.getAtlasId());

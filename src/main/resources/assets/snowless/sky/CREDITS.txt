@@ -10,3 +10,9 @@ NASA SVS 14576, Plunge Rect, frame 01250. Resized to 2048 x 1024.
 https://svs.gsfc.nasa.gov/14576/
 https://svs.gsfc.nasa.gov/vis/a010000/a014500/a014576/frames/8192x4096_2x1_60p/Plunge_Rect/framer_0005_01250.jpg
 https://svs.gsfc.nasa.gov/help/
+
+Mirror Horizon, Monochrome Storm and Azure Day from Free Game 3D Assets (CC0).
+Converted to 2048 x 1024 JPEG. The first two use a mirrored hemisphere.
+https://3d.freegameui.net/en/skyboxes/anime-day-cloudy
+https://3d.freegameui.net/en/skyboxes/realistic-day-storm
+https://3d.freegameui.net/en/skyboxes/realistic-day-cumulus

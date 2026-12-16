@@ -72,6 +72,8 @@ public class SnowlessClient implements ClientModInitializer {
     public void onInitializeClient() {
         CONFIG = SnowlessConfig.load();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CustomSkyRenderer.preload());
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> KillEffectRenderer.preload());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> KillEffectRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CustomSkyRenderer.shutdown());
         registerKeybinds();
         registerTickEvents();
@@ -234,7 +236,6 @@ public class SnowlessClient implements ClientModInitializer {
             ImpactModeController.onRenderFrame(context.tickCounter().getTickDelta(false));
         });
         WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
-        WorldRenderEvents.BEFORE_ENTITIES.register(CustomSkyRenderer::render);
 
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             // Пол (мокрый или стеклянный) — первым: частицы и эффекты ложатся уже поверх отражений

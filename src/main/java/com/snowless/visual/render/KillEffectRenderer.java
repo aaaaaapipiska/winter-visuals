@@ -36,6 +36,14 @@ public final class KillEffectRenderer {
 
     private KillEffectRenderer() {}
 
+    public static void preload() { DeathMaterial.load(); }
+    public static void shutdown() {
+        DeathMaterial.close();
+        active.clear();
+        tracked.clear();
+        world = null;
+    }
+
     private static boolean ready(MinecraftClient client) {
         boolean enabled = client.world != null && client.player != null
                 && SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.killEffect;

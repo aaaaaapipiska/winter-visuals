@@ -24,10 +24,13 @@ import java.nio.IntBuffer;
 /** Панорамы из JAR и простые цветовые режимы. Текстуры живут в контексте клиента, независимо от смены мира. */
 final class PanoramaSky {
     private static final Logger LOG = LoggerFactory.getLogger("snowless-panorama");
-    private static final String[] FILES = {"northern-lights.jpg", "black-hole.jpg", "snowy-overcast.jpg"};
+    private static final String[] FILES = {"northern-lights.jpg", "black-hole.jpg", "snowy-overcast.jpg",
+            "anime-day-cloudy.jpg", "realistic-day-storm.jpg", "realistic-day-cumulus.jpg"};
+    private static final int MONO_STORM = 4;
+    private static final int WEATHER_CLOUDS = 100;
     private static final int[] textures = new int[FILES.length];
     private static final Matrix4f view = new Matrix4f(), inverse = new Matrix4f();
-    private static int program, vao, matrixLoc, horizonLoc, midLoc, topLoc, lightLoc, indexLoc, splitLoc;
+    private static int program, vao, matrixLoc, horizonLoc, midLoc, topLoc, indexLoc, splitLoc;
     private static final double[] angles = new double[SnowlessConfig.SKY_MODE_NAMES.length];
     private static long lastFrame;
     private static final double FULL_TURN = 2.0 * Math.PI;
@@ -40,8 +43,8 @@ final class PanoramaSky {
             uniform mat4 uInvVP;
             uniform vec3 uHorizon, uMid, uTop;
             uniform float uSplit;
-            uniform float uLight;
             uniform int uIndex;
+            const int MIRROR = 3, MONO_STORM = 4, WEATHER_CLOUDS = 100;
 
             void main() {
                 vec4 pos = uInvVP * vec4(vNdc, 1.0, 1.0);
@@ -56,15 +59,23 @@ final class PanoramaSky {
                 float longitude = atan(ray.x, ray.z) * 0.15915494 + (uIndex == 0 ? 0.25 : 0.5);
                 float latitude = 0.5 - asin(clamp(ray.y, -1.0, 1.0)) * 0.31830989;
                 // Последние строки земных карт содержат светлый край исходной склейки.
-                if (uIndex != 1) latitude = min(latitude * 2.0, 0.965);
-                vec3 rgb = texture(uMap, vec2(longitude, latitude)).rgb;
-                // Сохраняем детали светлых участков даже при повышенной яркости.
-                rgb *= 0.83 * uLight;
-                float peak = max(rgb.r, max(rgb.g, rgb.b));
-                if (peak > 0.75) {
-                    rgb *= (1.0 - 0.0625 / (peak - 0.5)) / peak;
+                if (uIndex == MIRROR || uIndex == MONO_STORM) {
+                    latitude = 2.0 * min(latitude, 1.0 - latitude) * (uIndex == MIRROR ? 0.985 : 0.91);
+                } else if (uIndex != 1) {
+                    latitude = min(latitude * 2.0, uIndex == 5 ? 0.998 : 0.965);
                 }
-                fragColor = vec4(rgb, 1.0);
+                vec3 rgb = texture(uMap, vec2(longitude, latitude)).rgb;
+                if (uIndex == WEATHER_CLOUDS) {
+                    // Уже загруженная пасмурная панорама. Палитра меняется вместе с погодой.
+                    float ridge = texture(uMap, vec2(longitude * 3.0, max(0.0, latitude * 2.45 - 1.42))).g;
+                    float detail = (ridge - 0.53) * smoothstep(0.0, 0.22, ray.y) * (1.0 - smoothstep(0.51, 0.62, ray.y));
+                    float cloud = smoothstep(0.26, 0.76, rgb.g + 0.74 * detail);
+                    vec3 shade = mix(uMid, uTop, smoothstep(0.12, 0.88, ray.y));
+                    vec3 overcast = shade * (0.48 + 1.00 * cloud);
+                    fragColor = vec4(mix(uHorizon, overcast, smoothstep(0.0, 0.19, ray.y)), 1.0);
+                    return;
+                }
+                fragColor = vec4(uIndex == MONO_STORM ? rgb.rrr : rgb, 1.0);
             }
             """;
 
@@ -81,7 +92,6 @@ final class PanoramaSky {
             midLoc = GL20.glGetUniformLocation(program, "uMid");
             topLoc = GL20.glGetUniformLocation(program, "uTop");
             splitLoc = GL20.glGetUniformLocation(program, "uSplit");
-            lightLoc = GL20.glGetUniformLocation(program, "uLight");
             indexLoc = GL20.glGetUniformLocation(program, "uIndex");
             int prev = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
             GlStateManager._glUseProgram(program);
@@ -97,7 +107,7 @@ final class PanoramaSky {
                 GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
                 for (int i = 0; i < FILES.length; i++) {
                     try {
-                        textures[i] = upload(FILES[i], i == SnowlessConfig.SKY_BLACK_HOLE - SnowlessConfig.SKY_AURORA);
+                        textures[i] = upload(i);
                     } catch (IOException | RuntimeException e) {
                         LOG.warn("Cannot load sky {}", FILES[i], e);
                     }
@@ -114,7 +124,10 @@ final class PanoramaSky {
         }
     }
 
-    private static int upload(String file, boolean fullSphere) throws IOException {
+    private static int upload(int index) throws IOException {
+        String file = FILES[index];
+        boolean fullSphere = index == SnowlessConfig.SKY_BLACK_HOLE - SnowlessConfig.SKY_AURORA;
+        boolean mono = index == MONO_STORM;
         try (InputStream input = PanoramaSky.class.getResourceAsStream("/assets/snowless/sky/" + file);
              MemoryStack stack = MemoryStack.stackPush()) {
             if (input == null) throw new IOException("Missing " + file);
@@ -125,18 +138,19 @@ final class PanoramaSky {
             try {
                 encoded.put(jpeg).flip();
                 IntBuffer w = stack.mallocInt(1), h = stack.mallocInt(1);
-                pixels = STBImage.stbi_load_from_memory(encoded, w, h, stack.mallocInt(1), 3);
+                pixels = STBImage.stbi_load_from_memory(encoded, w, h, stack.mallocInt(1), mono ? 1 : 3);
                 if (pixels == null) throw new IOException(STBImage.stbi_failure_reason());
                 if (w.get(0) != 2048 || h.get(0) != 1024) throw new IOException("Unexpected sky size");
-                // Обе земные карты содержат однотонную нижнюю половину. Её на GPU не отправляем.
+                // Нижняя полусфера нужна только для космоса. У двух панорам отражаем верхнюю.
                 id = GL11.glGenTextures();
                 GlStateManager._bindTexture(id);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGB8, w.get(0), fullSphere ? h.get(0) : h.get(0) / 2,
-                        0, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, mono ? GL30.GL_R8 : GL11.GL_RGB8, w.get(0),
+                        fullSphere ? h.get(0) : h.get(0) / 2, 0, mono ? GL11.GL_RED : GL11.GL_RGB,
+                        GL11.GL_UNSIGNED_BYTE, pixels);
                 if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH) == 0)
                     throw new IOException("Texture allocation failed");
                 return id;
@@ -150,8 +164,9 @@ final class PanoramaSky {
         }
     }
 
-    static boolean isReady() {
-        return program != 0 && vao != 0;
+    static boolean isReady(int mode) {
+        int index = mode - SnowlessConfig.SKY_AURORA;
+        return program != 0 && vao != 0 && (index < 0 || (index < textures.length && textures[index] != 0));
     }
 
     private static void color(int location, int rgb) {
@@ -166,11 +181,16 @@ final class PanoramaSky {
         return angles[mode];
     }
 
-    static void draw(Matrix4f matrix, int mode, CustomSkyRenderer.Palette colors, float light, int speed) {
+    static void draw(int mode, CustomSkyRenderer.Palette colors, int weather, float wind, int speed) {
         int index = mode - SnowlessConfig.SKY_AURORA;
-        if (index >= textures.length || (index >= 0 && textures[index] == 0)) index = -1;
-        double angle = advance(mode, speed, System.nanoTime());
-        view.set(RenderSystem.getModelViewMatrix()).mul(matrix).m30(0).m31(0).m32(0);
+        boolean clouds = mode == SnowlessConfig.SKY_WEATHER && weather != 0;
+        if (clouds) {
+            index = SnowlessConfig.SKY_TUNDRA - SnowlessConfig.SKY_AURORA;
+            speed = Math.round(speed * (0.25f + wind * (weather == 3 ? 2.4f : 1.5f)));
+        }
+        if (clouds && textures[index] == 0) index = -1;
+        double angle = mode == SnowlessConfig.SKY_CUSTOM ? 0.0 : advance(mode, speed, System.nanoTime());
+        view.set(RenderSystem.getModelViewMatrix()).m30(0).m31(0).m32(0);
         if (index >= 0) view.rotateY((float) -angle);
         inverse.set(RenderSystem.getProjectionMatrix()).mul(view).invert();
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -184,15 +204,15 @@ final class PanoramaSky {
             if (index >= 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 GlStateManager._bindTexture(textures[index]);
-                GL20.glUniform1f(lightLoc, light);
-            } else {
+            }
+            if (index < 0 || clouds) {
                 color(horizonLoc, colors.bot());
                 color(midLoc, colors.mid());
                 color(topLoc, colors.top());
                 GL20.glUniform1f(splitLoc, 0.42f + 0.055f * (float) Math.sin(angle * 12.0));
             }
             GL20.glUniformMatrix4fv(matrixLoc, false, inverse.get(stack.mallocFloat(16)));
-            GL20.glUniform1i(indexLoc, index);
+            GL20.glUniform1i(indexLoc, clouds && index >= 0 ? WEATHER_CLOUDS : index);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         } finally {
             if (index >= 0) GlStateManager._bindTexture(0);

@@ -31,7 +31,9 @@ public class BackgroundRendererMixin {
 
         if (CustomSkyRenderer.hasPanorama() || snowless$impairedVision(camera)) return;
         int rgb;
-        if (SnowlessClient.CONFIG.customFog) {
+        if (CustomSkyRenderer.weatherSky() != 0 && SnowlessClient.CONFIG.getWeatherHaze() > 0) {
+            rgb = CustomSkyRenderer.palette(tickDelta).bot();
+        } else if (SnowlessClient.CONFIG.customFog) {
             rgb = SnowlessClient.CONFIG.getFogColor();
         } else {
             // Свой цвет неба: туман и цвет очистки кадра совпадают с горизонтом купола, шва у края прорисовки нет
@@ -75,6 +77,15 @@ public class BackgroundRendererMixin {
 
         if (SnowlessClient.CONFIG == null || submersion != CameraSubmersionType.NONE) return;
         if (snowless$impairedVision(camera)) return;
+        float haze = SnowlessClient.CONFIG.getWeatherHaze();
+        if (haze > 0 && CustomSkyRenderer.weatherSky() != 0) {
+            if (fogType == BackgroundRenderer.FogType.FOG_TERRAIN && !thickFog) {
+                float end = Math.max(12f, viewDistance * (1f - 0.24f * haze));
+                float start = end * (0.85f - 0.57f * haze);
+                cir.setReturnValue(new Fog(start, end, FogShape.CYLINDER, color.x, color.y, color.z, 1f));
+            }
+            return;
+        }
         if (CustomSkyRenderer.hasPanorama() || !SnowlessClient.CONFIG.customFog) return;
         int rgb = SnowlessClient.CONFIG.getFogColor();
         float r = ((rgb >> 16) & 0xFF) / 255.0f;

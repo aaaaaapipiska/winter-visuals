@@ -2,6 +2,7 @@ package com.snowless.visual.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.snowless.visual.ui.Lang;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
@@ -52,8 +53,8 @@ public class SnowlessConfig {
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
     public static final String[] HIT_EFFECT_NAMES = {"Искры", "Волна", "Рой", "Иней"};
     // Индекс 2 сохраняет выбор «Распад» из старых конфигов.
-    public static final int KILL_SOUL = 0, KILL_ICE = 1, KILL_SHATTER = 2;
-    public static final String[] KILL_EFFECT_STYLE_NAMES = {"Душа", "Лёд", "Распад"};
+    public static final int KILL_SOUL = 0, KILL_ICE = 1, KILL_SHATTER = 2, KILL_EMBER = 3, KILL_BALLOON = 4;
+    public static final String[] KILL_EFFECT_STYLE_NAMES = {"Душа", "Лёд", "Распад", "Угли", "Воздушный шар"};
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
@@ -67,9 +68,9 @@ public class SnowlessConfig {
     public static final String[] SHADER_PRESET_NAMES = {"Выкл", "Яркий PvP", "Закат", "Лёд", "Кино"};
     public static final String[] HIT_SOUND_NAMES = {"Выкл", "Кристалл", "Колокол", "Щелчок", "Басс"};
     public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
-    public static final int SKY_AURORA = 4, SKY_BLACK_HOLE = 5, SKY_TUNDRA = 6;
-    public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom",
-            "Северное сияние", "Чёрная дыра", "Арктическая тундра"};
+    public static final int SKY_WEATHER = 0, SKY_CUSTOM = 1, SKY_AURORA = 2, SKY_BLACK_HOLE = 3, SKY_TUNDRA = 4;
+    public static final String[] SKY_MODE_NAMES = {"Погода", "Custom", "Северное сияние", "Чёрная дыра",
+            "Арктическая тундра", "Зеркальный горизонт", "Монохромная гроза", "Лазурный день"};
     public static final String[] KAGUNE_STYLE_NAMES = {"Без кагуне", "Щупальца", "Двойные", "Осколки", "Хвост"};
     public static final String[] THEME_NAMES = {"Snowless", "Неон", "Закат", "Изумруд", "Багрянец", "Моно", "Золото", "Океан", "Рябина"};
     /** «Рябина»: морозное графитовое стекло, рябиново-алый акцент и снежно-белые эффекты — основная тема визуала. */
@@ -179,12 +180,16 @@ public class SnowlessConfig {
     public boolean weatherSounds = true;
     /** Частота снежинок/капель на экране 0..1. */
     public float weatherScreenRate = 0.5f;
+    public float weatherWind = 0.65f;
+    public float weatherHaze = 0.60f;
     public boolean weatherPuddles = true;
+    public boolean puddleReflections = true;
     public boolean glassFloor = false;
     public float glassFloorStrength = 0.6f;
 
     public boolean customSky = true;
-    public int skyMode = 0;
+    public int skyMode = SKY_WEATHER;
+    public boolean skyGradient = true;
     public float skyBrightness = 1f;
     public int skyMotion = 25;
     public float skyLightScale = 1f;
@@ -511,10 +516,6 @@ public class SnowlessConfig {
         this.capeColor = p[16];
         this.swordColor = p[17];
         this.appleColor = p[18];
-        this.skySolidColor = p[19];
-        this.skyGradColor1 = p[20];
-        this.skyGradColor2 = p[21];
-        this.skyGradColor3 = p[22];
         this.handOutlineColor = p[23];
         this.kaguneColor = p[24];
         // Виджеты HUD тоже берут акцент темы
@@ -577,13 +578,25 @@ public class SnowlessConfig {
     public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
     public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
     public float getGlassFloorStrength() { return Math.max(0f, Math.min(1f, glassFloorStrength)); }
+    public float getWeatherWind() { return Math.clamp(weatherWind, 0f, 1f); }
+    public float getWeatherHaze() { return Math.clamp(weatherHaze, 0f, 1f); }
     public float getWeatherScreenRate() { return Math.max(0f, Math.min(1f, weatherScreenRate)); }
     public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
+    public boolean canEditSky() { return customSky && getSkyMode() == SKY_CUSTOM; }
+
+    private void migrateSky() {
+        // Old modes 1..3 were solid, gradient and a gradient with the solid horizon.
+        int old = Math.floorMod(skyMode, 7);
+        skyGradient = old != 1;
+        if (old == 3) skyGradColor1 = skySolidColor;
+        skyMode = old == 0 ? SKY_WEATHER : old <= 3 ? SKY_CUSTOM : old - 2;
+    }
+
     public int getSkyMotion() { return Math.max(0, Math.min(100, skyMotion)); }
     public float getSkyBrightness() { return Math.max(0.20f, Math.min(1.80f, skyBrightness)); }
     public float getSkyLightScale() { return Math.max(0.20f, Math.min(1.80f, skyLightScale)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
-    public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
+    public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, getSkyMode()); }
     public int getHandOutlineColor() { return handOutlineColor & 0x00FFFFFF; }
     public int getKaguneStyle() { return Math.floorMod(kaguneStyle, KAGUNE_STYLE_NAMES.length); }
     public String getKaguneStyleName() { return Lang.pick(KAGUNE_STYLE_NAMES, Lang.KAGUNE_EN, kaguneStyle); }
@@ -707,7 +720,8 @@ public class SnowlessConfig {
         if (Files.exists(FILE)) {
             try {
                 String json = Files.readString(FILE);
-                SnowlessConfig cfg = GSON.fromJson(json, SnowlessConfig.class);
+                JsonObject data = GSON.fromJson(json, JsonObject.class);
+                SnowlessConfig cfg = GSON.fromJson(data, SnowlessConfig.class);
                 if (cfg != null) {
                     if (cfg.keyGui <= 0) cfg.keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
                     if (cfg.keyImpact <= 0) cfg.keyImpact = GLFW.GLFW_KEY_G;
@@ -777,6 +791,7 @@ public class SnowlessConfig {
                     if (cfg.preferredTotemName == null) cfg.preferredTotemName = "";
                     cfg.hitCrystalCount = Math.max(0, Math.min(20, cfg.hitCrystalCount));
                     cfg.ambientParticleCount = Math.max(0, Math.min(100, cfg.ambientParticleCount));
+                    if (!data.has("skyGradient")) cfg.migrateSky();
                     cfg.upgradeTheme();
                     return cfg;
                 }

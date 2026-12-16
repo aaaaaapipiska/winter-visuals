@@ -96,6 +96,9 @@ public class ClickGuiScreen extends Screen {
         final Kind kind;
 
         BooleanSupplier boolGet;
+        private BooleanSupplier visible;
+        Item when(BooleanSupplier condition) { visible = condition; return this; }
+        boolean shown() { return visible == null || visible.getAsBoolean(); }
         Consumer<Boolean> boolSet;
         DoubleSupplier slideGet;
         DoubleConsumer slideSet;
@@ -161,6 +164,7 @@ public class ClickGuiScreen extends Screen {
             return (editSecondColor && color2Get != null) ? color2Get.getAsInt() : (colorGet != null ? colorGet.getAsInt() : 0xFFFFFFFF);
         }
         void setActiveColor(int argb) {
+            if (!shown()) return;
             if (editSecondColor && color2Set != null) color2Set.accept(argb);
             else if (colorSet != null) colorSet.accept(argb);
         }
@@ -556,10 +560,18 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getWeatherIntensity() - 0.25f) / 1.25f,
                 t -> c.weatherIntensity = 0.25f + (float) t * 1.25f,
                 () -> Math.round(c.getWeatherIntensity() * 100f) + "%"));
+        add(Item.slider("Ветер", "Wind", Category.SKY, c::getWeatherWind,
+                t -> c.weatherWind = (float) t, () -> Math.round(c.getWeatherWind() * 100) + "%"));
+        add(Item.slider("Плотность дымки", "Weather Haze", Category.SKY, c::getWeatherHaze,
+                t -> c.weatherHaze = (float) t, () -> Math.round(c.getWeatherHaze() * 100) + "%"));
+        add(Item.slider("Капли на экране", "Rain on Screen", Category.SKY, c::getWeatherScreenRate,
+                t -> c.weatherScreenRate = (float) t, () -> Math.round(c.getWeatherScreenRate() * 100) + "%"));
         add(Item.toggle("Блики солнца на экране", "Sun Glare", Category.SKY,
                 () -> c.weatherScreenEffects, v -> { c.weatherScreenEffects = v; c.save(); }));
-        add(Item.toggle("Мокрый пол и лужи с отражениями", "Wet Ground & Reflective Puddles", Category.SKY,
+        add(Item.toggle("Мокрый пол и лужи", "Wet Ground & Puddles", Category.SKY,
                 () -> c.weatherPuddles, v -> { c.weatherPuddles = v; c.save(); }));
+        add(Item.toggle("Отражения в лужах", "Puddle Reflections", Category.SKY,
+                () -> c.puddleReflections, v -> { c.puddleReflections = v; c.save(); }));
         add(Item.toggle("Следы (снег и мокрая земля)", "Footprints (Snow & Wet)", Category.SKY,
                 () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
         add(Item.toggle("Звук грома при грозе", "Thunder Sounds", Category.SKY,
@@ -575,27 +587,31 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Своё небо", "Custom Sky", Category.SKY,
                 () -> c.customSky, v -> { c.customSky = v; c.save(); },
                 d -> { c.skyMode = Math.floorMod(c.skyMode + d, SnowlessConfig.SKY_MODE_NAMES.length); c.save(); },
-                c::getSkyModeName, () -> c.skySolidColor,
-                v -> { c.skySolidColor = v; c.customSky = true; if (c.getSkyMode() == 0 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 1; c.save(); }));
+                c::getSkyModeName, null, null));
+        add(Item.toggle("Градиент неба", "Sky Gradient", Category.SKY,
+                () -> c.skyGradient, v -> { c.skyGradient = v; c.save(); }).when(c::canEditSky));
+        add(Item.expand("Цвет неба", "Sky Color", Category.SKY, null, null, null, null,
+                () -> c.skySolidColor, v -> { c.skySolidColor = v; c.save(); })
+                .when(() -> c.canEditSky() && !c.skyGradient));
+        BooleanSupplier gradient = () -> c.canEditSky() && c.skyGradient;
+        add(Item.expand("Горизонт", "Horizon", Category.SKY, null, null, null, null,
+                () -> c.skyGradColor1, v -> { c.skyGradColor1 = v; c.save(); }).when(gradient));
+        add(Item.expand("Середина", "Middle", Category.SKY, null, null, null, null,
+                () -> c.skyGradColor2, v -> { c.skyGradColor2 = v; c.save(); }).when(gradient));
+        add(Item.expand("Зенит", "Zenith", Category.SKY, null, null, null, null,
+                () -> c.skyGradColor3, v -> { c.skyGradColor3 = v; c.save(); }).when(gradient));
         add(Item.slider("Яркость неба", "Sky Brightness", Category.SKY,
                 () -> (c.getSkyBrightness() - 0.20f) / 1.60f,
                 t -> c.skyBrightness = 0.20f + (float) t * 1.60f,
-                () -> Math.round(c.getSkyBrightness() * 100f) + "%"));
+                () -> Math.round(c.getSkyBrightness() * 100f) + "%").when(c::canEditSky));
         add(Item.slider("Движение неба", "Sky Motion", Category.SKY,
                 () -> c.getSkyMotion() / 100.0,
                 t -> c.skyMotion = (int) Math.round(t * 100),
-                () -> c.getSkyMotion() + "%"));
+                () -> c.getSkyMotion() + "%").when(() -> c.customSky && !c.canEditSky()));
         add(Item.slider("Дневной свет", "Skylight", Category.SKY,
                 () -> (c.getSkyLightScale() - 0.20f) / 1.60f,
                 t -> c.skyLightScale = 0.20f + (float) t * 1.60f,
-                () -> Math.round(c.getSkyLightScale() * 100f) + "%"));
-        add(Item.expand("Градиент неба: низ / середина", "Sky Gradient: Bot / Mid", Category.SKY,
-                null, null, null, null,
-                () -> c.skyGradColor1, v -> { c.skyGradColor1 = v; c.customSky = true; if (c.getSkyMode() < 2 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 2; c.save(); })
-                .withSecondColor(() -> c.skyGradColor2, v -> { c.skyGradColor2 = v; c.customSky = true; if (c.getSkyMode() < 2 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 2; c.save(); }));
-        add(Item.expand("Градиент неба: верх (3-й цвет)", "Sky Gradient: Top (Color 3)", Category.SKY,
-                null, null, null, null,
-                () -> c.skyGradColor3, v -> { c.skyGradColor3 = v; c.customSky = true; if (c.getSkyMode() < 2 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 2; c.save(); }));
+                () -> Math.round(c.getSkyLightScale() * 100f) + "%").when(c::canEditSky));
         group("Время и свет", "Time & Light", Category.SKY);
         add(Item.expand("Время суток", "Time of Day", Category.SKY, null, null,
                 d -> { c.timeMode = Math.floorMod(c.timeMode + d, SnowlessConfig.TIME_MODE_NAMES.length); c.save(); },
@@ -961,6 +977,7 @@ public class ClickGuiScreen extends Screen {
             }
             List<Item> match = new ArrayList<>();
             for (Item i : g.items) {
+                if (!i.shown()) continue;
                 if (i.ru.toLowerCase(Locale.ROOT).contains(s) || i.en.toLowerCase(Locale.ROOT).contains(s)) match.add(i);
             }
             if (!match.isEmpty()) out.add(new View(g, match));
@@ -1026,6 +1043,7 @@ public class ClickGuiScreen extends Screen {
     private static float rowsHeight(List<Item> items) {
         float h = 0f;
         for (Item it : items) {
+            if (!it.shown()) continue;
             for (int r : it.rows) h += rowH(r);
             if (it.colorGet != null && it.drawerAnim > 0.01f) h += (DRAWER_H + 4f) * it.drawerAnim;
         }
@@ -1275,6 +1293,12 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void tickItem(Item it, float dt) {
+        if (!it.shown()) {
+            if (expanded == it) { expanded = null; dragPickerPart = 0; }
+            if (dragSlider == it) dragSlider = null;
+            it.drawerAnim = 0f;
+            return;
+        }
         it.drawerAnim = approach(it.drawerAnim, (it == expanded && it.colorGet != null) ? 1f : 0f, 14f, dt);
         it.carAnim = Math.min(1f, it.carAnim + dt * 7.5f);
         it.pressAnim = Math.max(0f, it.pressAnim - dt * 4.5f);
@@ -1519,6 +1543,7 @@ public class ClickGuiScreen extends Screen {
                              boolean inter, float alpha, float dim, float dt, boolean upd, Pal pal, float clipT, float clipB) {
         float cy = y;
         for (Item it : items) {
+            if (!it.shown()) continue;
             int[] rows = it.rows;
             if (rows.length == 0) continue;
             float blockH = 0f;
@@ -2228,6 +2253,7 @@ public class ClickGuiScreen extends Screen {
 
     private void handleHit(Hit h, double mx, double my, int button) {
         Item it = h.item();
+        if (it != null && !it.shown()) return;
         if (h.kind() != HitKind.BIND) listenBind = null;
         switch (h.kind()) {
             case HEADER -> {

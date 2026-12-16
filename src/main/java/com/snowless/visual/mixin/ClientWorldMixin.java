@@ -18,8 +18,11 @@ public class ClientWorldMixin {
         var cfg = SnowlessClient.CONFIG;
         if (cfg == null) return;
         float light = cir.getReturnValue();
+        int weather = CustomSkyRenderer.weatherSky();
+        if (weather == 3) light *= 0.42f + 0.38f * com.snowless.visual.render.WeatherRenderer.getLightningFlash();
+        else if (weather != 0) light *= weather == 1 ? 0.78f : 0.86f;
         if (cfg.stormMood) light = Math.max(0.22f, light * 0.56f);
-        if (cfg.customSky && cfg.getSkyLightScale() != 1f
+        if (cfg.canEditSky() && cfg.getSkyLightScale() != 1f
                 && ((ClientWorld) (Object) this).getDimensionEffects().getSkyType() == DimensionEffects.SkyType.NORMAL) {
             light = Math.min(1f, light * cfg.getSkyLightScale());
         }
