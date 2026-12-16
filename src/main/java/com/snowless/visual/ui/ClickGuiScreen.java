@@ -57,28 +57,27 @@ public class ClickGuiScreen extends Screen {
 
     /** Порядок пунктов = порядок в боковой панели; с {@link #STYLE} начинается раздел «Client». */
     private enum Category {
-        HUD("Интерфейс", "HUD", null, false),
+        HUD("Интерфейс", "HUD", "hud", false),
         COMBAT("Бой", "Combat", "swords", false),
-        PLAYER("Игрок", "Player", null, false),
-        HANDS("Руки", "Hands", null, false),
+        PLAYER("Игрок", "Player", "user", false),
+        HANDS("Руки", "Hands", "hand", false),
         COSMETICS("Косметика", "Cosmetics", "crown", false),
-        WORLD("Мир", "World", null, false),
-        SKY("Погода", "Weather", "cloud", false),
-        GRAPHICS("Графика", "Graphics", null, false),
-        STYLE("Тема", "Theme", null, true),
-        UTILITIES("Утилиты", "Utilities", null, true),
-        PROGRAMS("Программы", "Programs", null, true),
-        BINDS("Бинды", "Keybinds", null, true);
+        WORLD("Мир", "World", "globe", false),
+        SKY("Небо и погода", "Sky & Weather", "cloud", false),
+        GRAPHICS("Графика", "Graphics", "monitor", false),
+        STYLE("Тема", "Theme", "palette", true),
+        UTILITIES("Утилиты", "Utilities", "gear", true),
+        PROGRAMS("Программы", "Programs", "code", true),
+        BINDS("Бинды", "Keybinds", "key", true);
 
         final String ru, en;
-        /** Иконка только у «Боя», «Погоды» и «Косметики»; у остальных пунктов — чистый текст. */
         final String icon;
         final boolean client;
         Category(String ru, String en, String icon, boolean client) {
             this.ru = ru; this.en = en; this.icon = icon; this.client = client;
         }
         String title() { return Lang.tr(ru, en); }
-        String section() { return client ? "Client" : "Visuals"; }
+        String section() { return client ? Lang.tr("Клиент", "Client") : Lang.tr("Визуал", "Visuals"); }
     }
 
     private static final int FIRST_CLIENT = Category.STYLE.ordinal();
@@ -331,7 +330,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static Item colorItem(String en, IntSupplier get, IntConsumer set) {
-        return Item.expand(en, en, Category.COSMETICS, null, null, null, null, get, set);
+        return Item.expand("Цвет", en, Category.COSMETICS, null, null, null, null, get, set);
     }
 
     private void buildItems() {
@@ -370,7 +369,7 @@ public class ClickGuiScreen extends Screen {
                 () -> c.hudTargetCooldowns, v -> { c.hudTargetCooldowns = v; c.save(); }));
         add(Item.toggle("Прочность брони на Target HUD", "Armor % on Target HUD", Category.HUD,
                 () -> c.targetHudArmorPct, v -> { c.targetHudArmorPct = v; c.save(); }));
-        group("Полоски", "Health & Hunger", Category.HUD);
+        group("Здоровье и голод", "Health & Hunger", Category.HUD);
         add(Item.expand("Кастомные сердца", "Custom Hearts", Category.HUD,
                 () -> c.customHearts, v -> { c.customHearts = v; c.save(); },
                 null, null, () -> c.heartColor, v -> { c.heartColor = v; c.save(); }));
@@ -397,7 +396,13 @@ public class ClickGuiScreen extends Screen {
                 c::getTargetEspGlow,
                 t -> c.targetEspGlow = (float) t,
                 () -> Math.round(c.getTargetEspGlow() * 100f) + "%"));
-        group("Удар", "On Hit", Category.COMBAT);
+        group("Убийство", "On Kill", Category.COMBAT);
+        add(Item.expand("Эффект убийства", "Kill Effect", Category.COMBAT,
+                () -> c.killEffect, v -> { c.killEffect = v; c.save(); if (v) KillEffectRenderer.triggerPreview(true); },
+                d -> { c.killEffectStyle = Math.floorMod(c.killEffectStyle + d, SnowlessConfig.KILL_EFFECT_STYLE_NAMES.length); c.save(); KillEffectRenderer.triggerPreview(true); },
+                c::getKillEffectStyleName, () -> c.killEffectColor, v -> { c.killEffectColor = v; c.save(); }));
+
+        group("Эффект удара", "On Hit", Category.COMBAT);
         add(Item.expand("Цвет при ударе", "Hit Color", Category.COMBAT,
                 () -> c.hitColor, v -> { c.hitColor = v; c.save(); },
                 null, null, () -> c.hitColorArgb, v -> { c.hitColorArgb = v; c.save(); }));
@@ -415,20 +420,15 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getHitCrystalCount() - 1) / 19.0,
                 t -> { c.hitCrystalCount = 1 + (int) Math.round(t * 19.0); },
                 () -> String.valueOf(c.getHitCrystalCount())));
+        group("Звук удара", "Hit Audio", Category.COMBAT);
         add(Item.expand("Звук при ударе", "Hit Sound", Category.COMBAT, null, null,
                 d -> { c.hitSoundStyle = Math.floorMod(c.hitSoundStyle + d, SnowlessConfig.HIT_SOUND_NAMES.length); c.save(); },
                 c::getHitSoundStyleName, null, null));
         add(Item.slider("Громкость удара", "Hit Sound Volume", Category.COMBAT,
                 () -> (c.getHitSoundVolume() - 0.05f) / 0.95f, t -> c.hitSoundVolume = 0.05f + (float) t * 0.95f,
                 () -> Math.round(c.getHitSoundVolume() * 100f) + "%"));
-        group("Убийство", "On Kill", Category.COMBAT);
-        add(Item.expand("Эффект убийства", "Kill Effect", Category.COMBAT,
-                () -> c.killEffect, v -> { c.killEffect = v; c.save(); if (v) KillEffectRenderer.triggerPreview(true); },
-                d -> { c.killEffectStyle = Math.floorMod(c.killEffectStyle + d, SnowlessConfig.KILL_EFFECT_STYLE_NAMES.length); c.save(); KillEffectRenderer.triggerPreview(true); },
-                c::getKillEffectStyleName, () -> c.killEffectColor, v -> { c.killEffectColor = v; c.save(); }));
-
         // ===== PLAYER =====
-        group("Тропа", "Trail", Category.PLAYER);
+        group("След за игроком", "Trail", Category.PLAYER);
         add(Item.expand("Тропа за игроком", "Player Trail", Category.PLAYER,
                 () -> c.playerTrail, v -> { c.playerTrail = v; c.save(); },
                 d -> { c.trailMode = Math.floorMod(c.trailMode + d, SnowlessConfig.TRAIL_MODE_NAMES.length); c.save(); },
@@ -436,11 +436,11 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Частицы тропы", "Trail Particles", Category.PLAYER,
                 null, null,
                 d -> { c.trailParticleShape = Math.floorMod(c.trailParticleShape + d, SnowlessConfig.TRAIL_PARTICLE_NAMES.length); c.save(); },
-                c::getTrailParticleShapeName, null, null));
+                c::getTrailParticleShapeName, null, null).when(() -> c.getTrailMode() == 2));
         add(Item.slider("Частота голограмм", "Hologram Interval", Category.PLAYER,
                 () -> (c.getTrailHologramInterval() - 0.15f) / 1.35f,
                 t -> c.trailHologramInterval = 0.15f + (float) t * 1.35f,
-                () -> String.format(Locale.US, "%.2fs", c.getTrailHologramInterval())));
+                () -> String.format(Locale.US, "%.2fs", c.getTrailHologramInterval())).when(() -> c.getTrailMode() == 1));
         group("Приземление", "Landing", Category.PLAYER);
         add(Item.expand("Волна приземления", "Landing Wave", Category.PLAYER,
                 () -> c.landingWave, v -> { c.landingWave = v; c.save(); },
@@ -461,7 +461,7 @@ public class ClickGuiScreen extends Screen {
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); },
                 d -> { c.swingStyle = Math.floorMod(c.swingStyle + d, SnowlessConfig.SWING_STYLE_NAMES.length); c.save(); },
                 c::getSwingStyleName, null, null));
-        group("Положение", "View Model", Category.HANDS);
+        group("Положение рук", "View Model", Category.HANDS);
         add(Item.toggle("ViewModel (Руки)", "ViewModel (Hands)", Category.HANDS,
                 () -> c.viewModel, v -> { c.viewModel = v; c.save(); }));
         add(Item.action("Позиции рук и предметов", "Hand & Item Positions", Category.HANDS,
@@ -535,7 +535,7 @@ public class ClickGuiScreen extends Screen {
                 .withSecondColor(() -> c.blockColorEnd, v -> { c.blockColorEnd = v; c.save(); }));
         add(Item.toggle("Поиск данжей и спавнеров", "Dungeons & Spawners HUD", Category.WORLD,
                 () -> c.structureTracker, v -> { c.structureTracker = v; c.save(); }));
-        group("Туман", "Fog", Category.WORLD);
+        group("Дальний туман", "Fog", Category.WORLD);
         add(Item.expand("Дальний туман", "Distance Fog", Category.WORLD,
                 () -> c.customFog, v -> { c.customFog = v; if (v) c.localMist = false; c.save(); },
                 null, null, () -> c.fogColor, v -> { c.fogColor = v; c.save(); }));
@@ -593,12 +593,6 @@ public class ClickGuiScreen extends Screen {
                 t -> c.weatherScreenRate = (float) t, () -> Math.round(c.getWeatherScreenRate() * 100) + "%"));
         add(Item.toggle("Блики солнца на экране", "Sun Glare", Category.SKY,
                 () -> c.weatherScreenEffects, v -> { c.weatherScreenEffects = v; c.save(); }));
-        add(Item.toggle("Мокрый пол и лужи", "Wet Ground & Puddles", Category.SKY,
-                () -> c.weatherPuddles, v -> { c.weatherPuddles = v; c.save(); }));
-        add(Item.toggle("Отражения в лужах", "Puddle Reflections", Category.SKY,
-                () -> c.puddleReflections, v -> { c.puddleReflections = v; c.save(); }));
-        add(Item.toggle("Следы (снег и мокрая земля)", "Footprints (Snow & Wet)", Category.SKY,
-                () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
         add(Item.toggle("Звук грома при грозе", "Thunder Sounds", Category.SKY,
                 () -> c.weatherSounds, v -> { c.weatherSounds = v; c.save(); }));
         group("Локальный туман", "Local Mist", Category.SKY);
@@ -607,19 +601,6 @@ public class ClickGuiScreen extends Screen {
                 null, null, () -> c.mistColor, v -> { c.mistColor = v; c.save(); }));
         add(Item.slider("Густота тумана", "Mist Density", Category.SKY, c::getMistDensity,
                 t -> c.mistDensity = (float) t, () -> Math.round(c.getMistDensity() * 100) + "%"));
-        group("Пол", "Floor", Category.SKY);
-        add(Item.toggle("Глянец поверхностей", "Glossy Surfaces", Category.SKY,
-                () -> c.glassFloor, v -> { c.glassFloor = v; c.save(); }));
-        add(Item.slider("Сила отражений", "Reflection Strength", Category.SKY,
-                c::getGlassFloorStrength,
-                t -> c.glassFloorStrength = (float) t,
-                () -> Math.round(c.getGlassFloorStrength() * 100f) + "%"));
-        add(Item.toggle("Ограничить радиус", "Limit Gloss Radius", Category.SKY,
-                () -> c.glassRadiusEnabled, v -> { c.glassRadiusEnabled = v; c.save(); }));
-        add(Item.slider("Радиус глянца", "Gloss Radius", Category.SKY,
-                () -> (c.getGlassRadius() - 8) / 120.0,
-                t -> c.glassRadius = 8 + (int) Math.round(t * 120),
-                () -> c.getGlassRadius() + Lang.tr(" бл.", " blocks")).when(() -> c.glassRadiusEnabled));
         group("Небо", "Sky", Category.SKY);
         add(Item.expand("Своё небо", "Custom Sky", Category.SKY,
                 () -> c.customSky, v -> { c.customSky = v; c.save(); },
@@ -655,6 +636,26 @@ public class ClickGuiScreen extends Screen {
                 c::getTimeModeName, null, null));
         add(Item.toggle("Буревой свет", "Storm Lighting", Category.SKY, () -> c.stormMood, v -> { c.stormMood = v; c.save(); }));
 
+        group("Лужи и следы", "Puddles & Footprints", Category.SKY);
+        add(Item.toggle("Мокрый пол и лужи", "Wet Ground & Puddles", Category.SKY,
+                () -> c.weatherPuddles, v -> { c.weatherPuddles = v; c.save(); }));
+        add(Item.toggle("Отражения в лужах", "Puddle Reflections", Category.SKY,
+                () -> c.puddleReflections, v -> { c.puddleReflections = v; c.save(); }));
+        add(Item.toggle("Следы (снег и мокрая земля)", "Footprints (Snow & Wet)", Category.SKY,
+                () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
+        group("Глянец поверхностей", "Floor", Category.SKY);
+        add(Item.toggle("Глянец поверхностей", "Glossy Surfaces", Category.SKY,
+                () -> c.glassFloor, v -> { c.glassFloor = v; c.save(); }));
+        add(Item.slider("Сила отражений", "Reflection Strength", Category.SKY,
+                c::getGlassFloorStrength,
+                t -> c.glassFloorStrength = (float) t,
+                () -> Math.round(c.getGlassFloorStrength() * 100f) + "%"));
+        add(Item.toggle("Ограничить радиус", "Limit Gloss Radius", Category.SKY,
+                () -> c.glassRadiusEnabled, v -> { c.glassRadiusEnabled = v; c.save(); }));
+        add(Item.slider("Радиус глянца", "Gloss Radius", Category.SKY,
+                () -> (c.getGlassRadius() - 8) / 120.0,
+                t -> c.glassRadius = 8 + (int) Math.round(t * 120),
+                () -> c.getGlassRadius() + Lang.tr(" бл.", " blocks")).when(() -> c.glassRadiusEnabled));
         // ===== GRAPHICS =====
         group("Цветокоррекция", "Color Grading", Category.GRAPHICS);
         add(Item.slider("Насыщенность цветов", "Color Saturation", Category.GRAPHICS,
@@ -685,7 +686,7 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Оптимизация FPS", "FPS Preset", Category.GRAPHICS, null, null,
                 d -> c.applyOptimizationPreset(c.optPreset + d), c::getOptPresetName, null, null));
         add(Item.toggle("Скрыть за стенами", "Occlusion Culling", Category.GRAPHICS, () -> c.occlusionCulling, v -> { c.occlusionCulling = v; c.save(); }));
-        group("Толпа (спавн)", "Crowd (Spawn)", Category.GRAPHICS);
+        group("Игроки в толпе", "Crowd (Spawn)", Category.GRAPHICS);
         add(Item.toggle("Только ближайшие игроки", "Nearest Players Only", Category.GRAPHICS, () -> c.crowdMode, v -> { c.crowdMode = v; c.save(); }));
         add(Item.slider("Сколько игроков", "Max Players", Category.GRAPHICS,
                 () -> (c.crowdMaxPlayers - 4) / 36.0,
@@ -737,7 +738,7 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getFuntimePitch() - 25) / 45.0,
                 t -> c.funtimePitch = 25 + (int)Math.round(t * 45),
                 () -> c.getFuntimePitch() + "°"));
-        group("Авто", "Automation", Category.UTILITIES);
+        group("Автоматизация", "Automation", Category.UTILITIES);
         add(Item.toggle("Авто-тотем", "Auto-Totem", Category.UTILITIES, () -> c.autoTotem, v -> { c.autoTotem = v; c.save(); }));
         add(Item.slider("Порог авто-тотема", "Auto-Totem HP", Category.UTILITIES,
                 () -> (c.getAutoTotemHealth() - 2f) / 14f, t -> c.autoTotemHealth = 2f + (float) t * 14f,
@@ -849,7 +850,7 @@ public class ClickGuiScreen extends Screen {
         add(Item.bind("Колесо свапа", "Swap Wheel", Category.BINDS, () -> c.keySwap, k -> { c.keySwap = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         add(Item.bind("Камера осмотра", "Inspect Camera", Category.BINDS, () -> c.keyInspect, k -> { c.keyInspect = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
 
-        group("Таргет", "Target", Category.BINDS);
+        group("Цель", "Target", Category.BINDS);
         add(Item.bind("КД таргета (HUD)", "Target CD (HUD)", Category.BINDS, () -> c.keyTargetCd, k -> { c.keyTargetCd = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         add(Item.bind("Инвентарь таргета", "Target Inventory", Category.BINDS, () -> c.keyTargetInv, k -> { c.keyTargetInv = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         add(Item.bind("Советник (HUD)", "Advisor (HUD)", Category.BINDS, () -> c.keyAdvisor, k -> { c.keyAdvisor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
@@ -864,65 +865,65 @@ public class ClickGuiScreen extends Screen {
     private void buildCosmetics() {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
-        Cosm wings = new Cosm("Wings", "wings", CosmeticsRenderer.PREVIEW_WINGS, Lang.WINGS_EN,
+        Cosm wings = new Cosm(Lang.tr("Крылья", "Wings"), "wings", CosmeticsRenderer.PREVIEW_WINGS, Lang.isEn() ? Lang.WINGS_EN : SnowlessConfig.WINGS_STYLE_NAMES,
                 c::getWingsStyle, v -> { c.wingsStyle = v; c.save(); }, c::getWingsColor);
         wings.extras.add(colorItem("Wings Color", () -> c.wingsColor, v -> { c.wingsColor = v; c.save(); }));
         wings.extras.add(wingsScaleSlider(c));
         cosmetics.add(wings);
 
-        Cosm hats = new Cosm("Hats", "hat", CosmeticsRenderer.PREVIEW_HAT, Lang.HAT_EN,
+        Cosm hats = new Cosm(Lang.tr("Шляпы", "Hats"), "hat", CosmeticsRenderer.PREVIEW_HAT, Lang.isEn() ? Lang.HAT_EN : SnowlessConfig.HAT_STYLE_NAMES,
                 c::getHatStyle, v -> { c.hatStyle = v; c.save(); }, c::getHatColor);
         hats.extras.add(colorItem("Hat Color", () -> c.hatColor, v -> { c.hatColor = v; c.save(); }));
         hats.extras.add(hatOpacitySlider(c));
         cosmetics.add(hats);
 
-        Cosm capes = new Cosm("Capes", "cape", CosmeticsRenderer.PREVIEW_CAPE, Lang.CAPE_EN,
+        Cosm capes = new Cosm(Lang.tr("Плащи", "Capes"), "cape", CosmeticsRenderer.PREVIEW_CAPE, Lang.isEn() ? Lang.CAPE_EN : SnowlessConfig.CAPE_STYLE_NAMES,
                 c::getCapeStyle, v -> { c.capeStyle = v; c.save(); }, c::getCapeColor);
         capes.extras.add(colorItem("Cape Color", () -> c.capeColor, v -> { c.capeColor = v; c.save(); }));
         cosmetics.add(capes);
 
-        Cosm kagune = new Cosm("Kagune", "kagune", CosmeticsRenderer.PREVIEW_KAGUNE, Lang.KAGUNE_EN,
+        Cosm kagune = new Cosm(Lang.tr("Кагуне", "Kagune"), "kagune", CosmeticsRenderer.PREVIEW_KAGUNE, Lang.isEn() ? Lang.KAGUNE_EN : SnowlessConfig.KAGUNE_STYLE_NAMES,
                 c::getKaguneStyle, v -> { c.kaguneStyle = v; c.save(); }, c::getKaguneColor);
         kagune.extras.add(colorItem("Kagune Color", () -> c.kaguneColor, v -> { c.kaguneColor = v; c.save(); }));
         cosmetics.add(kagune);
 
         String[] trailNames = new String[Lang.TRAIL_MODE_EN.length + 1];
-        trailNames[0] = "None";
-        System.arraycopy(Lang.TRAIL_MODE_EN, 0, trailNames, 1, Lang.TRAIL_MODE_EN.length);
-        Cosm trails = new Cosm("Trails", "trail", -1, trailNames,
+        trailNames[0] = Lang.tr("Нет", "None");
+        System.arraycopy(Lang.isEn() ? Lang.TRAIL_MODE_EN : SnowlessConfig.TRAIL_MODE_NAMES, 0, trailNames, 1, trailNames.length - 1);
+        Cosm trails = new Cosm(Lang.tr("Тропы", "Trails"), "trail", -1, trailNames,
                 () -> c.playerTrail ? c.getTrailMode() + 1 : 0,
                 v -> { if (v == 0) c.playerTrail = false; else { c.playerTrail = true; c.trailMode = v - 1; } c.save(); },
                 c::getTrailColor);
         trails.extras.add(colorItem("Trail Color", () -> c.trailColor, v -> { c.trailColor = v; c.save(); }));
-        trails.extras.add(Item.expand("Particle Shape", "Particle Shape", Category.COSMETICS, null, null,
+        trails.extras.add(Item.expand("Форма частиц", "Particle Shape", Category.COSMETICS, null, null,
                 d -> { c.trailParticleShape = Math.floorMod(c.trailParticleShape + d, SnowlessConfig.TRAIL_PARTICLE_NAMES.length); c.save(); },
-                c::getTrailParticleShapeName, null, null));
-        trails.extras.add(Item.slider("Hologram Interval", "Hologram Interval", Category.COSMETICS,
+                c::getTrailParticleShapeName, null, null).when(() -> c.getTrailMode() == 2));
+        trails.extras.add(Item.slider("Интервал голограмм", "Hologram Interval", Category.COSMETICS,
                 () -> (c.getTrailHologramInterval() - 0.15f) / 1.35f,
                 t -> c.trailHologramInterval = 0.15f + (float) t * 1.35f,
-                () -> String.format(Locale.US, "%.2fs", c.getTrailHologramInterval())));
+                () -> String.format(Locale.US, "%.2fs", c.getTrailHologramInterval())).when(() -> c.getTrailMode() == 1));
         cosmetics.add(trails);
 
         // Мечи и яблоки: старые модели удалены, карточки оставлены как места под новые
-        cosmetics.add(new Cosm("Swords", "sword", CosmeticsRenderer.PREVIEW_SWORD, Lang.SWORD_EN,
+        cosmetics.add(new Cosm(Lang.tr("Мечи", "Swords"), "sword", CosmeticsRenderer.PREVIEW_SWORD, Lang.isEn() ? Lang.SWORD_EN : SnowlessConfig.SWORD_STYLE_NAMES,
                 c::getSwordStyle, v -> { c.swordStyle = v; c.save(); }, c::getSwordColor));
-        cosmetics.add(new Cosm("Apples", "apple", CosmeticsRenderer.PREVIEW_APPLE, Lang.APPLE_EN,
+        cosmetics.add(new Cosm(Lang.tr("Яблоки", "Apples"), "apple", CosmeticsRenderer.PREVIEW_APPLE, Lang.isEn() ? Lang.APPLE_EN : SnowlessConfig.APPLE_STYLE_NAMES,
                 c::getAppleStyle, v -> { c.appleStyle = v; c.save(); }, c::getAppleColor));
-        cosmetics.add(new Cosm("Armor", "armor", CosmeticsRenderer.PREVIEW_ARMOR, Lang.ARMOR_EN,
+        cosmetics.add(new Cosm(Lang.tr("Броня", "Armor"), "armor", CosmeticsRenderer.PREVIEW_ARMOR, Lang.isEn() ? Lang.ARMOR_EN : SnowlessConfig.ARMOR_STYLE_NAMES,
                 c::getArmorStyle, v -> { c.armorStyle = v; c.save(); }, c::getSwordColor));
 
         String[] partNames = new String[Lang.PARTICLE_STYLE_EN.length + 1];
-        partNames[0] = "None";
-        System.arraycopy(Lang.PARTICLE_STYLE_EN, 0, partNames, 1, Lang.PARTICLE_STYLE_EN.length);
-        Cosm particles = new Cosm("Particles", "particles", -2, partNames,
+        partNames[0] = Lang.tr("Нет", "None");
+        System.arraycopy(Lang.isEn() ? Lang.PARTICLE_STYLE_EN : SnowlessConfig.PARTICLE_STYLE_NAMES, 0, partNames, 1, partNames.length - 1);
+        Cosm particles = new Cosm(Lang.tr("Частицы", "Particles"), "particles", -2, partNames,
                 () -> c.whiteCrystals ? c.getParticleStyle() + 1 : 0,
                 v -> { if (v == 0) c.whiteCrystals = false; else { c.whiteCrystals = true; c.particleStyle = v - 1; } c.save(); },
                 c::getParticleColor);
         particles.extras.add(colorItem("Particle Color", () -> c.particleColor, v -> { c.particleColor = v; c.save(); }));
-        particles.extras.add(Item.slider("Particle Count", "Particle Count", Category.COSMETICS,
+        particles.extras.add(Item.slider("Количество частиц", "Particle Count", Category.COSMETICS,
                 () -> c.getAmbientParticleCount() / 100.0,
                 t -> c.ambientParticleCount = (int) Math.round(t * 100.0),
-                () -> c.getAmbientParticleCount() == 0 ? "Off" : String.valueOf(c.getAmbientParticleCount())));
+                () -> c.getAmbientParticleCount() == 0 ? Lang.tr("Выкл", "Off") : String.valueOf(c.getAmbientParticleCount())));
         cosmetics.add(particles);
 
     }
@@ -967,8 +968,8 @@ public class ClickGuiScreen extends Screen {
         float avail = sideH - top - sectionGap - 30f;
         boolean badge = avail / n >= 11.5f;
         if (!badge) avail = sideH - top - sectionGap - 6f;
-        float step = Math.max(10.5f, Math.min(17f, avail / n));
-        return new float[]{sideY + top, step, step - 2f, badge ? 1f : 0f};
+        float step = Math.min(17f, avail / n);
+        return new float[]{sideY + top, step, step - Math.min(2f, step * 0.12f), badge ? 1f : 0f};
     }
 
     private static float navY(int i, float[] m) {
@@ -1004,27 +1005,51 @@ public class ClickGuiScreen extends Screen {
     }
 
     private List<View> getViews(String q) {
-        String s = q.trim().toLowerCase(Locale.ROOT);
+        String query = q.strip().toLowerCase(Locale.ROOT);
         List<View> out = new ArrayList<>();
-        if (s.isEmpty()) return out;
+        if (query.isEmpty()) return out;
+        String[] terms = query.split("\\s+");
         for (Group g : groups) {
-            if (g.ru.toLowerCase(Locale.ROOT).contains(s) || g.en.toLowerCase(Locale.ROOT).contains(s)) {
+            String path = (g.cat.ru + " " + g.cat.en + " " + g.ru + " " + g.en).toLowerCase(Locale.ROOT);
+            if (matchesAll(path, terms)) {
                 out.add(new View(g, g.items));
                 continue;
             }
             List<Item> match = new ArrayList<>();
             for (Item i : g.items) {
                 if (!i.shown()) continue;
-                if (i.ru.toLowerCase(Locale.ROOT).contains(s) || i.en.toLowerCase(Locale.ROOT).contains(s)) match.add(i);
+                String mode = i.modeLbl == null ? "" : i.modeLbl.get();
+                String labels = (i.ru + " " + i.en + " " + mode).toLowerCase(Locale.ROOT);
+                if (matchesAll(path + " " + labels, terms)) match.add(i);
             }
             if (!match.isEmpty()) out.add(new View(g, match));
         }
         return out;
     }
 
+    private static boolean matchesAll(String text, String[] terms) {
+        for (String term : terms) if (!text.contains(term)) return false;
+        return true;
+    }
+
     private void toggleCard(Group g) {
-        if (!OPEN_CARDS.remove(g.key)) OPEN_CARDS.add(g.key);
-        if (expanded != null && !isOpen(g) && g.items.contains(expanded)) { expanded = null; dragPickerPart = 0; }
+        if (!OPEN_CARDS.remove(g.key)) {
+            // В паре заголовков одна панель настроек. Сохраняем пару и при узкой раскладке.
+            List<View> views = viewsOf(g.cat);
+            for (int i = 0; i < views.size(); i++) {
+                if (views.get(i).group() != g) continue;
+                int sibling = i ^ 1;
+                if (sibling < views.size()) {
+                    Group other = views.get(sibling).group();
+                    OPEN_CARDS.remove(other.key);
+                    other.anim = 0f;
+                }
+                break;
+            }
+            OPEN_CARDS.add(g.key);
+        }
+        expanded = null;
+        dragPickerPart = 0;
         listenBind = null;
         dragSlider = null;
     }
@@ -1369,8 +1394,8 @@ public class ClickGuiScreen extends Screen {
         text(ctx, "Visual", sx + 9f + tw("Snowless", bs) + 3.6f, sy + 11f, a(0xFF000000 | pal.bright(), ease), bs);
 
         float[] m = navMetrics();
-        text(ctx, "VISUALS", sx + 9f, m[0] - 10.5f, a(0xFFADB4C5, ease), 0.48f);
-        text(ctx, "CLIENT", sx + 9f, navY(FIRST_CLIENT, m) - 10.5f, a(0xFFADB4C5, ease), 0.48f);
+        text(ctx, Category.HUD.section().toUpperCase(Locale.ROOT), sx + 9f, m[0] - 10.5f, a(0xFFADB4C5, ease), 0.48f);
+        text(ctx, Category.STYLE.section().toUpperCase(Locale.ROOT), sx + 9f, navY(FIRST_CLIENT, m) - 10.5f, a(0xFFADB4C5, ease), 0.48f);
 
         Category[] cats = Category.values();
         float navX = sx + 5f, navW = sw - 10f, ih = m[2];
@@ -1391,15 +1416,10 @@ public class ClickGuiScreen extends Screen {
                 GlassUi.drawRoundedRect(ctx, navX, ty, navW, ih, 4f, a(0x0FFFFFFF, ease * catHover[i]));
             }
             float midY = ty + ih * 0.5f;
-            if (cats[i].icon != null) {
-                int ic = act ? 0xFFF3EBFF : GlassUi.lerpColor(0xFFC1C9DA, 0xFFF2F2F0, catHover[i]);
-                Icons.glyph(ctx, cats[i].icon, navX + 8f, midY, 3.3f, a(ic, ease), time());
-            } else {
-                int dc = act ? 0xFFF3EBFF : GlassUi.lerpColor(0xFF99A2B6, 0xFFC9C9CC, catHover[i]);
-                GlassUi.drawCircle(ctx, navX + 8f, midY, 1.2f, a(dc, ease));
-            }
+            int ic = act ? 0xFFF3EBFF : GlassUi.lerpColor(0xFFC1C9DA, 0xFFF2F2F0, catHover[i]);
+            Icons.glyph(ctx, cats[i].icon, navX + 8f, midY, 3.3f, a(ic, ease), time());
             int tc = act ? 0xFFF3EBFF : GlassUi.lerpColor(0xFFD6DCE8, 0xFFF2F2F0, catHover[i]);
-            text(ctx, fit(cats[i].title(), 0.60f, navW - 22f), navX + 16f + catHover[i] * 0.8f, midY - 2.9f, a(tc, ease), 0.60f);
+            text(ctx, fit(cats[i].title(), 0.60f, navW - 22f), navX + 16f, midY - 2.9f, a(tc, ease), 0.60f);
         }
 
         if (m[3] > 0.5f) {
@@ -1413,7 +1433,7 @@ public class ClickGuiScreen extends Screen {
             textBC(ctx, ini, ax + as * 0.5f - 0.2f, ay + as * 0.5f - 3.3f, a(0xFF0B0B0D, ease), 0.72f);
             text(ctx, fit(nick, 0.60f, sw - 36f), ax + as + 6f, ay + 2.4f, a(0xFFF2F4F8, ease), 0.60f);
             int ti = SnowlessClient.CONFIG.lastTheme;
-            String theme = ti >= 0 && ti < Lang.THEME_EN.length ? Lang.THEME_EN[ti] : "Custom";
+            String theme = ti >= 0 && ti < Lang.THEME_EN.length ? Lang.pick(SnowlessConfig.THEME_NAMES, Lang.THEME_EN, ti) : Lang.tr("Своя", "Custom");
             text(ctx, fit(theme, 0.46f, sw - 36f), ax + as + 6f, ay + 10.2f, a(TXT_DIM, ease), 0.46f);
         }
     }
@@ -1424,13 +1444,13 @@ public class ClickGuiScreen extends Screen {
         float[] s = searchRect();
         float hy = py + 12f, sc = 0.68f;
         boolean searching = !search.isEmpty();
-        String first = (searching ? "Search" : selected.section()).toUpperCase(Locale.ROOT);
+        String first = (searching ? Lang.tr("Поиск", "Search") : selected.section()).toUpperCase(Locale.ROOT);
         String last = (searching ? "\"" + search + "\"" : selected.title()).toUpperCase(Locale.ROOT);
         float x = cx + 1f, big = 0.84f;
         text(ctx, first, x, hy + 1.6f, a(0xFFADB4C5, ease), 0.48f);
         x += tw(first, 0.48f) + 5f;
         float maxT = s[0] - x - 8f;
-        String title = fit(last, big, maxT * 0.7f);
+        String title = fit(last, big, maxT);
         textB(ctx, title, x, hy - 1.4f, a(0xFFF2F2F0, ease), big);
         x += tw(title, big) + 6f;
         if (!searching) {
@@ -1478,30 +1498,54 @@ public class ClickGuiScreen extends Screen {
 
     private float renderCards(DrawContext ctx, List<View> views, boolean forceOpen, float x, float y0, float w,
                               int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
-        int cols = w >= 220f ? 2 : 1;
-        float colW = (w - COL_GAP * (cols - 1)) / cols;
-        float[] colY = {y0, y0};
-        for (int i = 0; i < views.size(); i++) {
-            View v = views.get(i);
-            Group g = v.group();
-            int col = i % cols;
-            if (upd && !forceOpen) g.anim = approach(g.anim, isOpen(g) ? 1f : 0f, 11f, dt);
-            float open = forceOpen ? 1f : g.anim;
-            float bodyFull = bodyHeight(v);
-            float h = CARD_HEAD + bodyFull * smoothstep(open);
-            float x0 = x + col * (colW + COL_GAP);
-            // Карточки появляются лесенкой: каждая следующая чуть позже и чуть ниже
-            float st = smoothstep(Math.max(0f, Math.min(1f, tabAnim * 1.6f - i * 0.09f)));
-            drawCard(ctx, v, i, x0, colY[col] + (1f - st) * 6f, colW, h, bodyFull, open, !forceOpen, mx, my, inter,
-                    alpha * st, dt, upd, pal);
-            colY[col] += h + CARD_GAP;
+        int cols = !forceOpen && w >= 224f ? 2 : 1;
+        float y = y0;
+        for (int i = 0; i < views.size(); i += cols) {
+            int count = Math.min(cols, views.size() - i);
+            float width = count == 1 ? w : (w - COL_GAP) * 0.5f;
+            float st = smoothstep(Math.max(0f, Math.min(1f, tabAnim * 1.4f - Math.min(4, i / cols) * 0.08f)));
+            float top = y + (1f - st) * 4f;
+            View active = null;
+            float height = 0f, progress = 0f;
+            for (int j = 0; j < count; j++) {
+                View v = views.get(i + j);
+                Group g = v.group();
+                if (upd && !forceOpen) g.anim = approach(g.anim, isOpen(g) ? 1f : 0f, 14f, dt);
+                float e = forceOpen ? 1f : smoothstep(g.anim);
+                float full = bodyHeight(v);
+                drawCard(ctx, v, x + j * (width + COL_GAP), top, width, full > 0f, e, !forceOpen,
+                        mx, my, inter, alpha * st, dt, upd, pal);
+                if (full > 0f && e > 0.005f) {
+                    active = v;
+                    height = full * e;
+                    progress = e;
+                }
+            }
+            y += CARD_HEAD;
+            if (active != null) {
+                float bodyY = top + CARD_HEAD + 3f * progress;
+                float clipT = Math.max(listY0, bodyY), clipB = Math.min(listY0 + viewH, bodyY + height);
+                if (clipB > clipT) {
+                    Group g = active.group();
+                    float al = alpha * st * progress;
+                    GlassUi.drawRoundedGradient(ctx, x, bodyY, w, height, Math.min(CARD_R, height * 0.5f),
+                            a(0x581F2632, al), a(0x680F131E, al));
+                    scissor(ctx, x, bodyY, x + w, bodyY + height);
+                    float dim = g.master == null ? 1f : 0.68f + 0.32f * g.switchAnim;
+                    renderRows(ctx, active.items(), x + 8f, bodyY + BODY_TOP, w - 16f, mx, my,
+                            inter && my >= clipT && my <= clipB, al, dim, dt, upd, pal, clipT, clipB);
+                    ctx.disableScissor();
+                }
+                y += height + 3f * progress;
+            }
+            y += CARD_GAP;
         }
-        if (views.isEmpty()) return 0f;
-        return Math.max(colY[0], colY[1]) - y0 - CARD_GAP;
+        return views.isEmpty() ? 0f : y - y0 - CARD_GAP;
     }
 
-    private void drawCard(DrawContext ctx, View v, int idx, float x, float y, float w, float h, float bodyFull, float open,
+    private void drawCard(DrawContext ctx, View v, float x, float y, float w, boolean hasBody, float e,
                           boolean foldable, int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
+        float h = CARD_HEAD;
         Group g = v.group();
         float viewT = listY0, viewB = listY0 + viewH;
         if (y > viewB + 4f || y + h < viewT - 4f) return;
@@ -1510,34 +1554,27 @@ public class ClickGuiScreen extends Screen {
         if (upd) g.hover = GlassUi.smooth(g.hover, hovHead ? 1f : 0f, 14f, dt);
         float hv = g.hover;
         float on = g.master != null ? g.switchAnim : 0f;
-        float e = smoothstep(open);
-        boolean hasBody = bodyFull > 0f;
-
-        // Сохраняем срез снизу справа и подсвечиваем верхнюю кромку.
-        GlassUi.drawShape(ctx, x, y, w, h, CARD_R, 6f, 1,
+        GlassUi.drawShape(ctx, x, y, w, h, CARD_R, 0f, -1,
                 a(GlassUi.lerpColor(0x582D3443, 0x80505A6C, hv), alpha),
                 a(GlassUi.lerpColor(0x680F131E, 0x70212632, hv), alpha));
         if (on > 0.01f) {
-            GlassUi.drawShapeHorizontal(ctx, x, y, w, h, CARD_R, 6f, 1, a(0x1B000000 | pal.accent(), alpha * on), 0x00FFFFFF);
+            GlassUi.drawShapeHorizontal(ctx, x, y, w, h, CARD_R, 0f, -1, a(0x1B000000 | pal.accent(), alpha * on), 0x00FFFFFF);
             GlassUi.drawShape(ctx, x, y, w, Math.min(h, CARD_HEAD), CARD_R, 0f, -1, a(0x14FFFFFF, alpha * on), 0x00FFFFFF);
             // Светящаяся метка у шапки
             float my0 = y + CARD_HEAD * 0.5f;
             GlassUi.drawRoundedRect(ctx, x + 0.6f, my0 - 4.5f, 1.6f, 9f, 0.8f, a(0xFF000000 | pal.bright(), alpha * on));
         }
         GlassUi.drawShape(ctx, x, y, w, Math.min(h, CARD_HEAD), CARD_R, 0f, -1, a(0x0CFFFFFF, alpha), 0x00FFFFFF);
-        int edgeTop = GlassUi.lerpColor(GlassUi.lerpColor(0x38FFFFFF, 0x64FFFFFF, hv), 0x70000000 | pal.bright(), on * 0.6f);
-        GlassUi.drawShapeOutline(ctx, x, y, w, h, CARD_R, 6f, 1, 0.6f, a(edgeTop, alpha), a(0x06FFFFFF, alpha));
+        int edgeTop = GlassUi.lerpColor(GlassUi.lerpColor(0x38FFFFFF, 0x64FFFFFF, hv), 0x70000000 | pal.bright(), Math.max(on * 0.6f, foldable && hasBody ? e : 0f));
+        GlassUi.drawShapeOutline(ctx, x, y, w, h, CARD_R, 0f, -1, 0.6f, a(edgeTop, alpha), a(0x06FFFFFF, alpha));
         GlassUi.drawTopHighlight(ctx, x, y, w, CARD_R, a(0x1AFFFFFF, alpha));
 
         int tc = g.master == null ? GlassUi.lerpColor(0xFFD6D6D8, 0xFFFFFFFF, hv)
                 : GlassUi.lerpColor(0xFFD6DCE8, 0xFFF2F2F0, Math.max(on, hv * 0.7f));
         float rightW = g.master != null ? (hasBody && foldable ? 32f : 25f) : (hasBody ? 12f : 0f);
-        // Номер модуля мелко и тускло, при наведении строка чуть сдвигается вправо
-        float shift = hv * 1.5f;
-        String num = (idx < 9 ? "0" : "") + (idx + 1);
-        text(ctx, num, x + 7f + shift, y + (CARD_HEAD - 4.6f) * 0.5f, a(on > 0.5f ? 0xFFC1C9DA : 0xFF9CA6B9, alpha), 0.48f);
-        float tx = x + 8f + tw("00", 0.48f) + 4f + shift;
-        textB(ctx, fit(g.title(), 0.62f, x + w - 8f - rightW - tx), tx, y + (CARD_HEAD - 5.9f) * 0.5f, a(tc, alpha), 0.62f);
+        float tx = x + 8f;
+        String title = foldable ? g.title() : g.cat.title() + "  /  " + g.title();
+        textB(ctx, fit(title, 0.62f, x + w - 8f - rightW - tx), tx, y + (CARD_HEAD - 5.9f) * 0.5f, a(tc, alpha), 0.62f);
 
         float chy = y + CARD_HEAD * 0.5f;
         if (g.master != null) {
@@ -1553,19 +1590,6 @@ public class ClickGuiScreen extends Screen {
         }
         if (g.master != null) addHit(HitKind.MASTER, x + w - 30f, y, 30f, CARD_HEAD, g, g.master, 0, 0f, 0f, clipTop, clipBot);
 
-        if (hasBody && e > 0.005f) {
-            float bodyY = y + CARD_HEAD;
-            GlassUi.drawRoundedHorizontalGradient(ctx, x + 8f, bodyY - 0.3f, w - 16f, 0.6f, 0f,
-                    a(0x1CFFFFFF, alpha * e), a(0x02FFFFFF, alpha * e));
-            float clipT = Math.max(viewT, bodyY), clipB = Math.min(viewB, y + h);
-            if (clipB > clipT) {
-                scissor(ctx, x, bodyY, x + w, y + h);
-                float dim = g.master != null ? 0.55f + 0.45f * on : 1f;
-                renderRows(ctx, v.items(), x + 8f, bodyY + BODY_TOP, w - 16f, mx, my, inter && inView,
-                        alpha * Math.min(1f, e * 1.3f), dim, dt, upd, pal, clipT, clipB);
-                ctx.disableScissor();
-            }
-        }
     }
 
     /** Стрелка-индикатор: «›» у свёрнутой карточки плавно сменяется на «⌄» у раскрытой. */
@@ -1663,20 +1687,19 @@ public class ClickGuiScreen extends Screen {
                     right -= 15f;
                 }
                 float left = it.colorGet != null ? drawSwatches(ctx, it, right, y, al, pal, clipT, clipB) : right;
-                String lbl = head ? it.label() : (it.color2Get != null ? "Colors" : "Color");
+                String lbl = head ? it.label() : (it.color2Get != null ? Lang.tr("Цвета", "Colors") : Lang.tr("Цвет", "Color"));
                 int tc = bool ? GlassUi.lerpColor(0xFFD3D9E5, 0xFFF5F7FA, it.toggleAnim) : (head ? TXT_MAIN : TXT_SUB);
                 text(ctx, fit(lbl, 0.58f, left - x - 6f), x, ty, a(tc, al), 0.58f);
             }
             case R_MODE, R_MODE_SUB -> {
                 boolean sub = type == R_MODE_SUB;
                 boolean indent = sub && it.rows.length > 1 && it.rows[0] == R_HEAD;
-                float zoneW = Math.min(w * 0.56f, 78f);
-                if (sub && it.cat == Category.SKY) zoneW = Math.max(zoneW, w - 34f);
+                float zoneW = Math.min(w * 0.54f, 136f);
                 float zoneR = x + w, zoneL = zoneR - zoneW;
                 addHit(HitKind.MODE, x - 4f, y, w + 8f, ROW_H, null, it, 0, zoneL - 4f, zoneL + zoneW * 0.42f, clipT, clipB);
                 float lx = x + (indent ? 7f : 0f);
                 if (indent) GlassUi.drawCircle(ctx, x + 2.2f, y + ROW_H * 0.5f, 0.9f, a(0x60FFFFFF, al));
-                text(ctx, fit(sub ? "Mode" : it.label(), 0.58f, zoneL - lx - 4f), lx, ty, a(sub ? TXT_SUB : TXT_MAIN, al), 0.58f);
+                text(ctx, fit(sub ? Lang.tr("Режим", "Mode") : it.label(), 0.58f, zoneL - lx - 4f), lx, ty, a(sub ? TXT_SUB : TXT_MAIN, al), 0.58f);
                 boolean hovZ = my >= clipT && my <= clipB && isInside(mx, my, zoneL - 4f, y, zoneW + 8f, ROW_H);
                 boolean hovL = hovZ && mx < zoneL + zoneW * 0.42f;
                 float zy = y + 2f, zh = ROW_H - 4f, hz = it.hoverAnim;
@@ -1855,7 +1878,7 @@ public class ClickGuiScreen extends Screen {
     private float renderSearch(DrawContext ctx, List<View> views, float x, float y0, float w, int mx, int my,
                                boolean inter, float alpha, float dt, boolean upd, Pal pal) {
         if (views.isEmpty()) {
-            textC(ctx, "Nothing found", x + w * 0.5f, y0 + 26f, a(TXT_DIM, alpha), 0.70f);
+            textC(ctx, Lang.tr("Ничего не найдено", "Nothing found"), x + w * 0.5f, y0 + 26f, a(TXT_DIM, alpha), 0.70f);
             return 40f;
         }
         return renderCards(ctx, views, true, x, y0, w, mx, my, inter, alpha, dt, upd, pal);
@@ -1865,9 +1888,9 @@ public class ClickGuiScreen extends Screen {
 
     private float renderCosmetics(DrawContext ctx, float x, float y0, float w, int mx, int my, boolean inter,
                                   float alpha, float dt, boolean upd, Pal pal) {
-        int cols = w >= 250f ? 4 : 3;
+        int cols = 3;
         float tileW = (w - TILE_GAP * (cols - 1)) / cols;
-        float tileH = Math.min(tileW * 1.12f, 92f);
+        float tileH = Math.min(tileW * 1.12f, 72f);
         float t = time();
         float y = y0;
         for (int i = 0; i < cosmetics.size(); i++) {
@@ -1879,10 +1902,10 @@ public class ClickGuiScreen extends Screen {
             if (onScreen(y, tileH)) drawCosmTile(ctx, c, tx, y, tileW, tileH, mx, my, inter, alpha, dt, pal, t);
         }
         y += tileH + 11f;
-        textC(ctx, "Pick a card to browse every style", x + w * 0.5f, y, a(TXT_SUB, alpha), 0.56f);
+        textC(ctx, Lang.tr("Выберите карточку, чтобы посмотреть варианты", "Pick a card to browse every style"), x + w * 0.5f, y, a(TXT_SUB, alpha), 0.56f);
         y += 11f;
         if (camActive()) {
-            textC(ctx, "Your model is on the left - drag it to rotate", x + w * 0.5f, y, a(TXT_DIM, alpha), 0.52f);
+            textC(ctx, Lang.tr("Перетащите модель слева, чтобы повернуть её", "Your model is on the left - drag it to rotate"), x + w * 0.5f, y, a(TXT_DIM, alpha), 0.52f);
             y += 10f;
         }
         return y - y0;
@@ -1987,10 +2010,11 @@ public class ClickGuiScreen extends Screen {
         boolean inter = !popupClosing && popupAnim > 0.85f;
 
         Icons.cosmeticArt(ctx, c.art, bx + 18f, by + 17f, 8.5f, item, light, t, 0.3f, al);
-        text(ctx, "Cosmetics", bx + 32f, by + 9.5f, a(TXT_DIM, al), 0.52f);
-        text(ctx, "/", bx + 32f + tw("Cosmetics", 0.52f) + 3.5f, by + 9.5f, a(0xFF6A717E, al), 0.52f);
-        textB(ctx, c.title, bx + 32f + tw("Cosmetics /", 0.52f) + 7f, by + 9.5f, a(0xFFFFFFFF, al), 0.52f);
-        String hint = c.names.length > 1 ? c.names.length + " styles - click one to equip" : "Slot reserved for new models";
+        String section = Category.COSMETICS.title() + "  /  ";
+        text(ctx, section, bx + 32f, by + 9.5f, a(TXT_DIM, al), 0.52f);
+        textB(ctx, c.title, bx + 32f + tw(section, 0.52f), by + 9.5f, a(0xFFFFFFFF, al), 0.52f);
+        String hint = c.names.length > 1 ? Lang.tr("Нажмите на вариант, чтобы применить", "Click a style to equip")
+                : Lang.tr("Пока нет моделей", "No models yet");
         text(ctx, hint, bx + 32f, by + 20f, a(TXT_SUB, al), 0.52f);
         float cbx = bx + bw - 18f, cby = by + 16f;
         boolean closeHov = inter && Math.hypot(mx - cbx, my - cby) <= 9.0;
@@ -2027,7 +2051,7 @@ public class ClickGuiScreen extends Screen {
         int rows = (n + cols - 1) / cols;
         y += rows * (cellH + gap) - gap + 10f;
         if (!c.extras.isEmpty()) {
-            text(ctx, "Settings", bodyX + 2f, y, a(TXT_DIM, al), 0.52f);
+            text(ctx, Lang.tr("Настройки", "Settings"), bodyX + 2f, y, a(TXT_DIM, al), 0.52f);
             y += 10f;
             float rh = rowsHeight(c.extras);
             GlassUi.drawRoundedGradient(ctx, bodyX, y, bodyW, rh + 10f, CARD_R, a(0x24000000, al), a(0x34000000, al));
