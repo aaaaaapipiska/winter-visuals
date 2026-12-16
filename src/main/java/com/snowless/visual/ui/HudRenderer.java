@@ -84,7 +84,7 @@ public final class HudRenderer {
             case WIDGET_HOTKEYS -> "Hotkeys";
             case WIDGET_COOLDOWNS -> "Cooldowns";
             case WIDGET_POTIONS -> Lang.tr("Зелья", "Potions");
-            case WIDGET_ADVISOR -> Lang.tr("Хил / Свап", "Heal / Swap");
+            case WIDGET_ADVISOR -> Lang.tr("PvP-советник", "PvP Advisor");
             case WIDGET_TARGET_CD -> Lang.tr("КД таргета", "Target CD");
             default -> "Target HUD";
         };
@@ -128,6 +128,9 @@ public final class HudRenderer {
         }
         if (cfg.hudTargetCooldowns && cfg.widgetTargetCooldowns.enabled) {
             drawWidget(context, tr, client, WIDGET_TARGET_CD, sw, sh, dt, false);
+        }
+        if (cfg.funtimeHelpers && cfg.funtimeHints) {
+            com.snowless.visual.render.ProjectileHelperRenderer.drawPlacementHint(context, client, tickCounter.getTickDelta(false));
         }
         if (cfg.structureTracker) {
             renderStructureTrackerHud(context, tr, client, sw, sh, cfg);
@@ -244,9 +247,8 @@ public final class HudRenderer {
                 int count = preview ? 2
                         : ((CombatAdvisor.getHealSuggestion() != null ? 1 : 0)
                         + (CombatAdvisor.getSwapSuggestion() != null ? 1 : 0));
-                if (count == 0 && advisorAlpha <= 0.02f) yield null;
-                int shown = Math.max(1, count);
-                yield new float[]{shown * 32f + (shown - 1) * 5f + 8f, 34f};
+                if (!preview && !CombatAdvisor.hasAnySuggestion() && advisorAlpha <= 0.02f) yield null;
+                yield new float[]{106f, count == 0 ? 17f : 46f};
             }
             case WIDGET_TARGET_CD -> {
                 int rows = preview ? 3 : TargetIntelTracker.getActiveCooldowns(TargetIntelTracker.getInspectTarget()).size();
@@ -322,7 +324,8 @@ public final class HudRenderer {
                 ? new Suggestion(new ItemStack(Items.TOTEM_OF_UNDYING), Lang.tr("ВПИТ", "TANK"), "3", 0x4A9BFF)
                 : CombatAdvisor.getSwapSuggestion();
 
-        boolean active = heal != null || swap != null;
+        String cue = preview ? Lang.tr("Отойди и восстановись", "Back off and recover") : CombatAdvisor.getCue();
+        boolean active = heal != null || swap != null || cue != null;
         if (preview) {
             advisorAlpha = 1f;
         } else {
@@ -332,19 +335,18 @@ public final class HudRenderer {
 
         float ease = GlassUi.easeOutCubic(advisorAlpha);
         int count = (heal != null ? 1 : 0) + (swap != null ? 1 : 0);
-        float cardW = count * 32f + (count - 1) * 5f + 8f;
-        float cardH = 34f;
-
-        drawGlassBox(ctx, 0f, 0f, cardW, cardH, 7.5f, accent, op * ease);
-
-        float cx = 4f;
+        float cardW = 106f;
+        drawGlassBox(ctx, 0f, 0f, cardW, count == 0 ? 17f : 46f, 6f, accent, op * ease);
+        if (cue == null) cue = Lang.tr("Свап во вторую руку", "Swap offhand");
+        float scale = Math.min(0.65f, 96f / Math.max(1f, GlassUi.getTextWidth(tr, cue, 1f)));
+        float labelW = GlassUi.getTextWidth(tr, cue, scale);
+        GlassUi.drawText(ctx, tr, cue, (cardW - labelW) / 2f, 5f, GlassUi.applyAlpha(0xFFF6F7FC, ease), scale);
+        float cx = count == 2 ? 18.5f : 37f;
         if (heal != null) {
-            drawAdvisorSlot(ctx, tr, cx, 4f, heal, ease);
+            drawAdvisorSlot(ctx, tr, cx, 16f, heal, ease);
             cx += 37f;
         }
-        if (swap != null) {
-            drawAdvisorSlot(ctx, tr, cx, 4f, swap, ease);
-        }
+        if (swap != null) drawAdvisorSlot(ctx, tr, cx, 16f, swap, ease);
     }
 
     private static void drawAdvisorSlot(DrawContext ctx, TextRenderer tr, float x, float y, Suggestion s, float ease) {

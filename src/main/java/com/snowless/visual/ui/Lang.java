@@ -25,7 +25,7 @@ public final class Lang {
     public static final String[] APPLE_EN = {"Vanilla", "Dragon PvP", "Grey PvP"};
     public static final String[] ARMOR_EN = {"Vanilla", "Dragon PvP", "Grey PvP"};
     public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners", "Vortex", "Scanner"};
-    public static final String[] KILL_EFFECT_EN = {"Lightning", "Sun Beam", "Shatter", "Nova"};
+    public static final String[] KILL_EFFECT_EN = {"Soul", "Ice", "Shatter"};
     public static final String[] THEME_EN = {"Snowless", "Neon", "Sunset", "Emerald", "Crimson", "Mono", "Gold", "Ocean", "Rowan Frost"};
     public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};

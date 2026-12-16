@@ -351,7 +351,7 @@ public final class WeatherRenderer {
 
     private static void tickSun(MinecraftClient client, int mode) {
         sunVisible = false;
-        if (mode != 0 || client.world == null) return;
+        if (mode != 0 || client.world == null || CustomSkyRenderer.isActive()) return;
         Camera cam = client.gameRenderer.getCamera();
         Vec3d sun = sunDir(client.world, 1f);
         if (sun.y < -0.05) return;
@@ -635,7 +635,10 @@ public final class WeatherRenderer {
 
     public static void renderScreenOverlay(DrawContext ctx, RenderTickCounter tickCounter) {
         SnowlessConfig cfg = SnowlessClient.CONFIG;
-        if (cfg == null || !cfg.weatherEnabled || !cfg.weatherScreenEffects) return;
+        if (cfg == null || !cfg.weatherEnabled || !cfg.weatherScreenEffects || CustomSkyRenderer.isActive()) {
+            sunFlare = 0f;
+            return;
+        }
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null || mc.options.hudHidden) return;
 

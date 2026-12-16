@@ -29,6 +29,7 @@ public class ClientWorldMixin {
     // Ванильное небо (и всё, что берёт от него цвет) получает ту же палитру, что и купол
     @Inject(method = "getSkyColor", at = @At("RETURN"), cancellable = true, require = 0)
     private void snowless$customSkyColor(Vec3d cameraPos, float tickDelta, CallbackInfoReturnable<Integer> cir) {
+        if (CustomSkyRenderer.hasPanorama()) return;
         CustomSkyRenderer.Palette sky = CustomSkyRenderer.palette(tickDelta);
         if (sky != null) cir.setReturnValue(sky.mid());
     }

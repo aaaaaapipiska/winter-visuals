@@ -242,6 +242,17 @@ public final class ImpactModeController {
     public static boolean onUserMouseMove(ClientPlayerEntity player, double cursorDeltaX, double cursorDeltaY) {
         if (!enabled || SnowlessClient.CONFIG == null) return false;
         long now = System.currentTimeMillis();
+        if (cursorDeltaX == 0 && cursorDeltaY == 0) return false;
+        if (SnowlessClient.CONFIG.impactManualPriority) {
+            // Отдаём управление до применения ванильной дельты. Не добавляем инерцию поверх мыши.
+            if (phase != Phase.IDLE) releaseToDecay(player, true, null);
+            phase = Phase.IDLE;
+            lastAppliedYawRate = lastAppliedPitchRate = 0f;
+            remCountsX = remCountsY = userMoveAccum = 0;
+            overrideCooldownUntilMs = now + 340L;
+            return false;
+        }
+        if (!isTracking()) return false;
         if (now - lastUserMoveMs > 140L) {
             userMoveAccum = 0.0;
         }

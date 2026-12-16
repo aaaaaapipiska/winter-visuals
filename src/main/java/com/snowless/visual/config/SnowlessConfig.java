@@ -51,7 +51,9 @@ public class SnowlessConfig {
     public static final String[] ARMOR_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
     public static final String[] HIT_EFFECT_NAMES = {"Искры", "Волна", "Рой", "Иней"};
-    public static final String[] KILL_EFFECT_STYLE_NAMES = {"Молния", "Луч света", "Распад", "Нова"};
+    // Индекс 2 сохраняет выбор «Распад» из старых конфигов.
+    public static final int KILL_SOUL = 0, KILL_ICE = 1, KILL_SHATTER = 2;
+    public static final String[] KILL_EFFECT_STYLE_NAMES = {"Душа", "Лёд", "Распад"};
     public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
@@ -184,6 +186,7 @@ public class SnowlessConfig {
     public boolean customSky = true;
     public int skyMode = 0;
     public float skyBrightness = 1f;
+    public int skyMotion = 25;
     public float skyLightScale = 1f;
     public int skySolidColor = 0xFF1A2847;
     public int skyGradColor1 = 0xFF6BCBFF;
@@ -198,9 +201,6 @@ public class SnowlessConfig {
     // Кагуне: стиль 0 = выключено, остальные — варианты из KAGUNE_STYLE_NAMES
     public int kaguneStyle = 0;
     public int kaguneColor = 0xFFE8324A;
-
-    // Небо: глянцевое (блики и мерцание звёзд) или матовое (мягкий плоский градиент)
-    public boolean skyGlossy = true;
 
     // Авто-оптимизация: при просадках FPS сокращает частицы и эффекты
     public boolean autoPerformance = true;
@@ -282,6 +282,7 @@ public class SnowlessConfig {
     public boolean impactAutoCrit = true;
     public boolean impactRecrit = true;
     public boolean impactAntiBot = true;
+    public boolean impactManualPriority = true;
     public boolean impactOrganicNoise = true;
     public boolean impactWallCheck = true;
     public boolean impactPauseOnUse = true;
@@ -302,6 +303,11 @@ public class SnowlessConfig {
     public boolean arrowSmokeTrail = true;
     public boolean potionTrajectory = true;
     public boolean funtimeHelpers = true;
+    public boolean funtimeHints = true;
+    public boolean funtimeGrid = true;
+    public int funtimePitch = 42;
+
+    public int getFuntimePitch() { return Math.max(25, Math.min(70, funtimePitch)); }
     public boolean autoTotem = true;
     public float autoTotemHealth = 7.0f;
     public boolean autoTotemOnFall = true;
@@ -573,6 +579,7 @@ public class SnowlessConfig {
     public float getGlassFloorStrength() { return Math.max(0f, Math.min(1f, glassFloorStrength)); }
     public float getWeatherScreenRate() { return Math.max(0f, Math.min(1f, weatherScreenRate)); }
     public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
+    public int getSkyMotion() { return Math.max(0, Math.min(100, skyMotion)); }
     public float getSkyBrightness() { return Math.max(0.20f, Math.min(1.80f, skyBrightness)); }
     public float getSkyLightScale() { return Math.max(0.20f, Math.min(1.80f, skyLightScale)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }

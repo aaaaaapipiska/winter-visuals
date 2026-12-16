@@ -40,7 +40,7 @@ public abstract class EntityMixin {
             return;
         }
 
-        if (ImpactModeController.isTracking()) {
+        if (ImpactModeController.isEnabled()) {
             if (ImpactModeController.onUserMouseMove(client.player, cursorDeltaX, cursorDeltaY)) {
                 ci.cancel();
                 return;

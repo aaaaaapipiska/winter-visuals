@@ -2,7 +2,6 @@ package com.snowless.visual.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
-import com.snowless.visual.util.AnimTime;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.ShaderProgramKeys;
@@ -32,6 +31,7 @@ public final class EnderPearlRenderer {
     private static class PearlTrack {
         final List<Vec3d> points = new ArrayList<>();
         long lastSeenMs;
+        TrajectoryFx.Sim prediction;
     }
 
     private static final Map<Integer, PearlTrack> OTHER_PEARLS = new LinkedHashMap<>();
@@ -66,6 +66,7 @@ public final class EnderPearlRenderer {
                     }
                 }
                 track.lastSeenMs = now;
+                track.prediction = null;
             }
         }
 
@@ -87,7 +88,6 @@ public final class EnderPearlRenderer {
 
         Vec3d cam = context.camera().getPos();
         float tickDelta = context.tickCounter().getTickDelta(false);
-        float time = AnimTime.sec();
         Matrix4f m = matrices.peek().getPositionMatrix();
 
         Fog prevFog = RenderSystem.getShaderFog();
@@ -101,7 +101,7 @@ public final class EnderPearlRenderer {
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-            if (drawPred) drawPrediction(client, player, tickDelta, cam, m, buf, time);
+            if (drawPred) drawPrediction(client, player, tickDelta, cam, m, buf);
 
             if (drawOthers) {
                 long now = System.currentTimeMillis();
@@ -111,15 +111,20 @@ public final class EnderPearlRenderer {
                     if (track.points.size() < 2) continue;
                     float fade = Math.max(0f, 1f - (now - track.lastSeenMs) / (float) TRAIL_LINGER_MS);
                     if (fade <= 0.02f) continue;
-                    TrajectoryFx.drawPath(buf, m, cam, track.points, col, fade, 0.03f, time);
+                    TrajectoryFx.drawPath(buf, m, cam, track.points, col, fade, 1.35f);
 
                     // Куда долетит чужой перл: досчитываем от текущей позиции и скорости
                     Entity e = client.world.getEntityById(en.getKey());
                     if (e instanceof EnderPearlEntity pearl && pearl.isAlive()) {
-                        TrajectoryFx.Sim sim = TrajectoryFx.simulate(client.world, pearl.getOwner() != null ? pearl.getOwner() : pearl, pearl.getPos(), pearl.getVelocity(),
-                                0.03, 0.99, 0.8, TrajectoryFx.Order.THROWN, 120);
-                        if (sim.points.size() >= 2) TrajectoryFx.drawPath(buf, m, cam, sim.points, col, 0.45f, 0.025f, time);
-                        if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, col, 0.9f, 0.4f, time);
+                        // Позиция и скорость сущности обновляются раз за тик.
+                        if (track.prediction == null) {
+                            Entity owner = pearl.getOwner();
+                            track.prediction = TrajectoryFx.simulate(client.world, owner != null ? owner : pearl,
+                                    pearl.getPos(), pearl.getVelocity(), 0.03, 0.99, 0.8, TrajectoryFx.Order.THROWN, 120);
+                        }
+                        TrajectoryFx.Sim sim = track.prediction;
+                        if (sim.points.size() >= 2) TrajectoryFx.drawPath(buf, m, cam, sim.points, col, 0.45f, 1.25f);
+                        if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, col, 0.9f, 0.4f);
                     }
                 }
             }
@@ -139,15 +144,15 @@ public final class EnderPearlRenderer {
      * (со скоростью игрока), старт с глаз - 0.1, ThrownEntity: гравитация 0.03 → сопротивление → сдвиг.
      */
     private static void drawPrediction(MinecraftClient client, ClientPlayerEntity player, float tickDelta,
-                                       Vec3d cam, Matrix4f m, BufferBuilder buf, float time) {
+                                       Vec3d cam, Matrix4f m, BufferBuilder buf) {
         Vec3d start = player.getCameraPosVec(tickDelta).add(0, -0.1, 0);
         Vec3d vel = TrajectoryFx.launch(player, player.getPitch(tickDelta), player.getYaw(tickDelta), 0f, 1.5f, true);
         TrajectoryFx.Sim sim = TrajectoryFx.simulate(client.world, player, start, vel, 0.03, 0.99, 0.8,
                 TrajectoryFx.Order.THROWN, 160);
         if (sim.points.size() < 2) return;
         int col = SnowlessClient.CONFIG.getTrailColor();
-        TrajectoryFx.drawPath(buf, m, cam, sim.points, col, 1f, 0.035f, time);
-        if (sim.entity != null) TrajectoryFx.drawEntityHit(buf, m, cam, sim.entity, sim.impact, col, 1f, time);
-        else if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, col, 1f, 0.45f, time);
+        TrajectoryFx.drawPath(buf, m, cam, sim.points, col, 1f, 1.65f);
+        if (sim.entity != null) TrajectoryFx.drawEntityHit(buf, m, cam, sim.entity, sim.impact, col, 1f);
+        else if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, col, 1f, 0.45f);
     }
 }

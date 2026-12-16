@@ -11,6 +11,7 @@
     "InGameOverlayRendererMixin",
     "LivingEntityRendererMixin",
     "GameRendererMixin",
+    "WorldRendererMixin",
     "InGameHudMixin",
     "HandledScreenMixin",
     "InventoryHelperMixin",

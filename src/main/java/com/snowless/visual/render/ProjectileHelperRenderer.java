@@ -3,6 +3,9 @@ package com.snowless.visual.render;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.AnimTime;
+import com.snowless.visual.ui.GlassUi;
+import com.snowless.visual.ui.Lang;
+import net.minecraft.client.gui.DrawContext;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
@@ -140,7 +143,7 @@ public final class ProjectileHelperRenderer {
         boolean smoke = cfg.arrowSmokeTrail && !SMOKE_PUFFS.isEmpty();
         boolean bow = cfg.bowTrajectory && (isRanged(main) || isRanged(off));
         boolean potion = cfg.potionTrajectory && (isThrowablePotion(main) || isThrowablePotion(off));
-        boolean fun = cfg.funtimeHelpers && (!main.isEmpty() || !off.isEmpty());
+        boolean fun = cfg.funtimeHelpers && (funType(main) != null || funType(off) != null);
         if (!smoke && !bow && !potion && !fun) return;
 
         float tickDelta = context.tickCounter().getTickDelta(false);
@@ -162,8 +165,8 @@ public final class ProjectileHelperRenderer {
             if (smoke) renderArrowSmoke(buf, m, context, cam, tickDelta);
 
             if (bow) {
-                if (isRanged(main)) renderRanged(client, player, buf, m, cam, tickDelta, main, time);
-                else renderRanged(client, player, buf, m, cam, tickDelta, off, time);
+                if (isRanged(main)) renderRanged(client, player, buf, m, cam, tickDelta, main);
+                else renderRanged(client, player, buf, m, cam, tickDelta, off);
             }
             if (potion) {
                 renderPotion(client, player, buf, m, cam, tickDelta, isThrowablePotion(main) ? main : off, time);
@@ -247,7 +250,7 @@ public final class ProjectileHelperRenderer {
     }
 
     private static void renderRanged(MinecraftClient client, ClientPlayerEntity player, BufferBuilder buf, Matrix4f m,
-                                     Vec3d cam, float tickDelta, ItemStack stack, float time) {
+                                     Vec3d cam, float tickDelta, ItemStack stack) {
         int col = SnowlessClient.CONFIG.getArrowSmokeColor();
         float pitch = player.getPitch(tickDelta), yaw = player.getYaw(tickDelta);
         Vec3d eye = player.getCameraPosVec(tickDelta);
@@ -272,7 +275,7 @@ public final class ProjectileHelperRenderer {
                 // Лук: setVelocity(shooter, pitch, yaw + k, 0, speed) — со скоростью стрелка
                 Vec3d vel = TrajectoryFx.launch(player, pitch, yaw + spreadYaw(i, count), 0f, speed, true);
                 drawSim(client, player, buf, m, cam, start, vel, 0.05, 0.99, 0.6, TrajectoryFx.Order.ARROW, 160,
-                        col, i == 0 ? alpha : alpha * 0.7f, time);
+                        col, i == 0 ? alpha : alpha * 0.7f);
             }
             return;
         }
@@ -315,23 +318,23 @@ public final class ProjectileHelperRenderer {
                 int life = 10 * (1 + flight) + 5; // среднее от 10*(1+n) + rand(6) + rand(7)
                 Vec3d start = eye.add(0, -0.15, 0); // ракета спавнится на eyeY - 0.15
                 drawSim(client, player, buf, m, cam, start, vel, 0.0, 1.0, 1.0, TrajectoryFx.Order.ARROW, life,
-                        0xFF8A3D, a, time);
+                        0xFF8A3D, a);
             } else {
                 drawSim(client, player, buf, m, cam, eye.add(0, -0.1, 0), vel, 0.05, 0.99, 0.6, TrajectoryFx.Order.ARROW, 160,
-                        col, a, time);
+                        col, a);
             }
         }
     }
 
     private static void drawSim(MinecraftClient client, ClientPlayerEntity player, BufferBuilder buf, Matrix4f m, Vec3d cam,
                                 Vec3d start, Vec3d vel, double g, double drag, double waterDrag, TrajectoryFx.Order order,
-                                int steps, int col, float alpha, float time) {
+                                int steps, int col, float alpha) {
         TrajectoryFx.Sim sim = TrajectoryFx.simulate(client.world, player, start, vel, g, drag, waterDrag, order, steps);
         if (sim.points.size() < 2) return;
         int c = sim.entity != null ? 0xFF3F5E : col;
-        TrajectoryFx.drawPath(buf, m, cam, sim.points, c, alpha, 0.035f, time);
-        if (sim.entity != null) TrajectoryFx.drawEntityHit(buf, m, cam, sim.entity, sim.impact, c, alpha, time);
-        else if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, c, alpha, 0.32f, time);
+        TrajectoryFx.drawPath(buf, m, cam, sim.points, c, alpha, 1.65f);
+        if (sim.entity != null) TrajectoryFx.drawEntityHit(buf, m, cam, sim.entity, sim.impact, c, alpha);
+        else if (sim.impact != null) TrajectoryFx.drawImpact(buf, m, cam, sim.impact, sim.face, c, alpha, 0.32f);
     }
 
     // ================================================================ зелья
@@ -351,7 +354,7 @@ public final class ProjectileHelperRenderer {
         int color = 0xB466FF;
         PotionContentsComponent contents = stack.get(DataComponentTypes.POTION_CONTENTS);
         if (contents != null) color = contents.getColor() & 0xFFFFFF;
-        TrajectoryFx.drawPath(buf, m, cam, sim.points, color, 0.95f, 0.035f, time);
+        TrajectoryFx.drawPath(buf, m, cam, sim.points, color, 0.95f, 1.65f);
         if (sim.impact != null) {
             float radius = stack.isOf(Items.LINGERING_POTION) ? 3f : 4f;
             Vec3d c = sim.entity != null ? new Vec3d(sim.entity.getX(), sim.entity.getY(), sim.entity.getZ()) : sim.impact;
@@ -411,6 +414,39 @@ public final class ProjectileHelperRenderer {
         return false;
     }
 
+    private static PlacementPreview preview(ClientPlayerEntity player, Fun item) {
+        return PlacementPreview.of(item == Fun.TRAPKA, player.getPitch(), player.getYaw(),
+                SnowlessClient.CONFIG.getFuntimePitch());
+    }
+
+    public static void drawPlacementHint(DrawContext ctx, MinecraftClient client, float tickDelta) {
+        ClientPlayerEntity player = client.player;
+        if (player == null || client.currentScreen != null || player.isSpectator()) return;
+        ItemStack stack = player.getMainHandStack();
+        Fun type = funType(stack);
+        if (type == null) {
+            stack = player.getOffHandStack();
+            type = funType(stack);
+        }
+        if (type != Fun.PLAST && type != Fun.TRAPKA) return;
+        PlacementPreview shape = preview(player, type);
+        String label = type == Fun.PLAST ? Lang.tr("Пласт", "Wall") : Lang.tr("Трапка", "Trap");
+        String dir = shape.vertical() > 0 ? Lang.tr("верх", "up")
+                : shape.vertical() < 0 ? Lang.tr("низ", "down")
+                : type == Fun.PLAST ? Lang.tr("стена", "wall") : Lang.tr("центр", "center");
+        float remaining = player.getItemCooldownManager().getCooldownProgress(stack, tickDelta);
+        String status = remaining > 0 ? Lang.tr("КД ", "CD ") + (int)Math.ceil(100 * remaining) + "%"
+                : "~" + shape.seconds() + Lang.tr("с", "s");
+        String line = label + " ×" + stack.getCount() + "  ·  " + dir + "  ·  " + status;
+        float width = GlassUi.getTextWidth(client.textRenderer, line, 0.64f) + 12f;
+        float x = (ctx.getScaledWindowWidth() - width) / 2f, y = ctx.getScaledWindowHeight() / 2f + 19f;
+        GlassUi.drawRoundedRect(ctx, x, y, width, 15f, 6f, 0xC3141822);
+        GlassUi.drawText(ctx, client.textRenderer, line, x + 6f, y + 4.5f,
+                remaining > 0 ? 0xFFFFCF93 : 0xFFE7EEF9, 0.64f);
+        if (remaining > 0) GlassUi.drawRoundedRect(ctx, x + 6f, y + 13f,
+                (width - 12f) * remaining, 1f, 0.5f, 0xDCF5BD84);
+    }
+
     private static boolean renderFunTime(MinecraftClient client, ClientPlayerEntity player, BufferBuilder buf, Matrix4f m,
                                          Vec3d cam, float tickDelta, ItemStack stack, float time) {
         Fun f = funType(stack);
@@ -427,39 +463,24 @@ public final class ProjectileHelperRenderer {
                 Vec3d start = player.getCameraPosVec(tickDelta).add(0, -0.1, 0);
                 Vec3d vel = TrajectoryFx.launch(player, player.getPitch(tickDelta), player.getYaw(tickDelta), 0f, 1.5f, true);
                 TrajectoryFx.Sim sim = TrajectoryFx.simulate(client.world, player, start, vel, 0.03, 0.99, 0.8, TrajectoryFx.Order.THROWN, 140);
-                if (sim.points.size() >= 2) TrajectoryFx.drawPath(buf, m, cam, sim.points, ice, 0.95f, 0.035f, time);
+                if (sim.points.size() >= 2) TrajectoryFx.drawPath(buf, m, cam, sim.points, ice, 0.95f, 1.65f);
                 if (sim.impact != null) {
                     TrajectoryFx.drawZone(buf, m, (float) (sim.impact.x - cam.x), (float) (sim.impact.y - cam.y) + 0.03f,
                             (float) (sim.impact.z - cam.z), 5f, ice, 0.9f, time);
                 }
             }
-            case TRAPKA -> TrajectoryFx.drawVolume(buf, m,
-                    (float) (bp.getX() - 2 - cam.x), (float) (bp.getY() - 1 - cam.y), (float) (bp.getZ() - 2 - cam.z),
-                    (float) (bp.getX() + 3 - cam.x), (float) (bp.getY() + 3 - cam.y), (float) (bp.getZ() + 3 - cam.z),
-                    0xA855FF, 0.9f, true);
-            case PLAST -> {
-                if (player.getPitch(tickDelta) > 42f) {
-                    TrajectoryFx.drawVolume(buf, m,
-                            (float) (bp.getX() - 2 - cam.x), (float) (bp.getY() - 2 - cam.y), (float) (bp.getZ() - 2 - cam.z),
-                            (float) (bp.getX() + 3 - cam.x), (float) (bp.getY() - cam.y), (float) (bp.getZ() + 3 - cam.z),
-                            0x38FFBE, 0.9f, false);
-                } else {
-                    Vec3d flat = Vec3d.fromPolar(0f, player.getYaw(tickDelta));
-                    boolean alongX = Math.abs(flat.x) > Math.abs(flat.z);
-                    int sign = alongX ? (flat.x > 0 ? 1 : -1) : (flat.z > 0 ? 1 : -1);
-                    double x0, x1, z0, z1;
-                    if (alongX) {
-                        double w = bp.getX() + (sign > 0 ? 2 : -3);
-                        x0 = w; x1 = w + 2; z0 = bp.getZ() - 2; z1 = bp.getZ() + 3;
-                    } else {
-                        double w = bp.getZ() + (sign > 0 ? 2 : -3);
-                        z0 = w; z1 = w + 2; x0 = bp.getX() - 2; x1 = bp.getX() + 3;
-                    }
-                    TrajectoryFx.drawVolume(buf, m,
-                            (float) (x0 - cam.x), (float) (bp.getY() - cam.y), (float) (z0 - cam.z),
-                            (float) (x1 - cam.x), (float) (bp.getY() + 5 - cam.y), (float) (z1 - cam.z),
-                            0x38FFBE, 0.9f, false);
-                }
+            case TRAPKA, PLAST -> {
+                PlacementPreview shape = preview(player, f);
+                float x = (float) (bp.getX() + shape.x() - cam.x);
+                float y = (float) (bp.getY() + shape.y() - cam.y);
+                float z = (float) (bp.getZ() + shape.z() - cam.z);
+                boolean cooling = player.getItemCooldownManager().getCooldownProgress(stack, tickDelta) > 0f;
+                int color = cooling ? 0x929BAD : f == Fun.TRAPKA ? 0xB499F5 : 0x54DEC3;
+                // Выносим контур чуть за грань, чтобы сетка не мерцала на уровне пола.
+                float pad = 0.003f;
+                TrajectoryFx.drawVolume(buf, m, x - pad, y - pad, z - pad,
+                        x + shape.width() + pad, y + shape.height() + pad, z + shape.depth() + pad,
+                        color, cooling ? 0.55f : 0.92f, SnowlessClient.CONFIG.funtimeGrid);
             }
             case DISORIENT -> TrajectoryFx.drawZone(buf, m, (float) (px - cam.x), (float) (py - cam.y) + 0.05f, (float) (pz - cam.z), 10f, 0xFF3878, 0.9f, time);
             case DUST -> TrajectoryFx.drawZone(buf, m, (float) (px - cam.x), (float) (py - cam.y) + 0.05f, (float) (pz - cam.z), 10f, 0xFFE266, 0.9f, time);

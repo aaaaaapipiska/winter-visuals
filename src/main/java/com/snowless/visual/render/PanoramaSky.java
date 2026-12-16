@@ -21,13 +21,16 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
-/** Статичные панорамы из JAR. Текстуры живут в контексте клиента, независимо от смены мира. */
+/** Панорамы из JAR и простые цветовые режимы. Текстуры живут в контексте клиента, независимо от смены мира. */
 final class PanoramaSky {
     private static final Logger LOG = LoggerFactory.getLogger("snowless-panorama");
     private static final String[] FILES = {"northern-lights.jpg", "black-hole.jpg", "snowy-overcast.jpg"};
     private static final int[] textures = new int[FILES.length];
     private static final Matrix4f view = new Matrix4f(), inverse = new Matrix4f();
-    private static int program, vao, matrixLoc, horizonLoc, lightLoc, indexLoc;
+    private static int program, vao, matrixLoc, horizonLoc, midLoc, topLoc, lightLoc, indexLoc, splitLoc;
+    private static final double[] angles = new double[SnowlessConfig.SKY_MODE_NAMES.length];
+    private static long lastFrame;
+    private static final double FULL_TURN = 2.0 * Math.PI;
 
     private static final String FRAGMENT = """
             #version 150
@@ -35,25 +38,33 @@ final class PanoramaSky {
             out vec4 fragColor;
             uniform sampler2D uMap;
             uniform mat4 uInvVP;
-            uniform vec3 uHorizon;
+            uniform vec3 uHorizon, uMid, uTop;
+            uniform float uSplit;
             uniform float uLight;
             uniform int uIndex;
 
             void main() {
                 vec4 pos = uInvVP * vec4(vNdc, 1.0, 1.0);
                 vec3 ray = normalize(pos.xyz / pos.w);
-                float height = ray.y;
+                if (uIndex < 0) {
+                    vec3 sky = mix(uHorizon, uMid, smoothstep(0.0, uSplit, ray.y));
+                    fragColor = vec4(mix(sky, uTop, smoothstep(uSplit, 1.0, ray.y)), 1.0);
+                    return;
+                }
                 // Поворот сферы на 60 градусов поднимает диск NASA над горизонтом.
                 if (uIndex == 1) ray.yz = mat2(0.5, 0.8660254, -0.8660254, 0.5) * ray.yz;
                 float longitude = atan(ray.x, ray.z) * 0.15915494 + (uIndex == 0 ? 0.25 : 0.5);
                 float latitude = 0.5 - asin(clamp(ray.y, -1.0, 1.0)) * 0.31830989;
-                if (uIndex != 1) latitude *= 2.0;
+                // Последние строки земных карт содержат светлый край исходной склейки.
+                if (uIndex != 1) latitude = min(latitude * 2.0, 0.965);
                 vec3 rgb = texture(uMap, vec2(longitude, latitude)).rgb;
-                if (uIndex == 0) rgb *= vec3(0.66, 0.79, 0.93);
-                if (uIndex == 1) rgb *= 1.32;
-                if (uIndex == 2) rgb *= vec3(0.98, 1.10, 1.22);
-                float band = uIndex == 2 ? 0.40 : 0.13;
-                fragColor = vec4(mix(uHorizon, rgb * uLight, smoothstep(0.0, band, height)), 1.0);
+                // Сохраняем детали светлых участков даже при повышенной яркости.
+                rgb *= 0.83 * uLight;
+                float peak = max(rgb.r, max(rgb.g, rgb.b));
+                if (peak > 0.75) {
+                    rgb *= (1.0 - 0.0625 / (peak - 0.5)) / peak;
+                }
+                fragColor = vec4(rgb, 1.0);
             }
             """;
 
@@ -67,12 +78,14 @@ final class PanoramaSky {
             vao = GL30.glGenVertexArrays();
             matrixLoc = GL20.glGetUniformLocation(program, "uInvVP");
             horizonLoc = GL20.glGetUniformLocation(program, "uHorizon");
+            midLoc = GL20.glGetUniformLocation(program, "uMid");
+            topLoc = GL20.glGetUniformLocation(program, "uTop");
+            splitLoc = GL20.glGetUniformLocation(program, "uSplit");
             lightLoc = GL20.glGetUniformLocation(program, "uLight");
             indexLoc = GL20.glGetUniformLocation(program, "uIndex");
             int prev = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
             GlStateManager._glUseProgram(program);
             GL20.glUniform1i(GL20.glGetUniformLocation(program, "uMap"), 0);
-            GL20.glUniform1f(GL20.glGetUniformLocation(program, "uDepthZ"), 0.99999f);
             GlStateManager._glUseProgram(prev);
             int binding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             int row = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
@@ -137,10 +150,28 @@ final class PanoramaSky {
         }
     }
 
-    static boolean draw(Matrix4f matrix, int mode, int horizon, float light) {
+    static boolean isReady() {
+        return program != 0 && vao != 0;
+    }
+
+    private static void color(int location, int rgb) {
+        GL20.glUniform3f(location, ((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
+    }
+
+    private static double advance(int mode, int speed, long now) {
+        // При 25% оборот занимает 12 минут. Пауза и смена скорости не сбрасывают угол.
+        double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) * 1e-9, 0.0, 0.1);
+        lastFrame = now;
+        angles[mode] = (angles[mode] + dt * speed * (FULL_TURN / 18000.0)) % FULL_TURN;
+        return angles[mode];
+    }
+
+    static void draw(Matrix4f matrix, int mode, CustomSkyRenderer.Palette colors, float light, int speed) {
         int index = mode - SnowlessConfig.SKY_AURORA;
-        if (index < 0 || index >= textures.length || textures[index] == 0) return false;
+        if (index >= textures.length || (index >= 0 && textures[index] == 0)) index = -1;
+        double angle = advance(mode, speed, System.nanoTime());
         view.set(RenderSystem.getModelViewMatrix()).mul(matrix).m30(0).m31(0).m32(0);
+        if (index >= 0) view.rotateY((float) -angle);
         inverse.set(RenderSystem.getProjectionMatrix()).mul(view).invert();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             RenderSystem.disableBlend();
@@ -150,17 +181,21 @@ final class PanoramaSky {
             RenderSystem.depthMask(false);
             GlStateManager._glBindVertexArray(vao);
             GlStateManager._glUseProgram(program);
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            GlStateManager._bindTexture(textures[index]);
+            if (index >= 0) {
+                GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+                GlStateManager._bindTexture(textures[index]);
+                GL20.glUniform1f(lightLoc, light);
+            } else {
+                color(horizonLoc, colors.bot());
+                color(midLoc, colors.mid());
+                color(topLoc, colors.top());
+                GL20.glUniform1f(splitLoc, 0.42f + 0.055f * (float) Math.sin(angle * 12.0));
+            }
             GL20.glUniformMatrix4fv(matrixLoc, false, inverse.get(stack.mallocFloat(16)));
             GL20.glUniform1i(indexLoc, index);
-            GL20.glUniform1f(lightLoc, light);
-            GL20.glUniform3f(horizonLoc, ((horizon >> 16) & 255) / 255f,
-                    ((horizon >> 8) & 255) / 255f, (horizon & 255) / 255f);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
-            return true;
         } finally {
-            GlStateManager._bindTexture(0);
+            if (index >= 0) GlStateManager._bindTexture(0);
             GlStateManager._glUseProgram(0);
             GlStateManager._glBindVertexArray(0);
             BufferRenderer.resetCurrentVertexBuffer();
@@ -177,5 +212,6 @@ final class PanoramaSky {
         if (vao != 0) GL30.glDeleteVertexArrays(vao);
         if (program != 0) GL20.glDeleteProgram(program);
         vao = program = 0;
+        lastFrame = 0;
     }
 }

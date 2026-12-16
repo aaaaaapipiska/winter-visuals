@@ -10,6 +10,7 @@ import net.minecraft.component.type.FoodComponent;
 import net.minecraft.component.type.LoreComponent;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
@@ -53,23 +54,25 @@ public final class CombatAdvisor {
 
     public static Suggestion getHealSuggestion() { return healSuggestion; }
     public static Suggestion getSwapSuggestion() { return swapSuggestion; }
-    public static boolean hasAnySuggestion() { return healSuggestion != null || swapSuggestion != null; }
+    private static ClientPlayerEntity owner;
+    private static String cue;
+    public static String getCue() { return cue; }
+    public static boolean hasAnySuggestion() { return cue != null || healSuggestion != null || swapSuggestion != null; }
 
     public static void tick(MinecraftClient client) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.hudAdvisor) {
-            healSuggestion = null;
-            swapSuggestion = null;
-            return;
-        }
-        if (client == null || client.player == null || client.world == null) {
-            healSuggestion = null;
-            swapSuggestion = null;
+        ClientPlayerEntity player = client == null ? null : client.player;
+        boolean active = player != null && client.world != null && player.isAlive() && !player.isSpectator()
+                && SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.hudAdvisor
+                && SnowlessClient.CONFIG.widgetAdvisor.enabled;
+        if (!active || owner != player) {
+            owner = active ? player : null;
+            healSuggestion = swapSuggestion = null;
+            cue = null;
             DAMAGE_LOG.clear();
             prevEffectiveHp = -1f;
-            return;
+            lastDamageMs = 0L;
+            if (!active) return;
         }
-
-        ClientPlayerEntity player = client.player;
         long now = System.currentTimeMillis();
 
         // Учёт входящего урона за последние 3 секунды (детект бурста)
@@ -86,22 +89,92 @@ public final class CombatAdvisor {
         for (DamageEvent de : DAMAGE_LOG) recentDmg += de.amount;
 
         // Контекст боя: активная цель или ближайшие игроки в радиусе 9 блоков
-        LivingEntity target = TargetTracker.getTarget();
-        if (target != null && (!target.isAlive() || target.isRemoved() || player.distanceTo(target) > 12.0f)) {
-            target = null;
-        }
+        LivingEntity tracked = TargetTracker.getTarget();
+        PlayerEntity target = null;
+        double nearest = 81;
         int nearbyEnemies = 0;
         for (PlayerEntity other : client.world.getPlayers()) {
-            if (other == player || !other.isAlive() || other.isCreative() || other.isSpectator()) continue;
-            if (player.distanceTo(other) <= 9.0f) {
-                nearbyEnemies++;
-                if (target == null) target = other;
+            if (other == player || !other.isAlive() || other.isRemoved() || other.isCreative()
+                    || other.isSpectator() || player.isTeammate(other)) continue;
+            double d = player.squaredDistanceTo(other);
+            if (d > 144) continue;
+            if (d <= 81) nearbyEnemies++;
+            if (other == tracked || other == client.targetedEntity) {
+                if (other == client.targetedEntity || target != client.targetedEntity) target = other;
+            } else if (d <= nearest && (target == null || (target != tracked && target != client.targetedEntity))) {
+                nearest = d;
+                target = other;
             }
         }
-        boolean inCombat = target != null || (now - lastDamageMs < 6500L) || nearbyEnemies > 0;
+        boolean inCombat = target != null || now - lastDamageMs < 6500L;
+        float hp = player.getHealth();
+        boolean danger = hp <= 10 || (recentDmg >= 6 && curEhp <= 15);
+        boolean close = target != null && player.squaredDistanceTo(target) <= 16;
+        boolean burning = player.isOnFire() && !player.hasStatusEffect(StatusEffects.FIRE_RESISTANCE);
+        healSuggestion = player.isUsingItem() ? null : computeHealSuggestion(player, inCombat, recentDmg);
+        boolean push = target != null && !danger && healSuggestion == null && !burning && !player.isUsingItem()
+                && close && target == client.targetedEntity && !target.isBlocking() && player.canSee(target);
+        swapSuggestion = computeSwapSuggestion(player, target, nearbyEnemies, inCombat, recentDmg, push);
+        cue = null;
+        if (player.isUsingItem()) {
+            if (!player.isBlocking()) cue = Lang.tr("Дождись применения", "Finish using item");
+            return;
+        }
+        if (!danger && (burning || (target != null && !close && healSuggestion == null))) {
+            Suggestion buff = findBuff(player, burning);
+            if (buff != null) {
+                healSuggestion = buff;
+                cue = burning ? Lang.tr("Горишь · огнестойкость", "Burning · fire resist")
+                        : Lang.tr("Обнови баф", "Refresh buff");
+                return;
+            }
+        }
+        if (danger) {
+            cue = healSuggestion != null ? Lang.tr("Отойди и восстановись", "Back off and recover")
+                    : Lang.tr("Мало ХП · отойди", "Low HP · retreat");
+        } else if (healSuggestion != null) {
+            cue = close ? Lang.tr("Разорви дистанцию", "Make space")
+                    : Lang.tr("Восстановись сейчас", "Recover now");
+        } else if (target != null) {
+            if (nearbyEnemies >= 2 && recentDmg >= 4) cue = Lang.tr("Выйди из окружения", "Disengage");
+            else if (target.isBlocking()) cue = Lang.tr("Цель под щитом", "Target blocking");
+            else if (push) {
+                if (player.getAttackCooldownProgress(0f) < 0.95f || target.hurtTime > 5)
+                    cue = Lang.tr("Дождись отката", "Wait for cooldown");
+                else if (TargetHealth.health(target) + target.getAbsorptionAmount() <= 10f)
+                    cue = Lang.tr("У цели мало ХП · жми", "Low target HP · push");
+                else cue = Lang.tr("Удар готов", "Attack ready");
+            }
+        }
+    }
 
-        healSuggestion = computeHealSuggestion(player, inCombat, recentDmg);
-        swapSuggestion = computeSwapSuggestion(player, target, nearbyEnemies, inCombat, recentDmg);
+    private static Suggestion findBuff(ClientPlayerEntity p, boolean fire) {
+        int best = -1, score = -1;
+        String label = null;
+        for (int i = 0; i < 36; i++) {
+            ItemStack st = p.getInventory().getStack(i);
+            if (!st.isOf(Items.POTION) && !st.isOf(Items.SPLASH_POTION)) continue;
+            PotionContentsComponent pc = st.get(DataComponentTypes.POTION_CONTENTS);
+            if (pc == null || isOnCooldown(p, st)) continue;
+            for (StatusEffectInstance effect : pc.getEffects()) {
+                var type = effect.getEffectType();
+                int rank;
+                String tag;
+                if (fire && type.equals(StatusEffects.FIRE_RESISTANCE)) {
+                    rank = 3; tag = Lang.tr("ОГОНЬ", "FIRE");
+                } else if (!fire && type.equals(StatusEffects.STRENGTH)) {
+                    rank = 2; tag = Lang.tr("СИЛА", "STR");
+                } else if (!fire && type.equals(StatusEffects.SPEED)) {
+                    rank = 1; tag = Lang.tr("СКОР", "SPD");
+                } else continue;
+                StatusEffectInstance current = p.getStatusEffect(type);
+                if (current != null && (current.isInfinite() || current.getDuration() > 60
+                        || current.getAmplifier() > effect.getAmplifier())) continue;
+                int value = rank * 100 + effect.getAmplifier() * 5 + (i < 9 ? 3 : 0);
+                if (value > score) { best = i; score = value; label = tag; }
+            }
+        }
+        return best < 0 ? null : make(p, best, label, 0xBD93FF);
     }
 
     // ==================== 1. УМНАЯ РЕКОМЕНДАЦИЯ ПО ХИЛУ ====================
@@ -223,7 +296,7 @@ public final class CombatAdvisor {
 
     // ==================== 2. УМНАЯ РЕКОМЕНДАЦИЯ СВАПА ТОТЕМА / СФЕРЫ ====================
     private static Suggestion computeSwapSuggestion(ClientPlayerEntity p, LivingEntity target,
-                                                    int nearbyEnemies, boolean inCombat, float recentDmg) {
+                                                    int nearbyEnemies, boolean inCombat, float recentDmg, boolean push) {
         if (!inCombat && p.getHealth() >= p.getMaxHealth() - 2.0f) {
             return null;
         }
@@ -237,10 +310,10 @@ public final class CombatAdvisor {
         // 0 = ВПИТ (танковать/выжить), 1 = ДОБИВ (урон), 2 = ЛИВ (скорость/уход)
         int goal;
         if (hp <= 7.0f && nearbyEnemies >= 2 && p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
-            goal = 2; // уже держим тотем в окружении -> уходим
+            return null; // Не предлагаем снимать тотем при критическом здоровье.
         } else if (hp <= 11.5f || recentDmg >= 5.5f || (target != null && enemyHp > hp + abs + 5.5f && hp <= 14.0f)) {
             goal = 0; // впитать / не умереть
-        } else if (target != null && (enemyHp <= 10.0f || enemyHp / enemyMax <= 0.48f) && hp >= 11.5f) {
+        } else if (push && target != null && (enemyHp <= 10.0f || enemyHp / enemyMax <= 0.48f) && hp >= 11.5f) {
             goal = 1; // добить врага
         } else if (nearbyEnemies >= 2 && hp <= 13.0f) {
             goal = 2; // выгодно разорвать дистанцию
@@ -257,7 +330,7 @@ public final class CombatAdvisor {
 
         for (int s = 0; s < 36; s++) {
             ItemStack st = p.getInventory().getStack(s);
-            if (!isOffhandArtifact(st)) continue;
+            if (!isOffhandArtifact(st) || isOnCooldown(p, st)) continue;
             float sc = scoreOffhandCandidate(st, goal, mustBeTotem, s < 9);
             if (sc > bestScore) {
                 bestScore = sc;
@@ -296,7 +369,9 @@ public final class CombatAdvisor {
         if (st.isOf(Items.TOTEM_OF_UNDYING) || st.isOf(Items.PLAYER_HEAD)) return true;
         // Дополнительная поддержка кастомных талисманов/артефактов FunTime с атрибутами
         AttributeModifiersComponent am = st.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
-        return am != null && !am.modifiers().isEmpty() && !st.contains(DataComponentTypes.FOOD);
+        if (am == null || st.contains(DataComponentTypes.FOOD)) return false;
+        for (var entry : am.modifiers()) if (entry.slot().matches(EquipmentSlot.OFFHAND)) return true;
+        return false;
     }
 
     // Универсальный скоринг FunTime сфер, талисманов и тотемов по атрибутам, названию и лору
@@ -312,6 +387,7 @@ public final class CombatAdvisor {
         AttributeModifiersComponent am = st.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
         if (am != null) {
             for (AttributeModifiersComponent.Entry e : am.modifiers()) {
+                if (!e.slot().matches(EquipmentSlot.OFFHAND)) continue;
                 String path = e.attribute().getKey().map(k -> k.getValue().getPath()).orElse("");
                 double v = e.modifier().value();
                 if (path.contains("attack_damage")) dmg += (float) (v * 6.0);
@@ -338,7 +414,7 @@ public final class CombatAdvisor {
             case 2 -> esc * 1.5f + (isTotem ? 3.0f : 0.0f);
             default -> tank * 1.4f + (isTotem ? 8.0f : 0.0f);
         };
-        if (base <= 0.1f) return -1f;
+        if (base <= 0.1f || (goal == 1 && dmg == 0) || (goal == 2 && esc == 0)) return -1f;
         return base + (hotbar ? 1.5f : 0.0f);
     }
 
@@ -390,8 +466,8 @@ public final class CombatAdvisor {
     }
 
     private static Suggestion make(ClientPlayerEntity p, int slot, String tag, int rgb) {
-        ItemStack copy = p.getInventory().getStack(slot).copy();
+        ItemStack stack = p.getInventory().getStack(slot);
         String sl = slot < 9 ? String.valueOf(slot + 1) : "E";
-        return new Suggestion(copy, tag, sl, rgb);
+        return new Suggestion(stack, tag, sl, rgb);
     }
 }

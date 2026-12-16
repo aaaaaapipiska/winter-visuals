@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.entity.Entity;
 import net.minecraft.registry.tag.FluidTags;
@@ -117,36 +119,32 @@ public final class TrajectoryFx {
         SX = new float[c]; SY = new float[c]; SZ = new float[c]; SW = new float[c]; SA = new float[c];
     }
 
-    /**
-     * Траектория мягкой лентой: у глаз прозрачная (не лезет в лицо), по ней бегут светлые
-     * волны в сторону полёта. Ореол цвета + светлая сердцевина.
-     */
-    public static void drawPath(BufferBuilder buf, Matrix4f m, Vec3d cam, List<Vec3d> pts, int rgb, float alpha,
-                                float width, float time) {
+    /** Постоянная толщина на экране. Ширина задаётся в пикселях при высоте окна 720. */
+    public static void drawPath(BufferBuilder buf, Matrix4f m, Vec3d cam, List<Vec3d> pts, int rgb,
+                                float alpha, float pixels) {
         int n = pts.size();
         if (n < 2 || alpha <= 0.01f) return;
         ensure(n);
-        float len = 0f;
+        int height = Math.max(1, MinecraftClient.getInstance().getWindow().getFramebufferHeight());
+        float focal = Math.max(0.1f, Math.abs(RenderSystem.getProjectionMatrix().m11()));
+        float slope = 2f * pixels * MathHelper.clamp(height / 720f, 0.85f, 2f) / (height * focal);
         for (int i = 0; i < n; i++) {
             Vec3d p = pts.get(i);
-            SX[i] = (float) (p.x - cam.x); SY[i] = (float) (p.y - cam.y); SZ[i] = (float) (p.z - cam.z);
-            if (i > 0) {
-                float dx = SX[i] - SX[i - 1], dy = SY[i] - SY[i - 1], dz = SZ[i] - SZ[i - 1];
-                len += (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-            }
-            float start = smooth(0.4f, 2.2f, len);
-            float flow = 0.5f + 0.5f * (float) Math.cos((len / 1.8f - time * 1.6f) * Math.PI * 2.0);
-            SA[i] = start * (0.55f + 0.45f * flow);
-            SW[i] = width * (0.85f + 0.35f * flow);
+            float x = SX[i] = (float) (p.x - cam.x);
+            float y = SY[i] = (float) (p.y - cam.y);
+            float z = SZ[i] = (float) (p.z - cam.z);
+            float distance = (float) Math.sqrt(x*x + y*y + z*z);
+            SA[i] = smooth(0.35f, 1.65f, distance);
+            SW[i] = Math.max(0.0001f, distance * slope);
         }
         int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
-        strip(buf, m, n, false, r, g, b, 150f * alpha, 2.8f);
-        strip(buf, m, n, false, lighten(r), lighten(g), lighten(b), 235f * alpha, 0.9f);
+        strip(buf, m, n, r, g, b, 102f * alpha, 2.15f);
+        strip(buf, m, n, lighten(r), lighten(g), lighten(b), 240f * alpha, 1f);
     }
 
-    /** Метка попадания на поверхности блока: мягкий диск, кольцо и расходящаяся волна. */
+    /** Неподвижная метка на поверхности попадания. */
     public static void drawImpact(BufferBuilder buf, Matrix4f m, Vec3d cam, Vec3d p, Direction face, int rgb,
-                                  float alpha, float radius, float time) {
+                                  float alpha, float radius) {
         Direction d = face != null ? face : Direction.UP;
         float nx = d.getOffsetX(), ny = d.getOffsetY(), nz = d.getOffsetZ();
         // Базис плоскости грани
@@ -158,20 +156,15 @@ public final class TrajectoryFx {
 
         disc(buf, m, cx, cy, cz, ux, uy, uz, vx, vy, vz, radius, r, g, b, Math.round(80f * alpha));
         ring(buf, m, cx, cy, cz, ux, uy, uz, vx, vy, vz, radius * 0.92f, radius * 0.16f, lighten(r), lighten(g), lighten(b), Math.round(230f * alpha));
-        float ph = (time * 0.9f) % 1f;
-        ring(buf, m, cx, cy, cz, ux, uy, uz, vx, vy, vz, radius * (0.35f + 0.9f * ph), radius * 0.12f, r, g, b,
-                Math.round(180f * alpha * (1f - ph)));
         disc(buf, m, cx, cy, cz, ux, uy, uz, vx, vy, vz, radius * 0.22f, 255, 255, 255, Math.round(200f * alpha));
     }
 
     /** Попадание в сущность: кольцо вокруг неё на высоте удара. */
-    public static void drawEntityHit(BufferBuilder buf, Matrix4f m, Vec3d cam, Entity e, Vec3d hit, int rgb, float alpha, float time) {
+    public static void drawEntityHit(BufferBuilder buf, Matrix4f m, Vec3d cam, Entity e, Vec3d hit, int rgb, float alpha) {
         float rad = Math.max(0.45f, e.getWidth() * 0.85f);
         float cx = (float) (e.getX() - cam.x), cy = (float) (hit.y - cam.y), cz = (float) (e.getZ() - cam.z);
         int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
         ring(buf, m, cx, cy, cz, 1, 0, 0, 0, 0, 1, rad, 0.07f, lighten(r), lighten(g), lighten(b), Math.round(235f * alpha));
-        float ph = (time * 1.2f) % 1f;
-        ring(buf, m, cx, cy, cz, 1, 0, 0, 0, 0, 1, rad * (1f + 0.5f * ph), 0.06f, r, g, b, Math.round(170f * alpha * (1f - ph)));
         float hx = (float) (hit.x - cam.x), hz = (float) (hit.z - cam.z);
         disc(buf, m, hx, cy, hz, 1, 0, 0, 0, 1, 0, 0.12f, 255, 255, 255, Math.round(220f * alpha));
     }
@@ -195,7 +188,8 @@ public final class TrajectoryFx {
         int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
         boolean inside = x0 < 0 && x1 > 0 && y0 < 0 && y1 > 0 && z0 < 0 && z1 > 0;
         if (!inside) {
-            int fa = Math.round(26f * alpha);
+            int fa = Math.round(19f * alpha);
+            quad(buf, m, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, fa);
             quad(buf, m, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, r, g, b, fa);
             quad(buf, m, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, fa);
             quad(buf, m, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, fa);
@@ -208,7 +202,13 @@ public final class TrajectoryFx {
         int[][] edges = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
         for (int[] e : edges) beam(buf, m, c[e[0]][0], c[e[0]][1], c[e[0]][2], c[e[1]][0], c[e[1]][1], c[e[1]][2], w, lr, lg, lb, ea);
         if (grid) {
-            int ga = Math.round(70f * alpha);
+            int ga = Math.round(94f * alpha);
+            // Сетка видимой горизонтальной грани, включая потолок при взгляде снизу.
+            float cap = y0 >= 0 ? y0 : y1;
+            for (float gx = x0 + 1f; gx < x1 - 0.01f; gx += 1f)
+                beam(buf, m, gx, cap, z0, gx, cap, z1, 0.012f, lr, lg, lb, ga);
+            for (float gz = z0 + 1f; gz < z1 - 0.01f; gz += 1f)
+                beam(buf, m, x0, cap, gz, x1, cap, gz, 0.012f, lr, lg, lb, ga);
             for (float gx = x0 + 1f; gx < x1 - 0.01f; gx += 1f) {
                 beam(buf, m, gx, y0, z0, gx, y1, z0, 0.015f, r, g, b, ga);
                 beam(buf, m, gx, y0, z1, gx, y1, z1, 0.015f, r, g, b, ga);
@@ -216,6 +216,12 @@ public final class TrajectoryFx {
             for (float gz = z0 + 1f; gz < z1 - 0.01f; gz += 1f) {
                 beam(buf, m, x0, y0, gz, x0, y1, gz, 0.015f, r, g, b, ga);
                 beam(buf, m, x1, y0, gz, x1, y1, gz, 0.015f, r, g, b, ga);
+            }
+            if (inside) {
+                for (float gx = x0 + 1f; gx < x1 - 0.01f; gx += 1f)
+                    beam(buf, m, gx, y0, z0, gx, y0, z1, 0.012f, lr, lg, lb, ga);
+                for (float gz = z0 + 1f; gz < z1 - 0.01f; gz += 1f)
+                    beam(buf, m, x0, y0, gz, x1, y0, gz, 0.012f, lr, lg, lb, ga);
             }
             for (float gy = y0 + 1f; gy < y1 - 0.01f; gy += 1f) {
                 beam(buf, m, x0, gy, z0, x1, gy, z0, 0.015f, r, g, b, ga);
@@ -236,17 +242,27 @@ public final class TrajectoryFx {
     }
 
     /** Лента по точкам SX/SY/SZ (относительно камеры): середина яркая, края прозрачные. */
-    private static void strip(BufferBuilder buf, Matrix4f m, int n, boolean closed, int r, int g, int b, float maxA, float wMul) {
+    private static void strip(BufferBuilder buf, Matrix4f m, int n, int r, int g, int b, float maxA, float wMul) {
         float pLx = 0, pLy = 0, pLz = 0, pRx = 0, pRy = 0, pRz = 0, pCx = 0, pCy = 0, pCz = 0;
         int pA = 0;
+        float lastX = 0, lastY = 0, lastZ = 0;
         for (int i = 0; i < n; i++) {
-            int i0 = i > 0 ? i - 1 : (closed ? n - 2 : 0);
-            int i1 = i < n - 1 ? i + 1 : (closed ? 1 : n - 1);
+            int i0 = Math.max(0, i - 1);
+            int i1 = Math.min(n - 1, i + 1);
             float tx = SX[i1] - SX[i0], ty = SY[i1] - SY[i0], tz = SZ[i1] - SZ[i0];
             float vx = -SX[i], vy = -SY[i], vz = -SZ[i];
             float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
             float l = (float) Math.sqrt(sx * sx + sy * sy + sz * sz);
-            if (l < 1e-6f) { sx = 0; sy = 1; sz = 0; l = 1; }
+            // У вершины дуги касательная может совпасть с лучом камеры или сменить знак.
+            // Сохраняем сторону ленты, иначе треугольники перекручиваются и мерцают.
+            if (l < 1e-6f) {
+                sx = lastX; sy = lastY; sz = lastZ;
+                if (i == 0) { sx = 1; sy = 0; sz = 0; }
+                l = 1;
+            } else if (sx * lastX + sy * lastY + sz * lastZ < 0f) {
+                sx = -sx; sy = -sy; sz = -sz;
+            }
+            lastX = sx / l; lastY = sy / l; lastZ = sz / l;
             float k = SW[i] * wMul / l;
             sx *= k; sy *= k; sz *= k;
             float cx = SX[i], cy = SY[i], cz = SZ[i];

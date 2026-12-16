@@ -140,6 +140,7 @@ public class ImpactOverlayScreen extends Screen {
         rows.add(Row.header("FunTime и фильтры", "FunTime & Filters"));
         rows.add(Row.toggle("Цели: мобы", "Target Mobs", () -> c.impactTargetMobs, v -> { c.impactTargetMobs = v; c.save(); }));
         rows.add(Row.toggle("Анти-бот (Tab)", "Anti-Bot (Tab)", () -> c.impactAntiBot, v -> { c.impactAntiBot = v; c.save(); }));
+        rows.add(Row.toggle("Приоритет мыши", "Mouse priority", () -> c.impactManualPriority, v -> { c.impactManualPriority = v; c.save(); }));
         rows.add(Row.toggle("Живой шум", "Organic Noise", () -> c.impactOrganicNoise, v -> { c.impactOrganicNoise = v; c.save(); }));
         rows.add(Row.toggle("Проверка стен", "Wall Check", () -> c.impactWallCheck, v -> { c.impactWallCheck = v; c.save(); }));
         rows.add(Row.toggle("Пауза еда/щит", "Pause on Use", () -> c.impactPauseOnUse, v -> { c.impactPauseOnUse = v; c.save(); }));

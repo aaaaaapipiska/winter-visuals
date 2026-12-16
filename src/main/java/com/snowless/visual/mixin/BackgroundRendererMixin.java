@@ -1,7 +1,6 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
-import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.util.XRayController;
 import net.minecraft.block.enums.CameraSubmersionType;
@@ -30,15 +29,12 @@ public class BackgroundRendererMixin {
         if (XRayController.isEnabled() || SnowlessClient.CONFIG == null) return;
         if (camera.getSubmersionType() != CameraSubmersionType.NONE) return;
 
+        if (CustomSkyRenderer.hasPanorama() || snowless$impairedVision(camera)) return;
         int rgb;
-        CustomSkyRenderer.Palette panorama = snowless$panorama(camera, tickDelta);
-        if (panorama != null) {
-            rgb = panorama.bot();
-        } else if (SnowlessClient.CONFIG.customFog) {
+        if (SnowlessClient.CONFIG.customFog) {
             rgb = SnowlessClient.CONFIG.getFogColor();
         } else {
             // Свой цвет неба: туман и цвет очистки кадра совпадают с горизонтом купола, шва у края прорисовки нет
-            if (snowless$impairedVision(camera)) return;
             CustomSkyRenderer.Palette sky = CustomSkyRenderer.palette(tickDelta);
             if (sky == null) return;
             rgb = sky.bot();
@@ -48,14 +44,6 @@ public class BackgroundRendererMixin {
         float g = ((rgb >> 8) & 0xFF) / 255.0f;
         float b = (rgb & 0xFF) / 255.0f;
         cir.setReturnValue(new Vector4f(r, g, b, 1.0f));
-    }
-
-    @Unique
-    private static CustomSkyRenderer.Palette snowless$panorama(Camera camera, float tickDelta) {
-        SnowlessConfig cfg = SnowlessClient.CONFIG;
-        if (cfg == null || !cfg.customSky || cfg.getSkyMode() < SnowlessConfig.SKY_AURORA
-                || camera.getSubmersionType() != CameraSubmersionType.NONE || snowless$impairedVision(camera)) return null;
-        return CustomSkyRenderer.palette(tickDelta);
     }
 
     @Unique
@@ -87,10 +75,8 @@ public class BackgroundRendererMixin {
 
         if (SnowlessClient.CONFIG == null || submersion != CameraSubmersionType.NONE) return;
         if (snowless$impairedVision(camera)) return;
-        CustomSkyRenderer.Palette panorama = snowless$panorama(camera, tickDelta);
-        boolean tundra = panorama != null && SnowlessClient.CONFIG.getSkyMode() == SnowlessConfig.SKY_TUNDRA;
-        if (!tundra && !SnowlessClient.CONFIG.customFog) return;
-        int rgb = panorama != null ? panorama.bot() : SnowlessClient.CONFIG.getFogColor();
+        if (CustomSkyRenderer.hasPanorama() || !SnowlessClient.CONFIG.customFog) return;
+        int rgb = SnowlessClient.CONFIG.getFogColor();
         float r = ((rgb >> 16) & 0xFF) / 255.0f;
         float g = ((rgb >> 8) & 0xFF) / 255.0f;
         float b = (rgb & 0xFF) / 255.0f;
@@ -98,13 +84,6 @@ public class BackgroundRendererMixin {
         float startPct = Math.max(0.05f, Math.min(0.85f, SnowlessClient.CONFIG.fogStartPct));
         float endPct = Math.max(startPct + 0.12f, Math.min(1.0f, SnowlessClient.CONFIG.fogEndPct));
 
-        if (tundra) {
-            // Снежная дымка на дальнем плане. Ближние блоки сохраняют контраст.
-            float end = Math.min(104f, viewDistance * 0.80f);
-            float start = fogType == BackgroundRenderer.FogType.FOG_SKY ? 0f : Math.min(24f, end * 0.35f);
-            cir.setReturnValue(new Fog(start, end, FogShape.SPHERE, r, g, b, 1f));
-            return;
-        }
         if (fogType == BackgroundRenderer.FogType.FOG_SKY) {
             float skyEnd = Math.max(18.0f, viewDistance * (endPct * 0.78f));
             cir.setReturnValue(new Fog(0.0f, skyEnd, FogShape.SPHERE, r, g, b, 0.98f));
