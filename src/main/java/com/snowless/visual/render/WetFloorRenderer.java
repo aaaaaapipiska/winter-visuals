@@ -14,6 +14,7 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
 import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
@@ -366,8 +367,11 @@ final class WetFloorRenderer {
     // Для глянца учитываем все открытые грани вокруг камеры.
     private static int glassVao, glassVbo, glassCount, glassRadius, glassOX, glassOY, glassOZ;
     private static int glassMeshX = Integer.MIN_VALUE, glassMeshY, glassMeshZ;
-    private static long glassBuiltMs = 0L;
     private static Object glassWorld = null;
+    private static VoxelShape[] glassCells, spareCells;
+    private static long glassSampledMs;
+    private static ByteBuffer maskPixels, spareMask;
+    private static int meshRadius;
 
     // Сетка верхних граней вокруг игрока
     private static int meshX = Integer.MIN_VALUE, meshZ, originX, originY, originZ;
@@ -383,6 +387,9 @@ final class WetFloorRenderer {
         glassMeshX = Integer.MIN_VALUE;
         glassCount = 0;
         glassWorld = null;
+        glassCells = spareCells = null;
+        meshWorld = null;
+        maskPixels = spareMask = null;
         maskX = Integer.MIN_VALUE;
         vertexCount = 0;
     }
@@ -637,14 +644,19 @@ final class WetFloorRenderer {
         long nowMs = System.currentTimeMillis();
         int px = pp.getX(), py = pp.getY(), pz = pp.getZ();
         if (glassWorld == world && radius == glassRadius && glassMeshX != Integer.MIN_VALUE && Math.abs(px - glassMeshX) < 2
-                && Math.abs(pz - glassMeshZ) < 2 && Math.abs(py - glassMeshY) < 2 && nowMs - glassBuiltMs < 1500L) return;
+                && Math.abs(pz - glassMeshZ) < 2 && Math.abs(py - glassMeshY) < 2 && nowMs - glassSampledMs < 1500L) return;
+        boolean reuse = glassWorld == world && radius == glassRadius && glassCells != null
+                && nowMs - glassSampledMs < 1500L;
+        int dx = px - glassOX, dy = py - glassOY, dz = pz - glassOZ;
+        if (!reuse) glassSampledMs = nowMs;
         glassWorld = world;
         glassMeshX = px; glassMeshY = py; glassMeshZ = pz;
-        glassBuiltMs = nowMs;
         glassOX = px; glassOY = py; glassOZ = pz;
         glassRadius = radius;
         try (SurfaceMesh mesh = new SurfaceMesh()) {
-            mesh.build(world, px, py, pz, radius);
+            mesh.build(world, px, py, pz, radius, reuse ? glassCells : null, dx, dy, dz);
+            spareCells = glassCells;
+            glassCells = mesh.cells;
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
             try {
                 mesh.data.flip();
@@ -662,14 +674,21 @@ final class WetFloorRenderer {
         private static final int MAX_FLOATS = 16384 * 18;
         private FloatBuffer data = MemoryUtil.memAllocFloat(2048 * 18);
         private int x, y, z, index, stride, layer;
-        private boolean[] solid;
+        // null за пределами сферы, EMPTY для пропусков. FULL сравниваем по ссылке.
+        private static final VoxelShape EMPTY = VoxelShapes.empty(), FULL = VoxelShapes.fullCube();
+        private VoxelShape[] cells;
 
-        void build(ClientWorld world, int px, int py, int pz, int radius) {
+        void build(ClientWorld world, int px, int py, int pz, int radius,
+                   VoxelShape[] previous, int dx, int dy, int dz) {
             int r = radius + 1;
             stride = 2 * r + 1;
             layer = stride * stride;
-            solid = new boolean[layer * stride];
-            VoxelShape[] partial = null;
+            int size = layer * stride;
+            if (spareCells == null || spareCells.length != size) cells = new VoxelShape[size];
+            else {
+                cells = spareCells;
+                java.util.Arrays.fill(cells, null);
+            }
             BlockPos.Mutable pos = new BlockPos.Mutable();
             int minY = Math.max(-r, world.getBottomY() - py);
             int maxY = Math.min(r, world.getTopYInclusive() - py);
@@ -677,16 +696,26 @@ final class WetFloorRenderer {
                 for (z = -r; z <= r; z++) {
                     index = (y + r) * layer + (z + r) * stride;
                     for (x = -r; x <= r; x++, index++) {
-                        if (x*x + y*y + z*z > (r + 1)*(r + 1)) continue;
+                        int distanceSq = x*x + y*y + z*z;
+                        if (distanceSq > (r + 1)*(r + 1)) continue;
+                        // При движении перечитываем новую область и ближайшие блоки.
+                        if (previous != null && distanceSq > 25 && Math.abs(x + dx) <= r
+                                && Math.abs(y + dy) <= r && Math.abs(z + dz) <= r) {
+                            VoxelShape cached = previous[index + dx + dy * layer + dz * stride];
+                            if (cached != null) {
+                                cells[index] = cached;
+                                continue;
+                            }
+                        }
                         pos.set(px + x, py + y, pz + z);
                         BlockState state = world.getBlockState(pos);
-                        if (state.isAir() || !state.getFluidState().isEmpty() || state.isIn(BlockTags.LEAVES)) continue;
-                        if (state.isOpaqueFullCube()) solid[index] = true;
-                        else if (Math.abs(x) < r && Math.abs(y) < r && Math.abs(z) < r
-                                && (state.isIn(BlockTags.SLABS) || state.isIn(BlockTags.STAIRS))) {
-                            if (partial == null) partial = new VoxelShape[solid.length];
-                            partial[index] = state.getOutlineShape(world, pos);
+                        VoxelShape shape = EMPTY;
+                        if (!state.isAir() && state.getFluidState().isEmpty() && !state.isIn(BlockTags.LEAVES)) {
+                            if (state.isOpaqueFullCube()) shape = FULL;
+                            else if (state.isIn(BlockTags.SLABS) || state.isIn(BlockTags.STAIRS))
+                                shape = state.getOutlineShape(world, pos);
                         }
+                        cells[index] = shape;
                     }
                 }
             }
@@ -699,8 +728,9 @@ final class WetFloorRenderer {
                         for (x = -end; x <= end; x++, index++) {
                             if (Math.abs(x) < start && Math.abs(y) < start && Math.abs(z) < start) continue;
                             if (data.position() >= MAX_FLOATS) return;
-                            if (solid[index]) box(0, 0, 0, 1, 1, 1);
-                            else if (partial != null && partial[index] != null) partial[index].forEachBox(this::box);
+                            VoxelShape shape = cells[index];
+                            if (shape == FULL) box(0, 0, 0, 1, 1, 1);
+                            else if (shape != null && shape != EMPTY) shape.forEachBox(this::box);
                         }
                     }
                 }
@@ -711,12 +741,12 @@ final class WetFloorRenderer {
             float x0 = x + (float)a, y0 = y + (float)b, z0 = z + (float)c;
             float x1 = x + (float)d, y1 = y + (float)e, z1 = z + (float)f;
             float w = x1 - x0, h = y1 - y0, l = z1 - z0;
-            if (a > 0 || !solid[index - 1]) face(x0,y0,z0, 0,0,l, 0,h,0);
-            if (d < 1 || !solid[index + 1]) face(x1,y0,z0, 0,h,0, 0,0,l);
-            if (b > 0 || !solid[index - layer]) face(x0,y0,z0, w,0,0, 0,0,l);
-            if (e < 1 || !solid[index + layer]) face(x0,y1,z0, 0,0,l, w,0,0);
-            if (c > 0 || !solid[index - stride]) face(x0,y0,z0, 0,h,0, w,0,0);
-            if (f < 1 || !solid[index + stride]) face(x0,y0,z1, w,0,0, 0,h,0);
+            if (a > 0 || cells[index - 1] != FULL) face(x0,y0,z0, 0,0,l, 0,h,0);
+            if (d < 1 || cells[index + 1] != FULL) face(x1,y0,z0, 0,h,0, 0,0,l);
+            if (b > 0 || cells[index - layer] != FULL) face(x0,y0,z0, w,0,0, 0,0,l);
+            if (e < 1 || cells[index + layer] != FULL) face(x0,y1,z0, 0,0,l, w,0,0);
+            if (c > 0 || cells[index - stride] != FULL) face(x0,y0,z0, 0,h,0, w,0,0);
+            if (f < 1 || cells[index + stride] != FULL) face(x0,y0,z1, w,0,0, 0,h,0);
         }
 
         private void face(float x, float y, float z, float u, float v, float w, float i, float j, float k) {
@@ -734,9 +764,10 @@ final class WetFloorRenderer {
     /** Верхние грани открытых небу полных блоков; пересборка при сдвиге на 2 блока или раз в 1.5 с. */
     private static void rebuildMeshIfNeeded(ClientWorld world, int px, int pz, int radius) {
         long nowMs = System.currentTimeMillis();
-        if (meshWorld == world && meshX != Integer.MIN_VALUE && Math.abs(px - meshX) < 2 && Math.abs(pz - meshZ) < 2
+        if (meshWorld == world && meshRadius == radius && meshX != Integer.MIN_VALUE && Math.abs(px - meshX) < 2 && Math.abs(pz - meshZ) < 2
                 && nowMs - meshBuiltMs < 1500L) return;
         meshWorld = world;
+        meshRadius = radius;
         meshX = px;
         meshZ = pz;
         meshBuiltMs = nowMs;
@@ -824,27 +855,45 @@ final class WetFloorRenderer {
     /** Форма луж привязана к миру; пересчёт, только когда игрок отошёл от центра маски на 6+ блоков. */
     private static void rebuildMaskIfNeeded(int px, int pz, int radius) {
         if (maskX != Integer.MIN_VALUE && Math.abs(px - maskX) < 6 && Math.abs(pz - maskZ) < 6 && maskBlocks >= 2 * radius + 16) return;
+        int blocks = 2 * radius + 16, res = blocks * MASK_RES;
+        int x0 = px - blocks / 2, z0 = pz - blocks / 2;
+        ByteBuffer old = maskBlocks == blocks ? maskPixels : null;
+        ByteBuffer next = spareMask;
+        if (next == null || next.capacity() != res * res) next = ByteBuffer.allocateDirect(res * res);
+        fillMask(next, old, res, x0, z0, maskX0, maskZ0);
+        uploadR8(maskTex, next, res, false);
+        spareMask = maskPixels;
+        maskPixels = next;
         maskX = px;
         maskZ = pz;
-        maskBlocks = 2 * radius + 16;
-        maskX0 = px - maskBlocks / 2;
-        maskZ0 = pz - maskBlocks / 2;
-        int res = maskBlocks * MASK_RES;
-        ByteBuffer buf = MemoryUtil.memAlloc(res * res);
-        try {
-            for (int j = 0; j < res; j++) {
-                float z = maskZ0 + (j + 0.5f) / MASK_RES;
-                for (int i = 0; i < res; i++) {
-                    float x = maskX0 + (i + 0.5f) / MASK_RES;
-                    float n = fbm(x * 0.17f, z * 0.17f) + (vnoise(x * 1.9f, z * 1.9f) - 0.5f) * 0.07f;
-                    buf.put((byte) Math.round(Math.max(0f, Math.min(1f, n)) * 255f));
+        maskBlocks = blocks;
+        maskX0 = x0;
+        maskZ0 = z0;
+    }
+
+    /** Переносим совпадающие тексели построчно, считаем шум только на новых полосах. */
+    private static void fillMask(ByteBuffer next, ByteBuffer old, int res, int x0, int z0, int oldX, int oldZ) {
+        int dx = (x0 - oldX) * MASK_RES, dz = (z0 - oldZ) * MASK_RES;
+        int left = Math.max(0, -dx), right = Math.min(res, res - dx);
+        next.clear();
+        for (int j = 0; j < res; j++) {
+            float z = z0 + (j + 0.5f) / MASK_RES;
+            int row = j + dz;
+            boolean shared = old != null && row >= 0 && row < res && left < right;
+            for (int i = 0; i < res; ) {
+                if (shared && i == left) {
+                    next.put(j * res + i, old, row * res + i + dx, right - left);
+                    next.position(j * res + right);
+                    i = right;
+                    continue;
                 }
+                float x = x0 + (i + 0.5f) / MASK_RES;
+                float n = fbm(x * 0.17f, z * 0.17f) + (vnoise(x * 1.9f, z * 1.9f) - 0.5f) * 0.07f;
+                next.put((byte) Math.round(Math.max(0f, Math.min(1f, n)) * 255f));
+                i++;
             }
-            buf.flip();
-            uploadR8(maskTex, buf, res, false);
-        } finally {
-            MemoryUtil.memFree(buf);
         }
+        next.flip();
     }
 
     private static void uploadR8(int tex, ByteBuffer data, int res, boolean clear) {

@@ -321,11 +321,41 @@ public final class GlassUi {
         drawRoundedGradient(context, x, y, w, h, radius, color, color);
     }
 
+    // Те же углы, что у исходных дуг. На кадре меняются только центр и радиус.
+    private static final float[] FILL_ARCS = arcs(14);
+    private static final float[] OUTLINE_ARCS = arcs(12);
+    private static final float[] PANEL_ARCS = arcs(8);
+    private static final float[] CIRCLE = circlePoints(22);
+
+    private static float[] arcs(int segments) {
+        float[] points = new float[8 * (segments + 1)];
+        int n = 0;
+        for (int k = 0; k < 4; k++) {
+            float start = (float) ((k - 1) * Math.PI / 2.0);
+            float end = (float) (k * Math.PI / 2.0);
+            for (int i = 0; i <= segments; i++) {
+                float angle = start + (end - start) * ((float) i / segments);
+                points[n++] = (float) Math.cos(angle);
+                points[n++] = (float) Math.sin(angle);
+            }
+        }
+        return points;
+    }
+
+    private static float[] circlePoints(int segments) {
+        float[] points = new float[2 * (segments + 1)];
+        for (int i = 0; i <= segments; i++) {
+            float angle = (float) (i * 2.0 * Math.PI / segments);
+            points[i * 2] = (float) Math.cos(angle);
+            points[i * 2 + 1] = (float) Math.sin(angle);
+        }
+        return points;
+    }
+
     public static void drawRoundedGradient(DrawContext context, float x, float y, float w, float h, float radius,
                                            int topColor, int bottomColor) {
         if (w <= 0f || h <= 0f) return;
         float r = Math.min(radius, Math.min(w, h) * 0.5f);
-        int segments = 14;
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
@@ -333,16 +363,13 @@ public final class GlassUi {
         Matrix4f m = context.getMatrices().peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
         putVertGrad(buf, m, x + w * 0.5f, y + h * 0.5f, y, h, topColor, bottomColor);
-        float[][] corners = {
-                {x + w - r, y + r, (float) (-Math.PI / 2.0), 0f},
-                {x + w - r, y + h - r, 0f, (float) (Math.PI / 2.0)},
-                {x + r, y + h - r, (float) (Math.PI / 2.0), (float) Math.PI},
-                {x + r, y + r, (float) Math.PI, (float) (Math.PI * 1.5)}
-        };
-        for (float[] c : corners) {
-            for (int i = 0; i <= segments; i++) {
-                float a = c[2] + (c[3] - c[2]) * ((float) i / segments);
-                putVertGrad(buf, m, c[0] + (float) Math.cos(a) * r, c[1] + (float) Math.sin(a) * r, y, h, topColor, bottomColor);
+        for (int k = 0; k < 4; k++) {
+            float cx = k < 2 ? x + w - r : x + r;
+            float cy = k == 0 || k == 3 ? y + r : y + h - r;
+            int count = FILL_ARCS.length / 4;
+            for (int i = k * count; i < (k + 1) * count; i += 2) {
+                float cos = FILL_ARCS[i], sin = FILL_ARCS[i + 1];
+                putVertGrad(buf, m, cx + cos * r, cy + sin * r, y, h, topColor, bottomColor);
             }
         }
         putVertGrad(buf, m, x + w - r, y, y, h, topColor, bottomColor);
@@ -356,7 +383,6 @@ public final class GlassUi {
                                                      int leftColor, int rightColor) {
         if (w <= 0f || h <= 0f) return;
         float r = Math.min(radius, Math.min(w, h) * 0.5f);
-        int segments = 14;
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
@@ -364,16 +390,13 @@ public final class GlassUi {
         Matrix4f m = context.getMatrices().peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
         putHorizGrad(buf, m, x + w * 0.5f, y + h * 0.5f, x, w, leftColor, rightColor);
-        float[][] corners = {
-                {x + w - r, y + r, (float) (-Math.PI / 2.0), 0f},
-                {x + w - r, y + h - r, 0f, (float) (Math.PI / 2.0)},
-                {x + r, y + h - r, (float) (Math.PI / 2.0), (float) Math.PI},
-                {x + r, y + r, (float) Math.PI, (float) (Math.PI * 1.5)}
-        };
-        for (float[] c : corners) {
-            for (int i = 0; i <= segments; i++) {
-                float a = c[2] + (c[3] - c[2]) * ((float) i / segments);
-                putHorizGrad(buf, m, c[0] + (float) Math.cos(a) * r, c[1] + (float) Math.sin(a) * r, x, w, leftColor, rightColor);
+        for (int k = 0; k < 4; k++) {
+            float cx = k < 2 ? x + w - r : x + r;
+            float cy = k == 0 || k == 3 ? y + r : y + h - r;
+            int count = FILL_ARCS.length / 4;
+            for (int i = k * count; i < (k + 1) * count; i += 2) {
+                float cos = FILL_ARCS[i], sin = FILL_ARCS[i + 1];
+                putHorizGrad(buf, m, cx + cos * r, cy + sin * r, x, w, leftColor, rightColor);
             }
         }
         putHorizGrad(buf, m, x + w - r, y, x, w, leftColor, rightColor);
@@ -389,7 +412,6 @@ public final class GlassUi {
         if (w <= 0f || h <= 0f || a <= 1) return;
         float r = Math.min(radius, Math.min(w, h) * 0.5f);
         float ir = Math.max(0f, r - thickness);
-        int segments = 12;
         int cr = (color >>> 16) & 0xFF, cg = (color >>> 8) & 0xFF, cb = color & 0xFF;
 
         RenderSystem.enableBlend();
@@ -398,18 +420,14 @@ public final class GlassUi {
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
         Matrix4f m = context.getMatrices().peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
-        float[][] corners = {
-                {x + w - r, y + r, (float) (-Math.PI / 2.0), 0f},
-                {x + w - r, y + h - r, 0f, (float) (Math.PI / 2.0)},
-                {x + r, y + h - r, (float) (Math.PI / 2.0), (float) Math.PI},
-                {x + r, y + r, (float) Math.PI, (float) (Math.PI * 1.5)}
-        };
-        for (float[] c : corners) {
-            for (int i = 0; i <= segments; i++) {
-                float ang = c[2] + (c[3] - c[2]) * ((float) i / segments);
-                float cos = (float) Math.cos(ang), sin = (float) Math.sin(ang);
-                buf.vertex(m, c[0] + cos * r, c[1] + sin * r, 0f).color(cr, cg, cb, a);
-                buf.vertex(m, c[0] + cos * ir, c[1] + sin * ir, 0f).color(cr, cg, cb, a);
+        for (int k = 0; k < 4; k++) {
+            float cx = k < 2 ? x + w - r : x + r;
+            float cy = k == 0 || k == 3 ? y + r : y + h - r;
+            int count = OUTLINE_ARCS.length / 4;
+            for (int i = k * count; i < (k + 1) * count; i += 2) {
+                float cos = OUTLINE_ARCS[i], sin = OUTLINE_ARCS[i + 1];
+                buf.vertex(m, cx + cos * r, cy + sin * r, 0f).color(cr, cg, cb, a);
+                buf.vertex(m, cx + cos * ir, cy + sin * ir, 0f).color(cr, cg, cb, a);
             }
         }
         buf.vertex(m, x + w - r, y, 0f).color(cr, cg, cb, a);
@@ -431,9 +449,8 @@ public final class GlassUi {
         Matrix4f m = context.getMatrices().peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
         buf.vertex(m, cx, cy, 0f).color(r, g, b, a);
-        for (int i = 0; i <= 22; i++) {
-            float ang = (float) (i * 2.0 * Math.PI / 22);
-            buf.vertex(m, cx + (float) Math.cos(ang) * radius, cy + (float) Math.sin(ang) * radius, 0f).color(r, g, b, a);
+        for (int i = 0; i < CIRCLE.length; i += 2) {
+            buf.vertex(m, cx + CIRCLE[i] * radius, cy + CIRCLE[i + 1] * radius, 0f).color(r, g, b, a);
         }
         BuiltBuffer built = buf.endNullable();
         if (built != null) BufferRenderer.drawWithGlobalProgram(built);
@@ -452,9 +469,8 @@ public final class GlassUi {
         Matrix4f m = context.getMatrices().peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_FAN, VertexFormats.POSITION_COLOR);
         buf.vertex(m, cx, cy, 0f).color(r, g, b, a);
-        for (int i = 0; i <= 22; i++) {
-            float ang = (float) (i * 2.0 * Math.PI / 22);
-            buf.vertex(m, cx + (float) Math.cos(ang) * radius, cy + (float) Math.sin(ang) * radius, 0f).color(r, g, b, 0);
+        for (int i = 0; i < CIRCLE.length; i += 2) {
+            buf.vertex(m, cx + CIRCLE[i] * radius, cy + CIRCLE[i + 1] * radius, 0f).color(r, g, b, 0);
         }
         BuiltBuffer built = buf.endNullable();
         if (built != null) BufferRenderer.drawWithGlobalProgram(built);
@@ -473,9 +489,8 @@ public final class GlassUi {
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
         Matrix4f m = context.getMatrices().peek().getPositionMatrix();
         BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLE_STRIP, VertexFormats.POSITION_COLOR);
-        for (int i = 0; i <= 22; i++) {
-            float ang = (float) (i * 2.0 * Math.PI / 22);
-            float cos = (float) Math.cos(ang), sin = (float) Math.sin(ang);
+        for (int i = 0; i < CIRCLE.length; i += 2) {
+            float cos = CIRCLE[i], sin = CIRCLE[i + 1];
             buf.vertex(m, cx + cos * radius, cy + sin * radius, 0f).color(r, g, b, a);
             buf.vertex(m, cx + cos * inner, cy + sin * inner, 0f).color(r, g, b, a);
         }
@@ -518,20 +533,14 @@ public final class GlassUi {
     public static float[] shapePoints(float x, float y, float w, float h, float radius, float cut, int cutCorner) {
         float r = Math.max(0f, Math.min(radius, Math.min(w, h) * 0.5f));
         float c = Math.max(0f, Math.min(cut, Math.min(w, h) * 0.5f));
-        int seg = 8;
-        float[][] corners = {
-                {x + w - r, y + r, (float) (-Math.PI / 2.0), 0f},
-                {x + w - r, y + h - r, 0f, (float) (Math.PI / 2.0)},
-                {x + r, y + h - r, (float) (Math.PI / 2.0), (float) Math.PI},
-                {x + r, y + r, (float) Math.PI, (float) (Math.PI * 1.5)}
-        };
-        float[][] tips = {{x + w, y}, {x + w, y + h}, {x, y + h}, {x, y}};
-        float[] out = new float[(seg + 1) * 4 * 2 + 8];
+        int count = PANEL_ARCS.length / 4;
+        boolean clipped = cutCorner >= 0 && cutCorner < 4 && c > 0.5f;
+        float[] out = new float[clipped ? count * 3 + 4 : PANEL_ARCS.length];
         int n = 0;
         for (int k = 0; k < 4; k++) {
             if (k == cutCorner && c > 0.5f) {
                 // Срез: две точки на сторонах вместо дуги
-                float tx = tips[k][0], ty = tips[k][1];
+                float tx = k < 2 ? x + w : x, ty = k == 0 || k == 3 ? y : y + h;
                 float sx = k == 0 || k == 1 ? -1f : 1f, sy = k == 0 || k == 3 ? 1f : -1f;
                 boolean cw = k == 0 || k == 2;
                 float ax = cw ? tx + sx * c : tx, ay = cw ? ty : ty + sy * c;
@@ -539,14 +548,14 @@ public final class GlassUi {
                 out[n++] = ax; out[n++] = ay; out[n++] = bx; out[n++] = by;
                 continue;
             }
-            float[] cc = corners[k];
-            for (int i = 0; i <= seg; i++) {
-                float a = cc[2] + (cc[3] - cc[2]) * ((float) i / seg);
-                out[n++] = cc[0] + (float) Math.cos(a) * r;
-                out[n++] = cc[1] + (float) Math.sin(a) * r;
+            float cx = k < 2 ? x + w - r : x + r;
+            float cy = k == 0 || k == 3 ? y + r : y + h - r;
+            for (int i = k * count; i < (k + 1) * count; i += 2) {
+                out[n++] = cx + PANEL_ARCS[i] * r;
+                out[n++] = cy + PANEL_ARCS[i + 1] * r;
             }
         }
-        return java.util.Arrays.copyOf(out, n);
+        return out;
     }
 
     /** Фигура (скругление + срез) с вертикальным градиентом. */
