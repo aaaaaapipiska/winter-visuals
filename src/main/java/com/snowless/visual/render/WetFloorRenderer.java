@@ -13,6 +13,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
+import net.minecraft.util.shape.VoxelShape;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
@@ -149,6 +150,7 @@ final class WetFloorRenderer {
                         vec3 hs = project(b);
                         float conf = edgeFade(hs.xy) * (1.0 - float(i) / float(steps));
                         // Отражения на воде вытянуты по вертикали — как огни на мокром асфальте
+                        if (uMode == 1) return vec4(textureLod(uScene, hs.xy, 0.0).rgb, conf);
                         vec2 st = vec2(0.0, 0.0035 + blur);
                         vec3 c = textureLod(uScene, hs.xy, 0.0).rgb * 0.5
                                + textureLod(uScene, hs.xy + st, 0.0).rgb * 0.25
@@ -160,34 +162,34 @@ final class WetFloorRenderer {
                 return vec4(0.0);
             }
 
-            float hash12(vec2 p) {
-                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-                p3 += dot(p3, p3.yzx + 33.33);
-                return fract((p3.x + p3.y) * p3.z);
-            }
-
-            // Стеклянный пол: полированный отражающий слой поверх любого блока
-            vec4 glassFloor(vec2 xz, float dist, float fade) {
-                vec3 V = normalize(vView);
-                // Каждый блок едва заметно наклонён — отражение ломается по швам, как у настоящей плитки
-                vec2 bc = floor(xz);
-                vec2 tilt = (vec2(hash12(bc), hash12(bc + 17.3)) - 0.5) * 0.008;
-                vec3 N = normalize(mat3(uMV) * normalize(vec3(tilt.x, 1.0, tilt.y)));
-                vec3 base = textureLod(uScene, gl_FragCoord.xy / uScreen, 0.0).rgb;
+            // Производные в пространстве камеры дают нормаль видимой грани без отдельного атрибута.
+            vec4 glassSurface() {
+                vec3 N = normalize(cross(dFdx(vView), dFdy(vView)));
+                float dist = length(vView);
+                float fade = 1.0 - smoothstep(uRadius - 5.0, uRadius, dist);
+                if (fade <= 0.0) discard;
+                vec3 V = vView / dist;
                 vec3 Rv = reflect(V, N);
                 vec3 Rw = transpose(mat3(uMV)) * Rv;
-                vec3 env = mix(uHorizon, uSky, smoothstep(-0.05, 0.5, Rw.y)) * uEnvDim;
-                int gs = max(4, (uSteps * 2) / 3);
-                vec4 t = trace(vView, Rv, dist > 10.0 ? gs / 2 + 1 : gs, -0.0035);
-                t.a *= 1.0 - smoothstep(-0.15, 0.35, Rv.z);
-                vec3 refl = mix(env, t.rgb, t.a);
-                refl += max(refl - 0.62, 0.0) * 1.4;
-                float f0 = 0.06 + 0.22 * uGloss;
-                float F = (f0 + (1.0 - f0) * pow(1.0 - max(dot(-V, N), 0.0), 5.0)) * (0.55 + 0.45 * uGloss);
-                // Под стеклом блок чуть темнее и глубже — отражение читается лучше
-                vec3 col = mix(base * (1.0 - 0.12 * uGloss), refl, F);
-                vec3 H = normalize(uSunView - V);
-                col += uSunColor * pow(max(dot(N, H), 0.0), 900.0) * 5.0;
+                vec3 base = textureLod(uScene, gl_FragCoord.xy / uScreen, 0.0).rgb;
+                // При промахе SSR отражение ниже горизонта получает цвет поверхности.
+                vec3 sky = mix(uHorizon, uSky, smoothstep(0.0, 0.65, Rw.y)) * uEnvDim;
+                vec3 env = mix(base * 0.72, sky, smoothstep(-0.4, 0.16, Rw.y));
+                float up = max(dot(N, uMV[1].xyz), 0.0);
+                float grazing = 1.0 - clamp(dot(-V, N), 0.0, 1.0);
+                float fresnel = 0.32 + 0.64 * pow(grazing, 4.0);
+                float coat = uGloss * mix(0.65, 1.0, up);
+                vec3 refl = env;
+                if (Rv.z < 0.25 && fade * coat > 0.035) {
+                    int steps = dist > 10.0 || up < 0.5 ? uSteps / 2 : uSteps;
+                    vec4 hit = trace(vView + N * 0.025, Rv, steps, 0.0);
+                    refl = mix(env, hit.rgb, hit.a * (1.0 - smoothstep(-0.1, 0.25, Rv.z)));
+                }
+                refl += max(refl - 0.68, 0.0) * 0.52;
+                vec3 col = mix(base * (1.0 - coat * 0.09), refl, fresnel * coat);
+                float spec = clamp(dot(Rv, uSunView), 0.0, 1.0);
+                float light = smoothstep(0.0, 0.14, dot(N, uSunView));
+                col += uSunColor * light * coat * (0.32 * pow(spec, 32.0) + 1.85 * pow(spec, 420.0));
                 return vec4(col, fade);
             }
 
@@ -198,11 +200,11 @@ final class WetFloorRenderer {
             }
 
             void main() {
+                if (uMode == 1) { fragColor = glassSurface(); return; }
                 vec2 xz = vWorld.xz;
                 float dist = length(xz - uCam.xz);
                 float fade = 1.0 - smoothstep(uRadius - 6.0, uRadius, dist);
                 if (fade <= 0.0) discard;
-                if (uMode == 1) { fragColor = glassFloor(xz, dist, fade); return; }
 
                 // Лужи: маска шума, чем дольше дождь — тем ниже порог и тем их больше
                 float n = textureLod(uMask, (xz - uMaskRect.xy) * uMaskRect.zw, 0.0).r;
@@ -361,8 +363,8 @@ final class WetFloorRenderer {
     private static int maskTex;
     private static SimpleFramebuffer copy;
     private static int uMode, uGloss, uEnvDim;
-    // Стеклянный пол: своя сетка — все открытые сверху полные блоки вокруг игрока, и в пещерах тоже
-    private static int glassVao, glassVbo, glassCount, glassOX, glassOY, glassOZ;
+    // Для глянца учитываем все открытые грани вокруг камеры.
+    private static int glassVao, glassVbo, glassCount, glassRadius, glassOX, glassOY, glassOZ;
     private static int glassMeshX = Integer.MIN_VALUE, glassMeshY, glassMeshZ;
     private static long glassBuiltMs = 0L;
     private static Object glassWorld = null;
@@ -380,6 +382,7 @@ final class WetFloorRenderer {
         meshX = Integer.MIN_VALUE;
         glassMeshX = Integer.MIN_VALUE;
         glassCount = 0;
+        glassWorld = null;
         maskX = Integer.MIN_VALUE;
         vertexCount = 0;
     }
@@ -541,6 +544,7 @@ final class WetFloorRenderer {
                             Vector3f sunWorld, float sunStrength, Vector3f sunColor,
                             float skyR, float skyG, float skyB, float horR, float horG, float horB,
                             float envDim, float gloss, int quality) {
+        if (gloss <= 0.001f) return;
         if (failed || mc.world == null || mc.player == null) return;
         Framebuffer main = mc.getFramebuffer();
         if (main == null || main.getDepthAttachment() <= 0) return;
@@ -549,7 +553,7 @@ final class WetFloorRenderer {
         if (!initialized && !init()) return;
         int radius = quality == 0 ? 12 : quality == 1 ? 16 : 20;
         try {
-            rebuildGlassIfNeeded(mc.world, mc.player.getBlockPos(), radius);
+            rebuildGlassIfNeeded(mc.world, BlockPos.ofFloored(cam), radius);
         } catch (Throwable t) {
             failed = true;
             LOG.error("Glass floor mesh failed", t);
@@ -570,7 +574,7 @@ final class WetFloorRenderer {
             RenderSystem.depthMask(false);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
-            RenderSystem.disableCull();
+            RenderSystem.enableCull();
             RenderSystem.enablePolygonOffset();
             RenderSystem.polygonOffset(-1.0f, -6.0f);
 
@@ -622,56 +626,107 @@ final class WetFloorRenderer {
             RenderSystem.disablePolygonOffset();
             RenderSystem.enableDepthTest();
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(true);
             RenderSystem.enableBlend();
             RenderSystem.enableCull();
         }
     }
 
-    /** Все полные блоки с открытым верхом в объёме вокруг игрока (на 6 ниже и 5 выше ног). */
+    /** Кэш видимых граней в окрестности камеры. */
     private static void rebuildGlassIfNeeded(ClientWorld world, BlockPos pp, int radius) {
         long nowMs = System.currentTimeMillis();
         int px = pp.getX(), py = pp.getY(), pz = pp.getZ();
-        if (glassWorld == world && glassMeshX != Integer.MIN_VALUE && Math.abs(px - glassMeshX) < 2
+        if (glassWorld == world && radius == glassRadius && glassMeshX != Integer.MIN_VALUE && Math.abs(px - glassMeshX) < 2
                 && Math.abs(pz - glassMeshZ) < 2 && Math.abs(py - glassMeshY) < 2 && nowMs - glassBuiltMs < 1500L) return;
         glassWorld = world;
         glassMeshX = px; glassMeshY = py; glassMeshZ = pz;
         glassBuiltMs = nowMs;
         glassOX = px; glassOY = py; glassOZ = pz;
-        int yMin = Math.max(world.getBottomY(), py - 7), yMax = Math.min(world.getTopYInclusive() - 1, py + 5);
-        int maxQuads = (2 * radius + 1) * (2 * radius + 1) * 3;
-        FloatBuffer data = MemoryUtil.memAllocFloat(maxQuads * 18);
-        try {
-            BlockPos.Mutable mp = new BlockPos.Mutable(), above = new BlockPos.Mutable();
-            int quads = 0;
-            outer:
-            for (int dz = -radius; dz <= radius; dz++) {
-                for (int dx = -radius; dx <= radius; dx++) {
-                    if (dx * dx + dz * dz > radius * radius) continue;
-                    int bx = px + dx, bz = pz + dz;
-                    for (int y = yMin; y <= yMax; y++) {
-                        mp.set(bx, y, bz);
-                        BlockState st = world.getBlockState(mp);
-                        if (st.isAir() || !st.getFluidState().isEmpty() || st.isIn(BlockTags.LEAVES)) continue;
-                        if (!st.isSideSolidFullSquare(world, mp, Direction.UP)) continue;
-                        above.set(bx, y + 1, bz);
-                        BlockState sa = world.getBlockState(above);
-                        if (!sa.getFluidState().isEmpty() || sa.isSideSolidFullSquare(world, above, Direction.DOWN)) continue;
-                        if (quads >= maxQuads) break outer;
-                        float x0 = dx, x1 = dx + 1, z0 = dz, z1 = dz + 1, yy = y + 1 - py;
-                        data.put(x0).put(yy).put(z0).put(x0).put(yy).put(z1).put(x1).put(yy).put(z1);
-                        data.put(x0).put(yy).put(z0).put(x1).put(yy).put(z1).put(x1).put(yy).put(z0);
-                        quads++;
+        glassRadius = radius;
+        try (SurfaceMesh mesh = new SurfaceMesh()) {
+            mesh.build(world, px, py, pz, radius);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
+            try {
+                mesh.data.flip();
+                glassCount = mesh.data.remaining() / 3;
+                if (glassCount > 0) GL15.glBufferData(GL15.GL_ARRAY_BUFFER, mesh.data, GL15.GL_DYNAMIC_DRAW);
+            } finally {
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            }
+        }
+    }
+
+    /** Сетка полных блоков и ступенчатых форм. Соседние кубы читаются из общей маски. */
+    private static final class SurfaceMesh implements AutoCloseable {
+        // Не больше 1,125 МиБ вершин даже в плотной застройке.
+        private static final int MAX_FLOATS = 16384 * 18;
+        private FloatBuffer data = MemoryUtil.memAllocFloat(2048 * 18);
+        private int x, y, z, index, stride, layer;
+        private boolean[] solid;
+
+        void build(ClientWorld world, int px, int py, int pz, int radius) {
+            int r = radius + 1;
+            stride = 2 * r + 1;
+            layer = stride * stride;
+            solid = new boolean[layer * stride];
+            VoxelShape[] partial = null;
+            BlockPos.Mutable pos = new BlockPos.Mutable();
+            int minY = Math.max(-r, world.getBottomY() - py);
+            int maxY = Math.min(r, world.getTopYInclusive() - py);
+            for (y = minY; y <= maxY; y++) {
+                for (z = -r; z <= r; z++) {
+                    index = (y + r) * layer + (z + r) * stride;
+                    for (x = -r; x <= r; x++, index++) {
+                        if (x*x + y*y + z*z > (r + 1)*(r + 1)) continue;
+                        pos.set(px + x, py + y, pz + z);
+                        BlockState state = world.getBlockState(pos);
+                        if (state.isAir() || !state.getFluidState().isEmpty() || state.isIn(BlockTags.LEAVES)) continue;
+                        if (state.isOpaqueFullCube()) solid[index] = true;
+                        else if (Math.abs(x) < r && Math.abs(y) < r && Math.abs(z) < r
+                                && (state.isIn(BlockTags.SLABS) || state.isIn(BlockTags.STAIRS))) {
+                            if (partial == null) partial = new VoxelShape[solid.length];
+                            partial[index] = state.getOutlineShape(world, pos);
+                        }
                     }
                 }
             }
-            data.flip();
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
-            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_DYNAMIC_DRAW);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            glassCount = quads * 6;
-        } finally {
-            MemoryUtil.memFree(data);
+            // Сначала ближние поверхности. При исчерпании бюджета пропускаем дальние.
+            for (int start = 0; start <= radius; start += 6) {
+                int end = Math.min(start + 5, radius);
+                for (y = -end; y <= end; y++) {
+                    for (z = -end; z <= end; z++) {
+                        index = (y + r) * layer + (z + r) * stride + r - end;
+                        for (x = -end; x <= end; x++, index++) {
+                            if (Math.abs(x) < start && Math.abs(y) < start && Math.abs(z) < start) continue;
+                            if (data.position() >= MAX_FLOATS) return;
+                            if (solid[index]) box(0, 0, 0, 1, 1, 1);
+                            else if (partial != null && partial[index] != null) partial[index].forEachBox(this::box);
+                        }
+                    }
+                }
+            }
         }
+
+        private void box(double a, double b, double c, double d, double e, double f) {
+            float x0 = x + (float)a, y0 = y + (float)b, z0 = z + (float)c;
+            float x1 = x + (float)d, y1 = y + (float)e, z1 = z + (float)f;
+            float w = x1 - x0, h = y1 - y0, l = z1 - z0;
+            if (a > 0 || !solid[index - 1]) face(x0,y0,z0, 0,0,l, 0,h,0);
+            if (d < 1 || !solid[index + 1]) face(x1,y0,z0, 0,h,0, 0,0,l);
+            if (b > 0 || !solid[index - layer]) face(x0,y0,z0, w,0,0, 0,0,l);
+            if (e < 1 || !solid[index + layer]) face(x0,y1,z0, 0,0,l, w,0,0);
+            if (c > 0 || !solid[index - stride]) face(x0,y0,z0, 0,h,0, w,0,0);
+            if (f < 1 || !solid[index + stride]) face(x0,y0,z1, w,0,0, 0,h,0);
+        }
+
+        private void face(float x, float y, float z, float u, float v, float w, float i, float j, float k) {
+            if (data.position() >= MAX_FLOATS) return;
+            if (data.remaining() < 18) data = MemoryUtil.memRealloc(data, data.capacity() * 2);
+            data.put(x).put(y).put(z).put(x+u).put(y+v).put(z+w).put(x+u+i).put(y+v+j).put(z+w+k);
+            data.put(x).put(y).put(z).put(x+u+i).put(y+v+j).put(z+w+k).put(x+i).put(y+j).put(z+k);
+        }
+
+        @Override public void close() { MemoryUtil.memFree(data); }
     }
 
     // ------------------------------------------------------------------ сетка пола

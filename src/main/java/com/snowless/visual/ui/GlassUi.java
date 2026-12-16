@@ -509,14 +509,10 @@ public final class GlassUi {
         RenderSystem.disableBlend();
     }
 
-    // ===================== Noir: глянцевый чёрный и матовый белый =====================
-    // Все примитивы нового стиля живут здесь, чтобы при переносе на новые версии игры
-    // (другой конвейер отрисовки) менять один файл, а не экраны.
-
-    /** Матовый белый — единственный акцент стиля. */
-    public static final int NOIR_WHITE = 0xECECEA;
-    /** Верх и низ глянцевого чёрного. */
-    public static final int NOIR_TOP = 0x1A1A1D, NOIR_BOT = 0x0B0B0D;
+    // Общий холодный оттенок стекла с примесью цвета выбранной темы.
+    public static int glassAccent(int rgb) {
+        return lerpColor(0xBD93FF, rgb & 0xFFFFFF, 0.25f);
+    }
 
     /** Срезанный угол: 0 — верхний правый, 1 — нижний правый, 2 — нижний левый, 3 — верхний левый, -1 — без среза. */
     public static float[] shapePoints(float x, float y, float w, float h, float radius, float cut, int cutCorner) {
@@ -605,23 +601,31 @@ public final class GlassUi {
         endTris(buf);
     }
 
-    /**
-     * Глянцевая чёрная панель: тень, вертикальный градиент, «лак» на верхней трети, светлая кромка сверху
-     * и тёмная снизу. sheen 0..1 — проход блика слева направо (0 или 1 — нет блика).
-     */
-    public static void drawGlossPanel(DrawContext ctx, float x, float y, float w, float h, float radius, float cut,
-                                      int cutCorner, float alpha, float sheen) {
-        if (alpha <= 0.01f) return;
-        drawSoftShadow(ctx, x, y + 4f, w, h, radius, 20f, applyAlpha(0x99000000, alpha));
-        drawShape(ctx, x, y, w, h, radius, cut, cutCorner,
-                applyAlpha(0xF4000000 | NOIR_TOP, alpha), applyAlpha(0xFA000000 | NOIR_BOT, alpha));
-        drawShape(ctx, x, y, w, h * 0.36f, radius, cut, cutCorner, applyAlpha(0x17FFFFFF, alpha), 0x00FFFFFF);
-        drawShapeOutline(ctx, x, y, w, h, radius, cut, cutCorner, 0.8f,
-                applyAlpha(0x2EFFFFFF, alpha), applyAlpha(0x08FFFFFF, alpha));
-        drawShapeOutline(ctx, x + 1.2f, y + 1.2f, w - 2.4f, h - 2.4f, Math.max(0f, radius - 1.2f), Math.max(0f, cut - 0.5f),
-                cutCorner, 1.6f, applyAlpha(0x00000000, alpha), applyAlpha(0x66000000, alpha));
-        drawTopHighlight(ctx, x, y, w, radius, applyAlpha(0x66FFFFFF, alpha));
-        if (sheen > 0.001f && sheen < 0.999f) drawSheen(ctx, x, y, w, h, sheen, alpha);
+    /** Общий материал окна и виджетов. Тень и анимацию задаёт владелец панели. */
+    public static void drawGlassSurface(DrawContext ctx, float x, float y, float w, float h,
+                                        float radius, float cut, int corner, int tint, int accent, float alpha) {
+        if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
+        int base = lerpColor(0x202530, tint & 0xFFFFFF, 0.40f);
+        int top = lerpColor(base, accent & 0xFFFFFF, 0.075f);
+        drawShape(ctx, x, y, w, h, radius, cut, corner,
+                applyAlpha(0xB8000000 | top, alpha), applyAlpha(0xDC000000 | darken(base, 0.54f), alpha));
+        float cap = Math.min(h, Math.max(radius * 2f, h * 0.34f));
+        drawShape(ctx, x, y, w, cap, radius, cut, corner == 0 ? 0 : -1,
+                applyAlpha(0x24F3F7FF, alpha), 0x00FFFFFF);
+        drawShapeOutline(ctx, x, y, w, h, radius, cut, corner, 0.85f,
+                applyAlpha(0x65F4F7FF, alpha), applyAlpha(0x24000000 | brighten(accent, 0.5f), alpha));
+        drawTopHighlight(ctx, x, y, w, Math.max(radius, cut), applyAlpha(0x68FFFFFF, alpha));
+    }
+
+    public static void drawGlassSlot(DrawContext ctx, float x, float y, float size,
+                                     boolean hover, boolean selected, float alpha, int accent) {
+        int top = selected ? 0x83000000 | accent : hover ? 0x60FFFFFF : 0x83303949;
+        drawRoundedGradient(ctx, x, y, size, size, 3.2f,
+                applyAlpha(top, alpha), applyAlpha(0xBE090D17, alpha));
+        if (selected || hover) {
+            drawRoundedOutline(ctx, x, y, size, size, 3.2f, selected ? 1f : 0.7f,
+                    applyAlpha((selected ? 0xFF000000 : 0xAA000000) | accent, alpha));
+        }
     }
 
     /** Косой блик, пробегающий по панели (рисуется полосой; панель задаёт ножницы снаружи при нужде). */

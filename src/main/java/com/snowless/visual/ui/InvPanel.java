@@ -76,25 +76,25 @@ public final class InvPanel {
         MinecraftClient mc = MinecraftClient.getInstance();
         ClientPlayerEntity pl = mc.player;
         if (pl == null) return;
-        int accent = SnowlessClient.CONFIG.getUiAccent();
+        int accent = GlassUi.glassAccent(SnowlessClient.CONFIG.getUiAccent());
         int accentBright = GlassUi.brighten(accent, 0.34f);
         float w = W, hgt = H;
 
         GlassUi.drawSoftShadow(ctx, x, y, w, hgt, 10f, 10f, GlassUi.applyAlpha(0x88000000, ease));
-        GlassUi.drawRoundedGradient(ctx, x, y, w, hgt, 10f,
-                GlassUi.applyAlpha(0xE80C0F16, ease), GlassUi.applyAlpha(0xF2080A10, ease));
-        GlassUi.drawRoundedOutline(ctx, x, y, w, hgt, 10f, 0.9f, GlassUi.applyAlpha(0x58000000 | accent, ease));
-        GlassUi.drawTopHighlight(ctx, x, y, w, 10f, GlassUi.applyAlpha(0x30FFFFFF, ease));
+        GlassUi.drawGlassSurface(ctx, x, y, w, hgt, 10f, 0f, -1,
+                SnowlessClient.CONFIG.getInventoryColor(), accent, ease);
+        GlassUi.drawRoundedHorizontalGradient(ctx, x + 9f, y + 24.7f, 85f, 1f, 0.5f,
+                GlassUi.applyAlpha(0xBE000000 | accentBright, ease), accentBright);
 
         // Шапка: голова, ник, HP — одной строкой
         PlayerSkinDrawer.draw(ctx, pl.getSkinTextures(), Math.round(x + 9f), Math.round(y + 6f), 14);
         GlassUi.drawText(ctx, tr, pl.getName().getString(), x + 28f, y + 6.5f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.68f);
         String stats = String.format(Locale.US, "HP %.1f  •  ABS %.1f  •  LVL %d  •  %s %d",
                 TargetHealth.health(pl), pl.getAbsorptionAmount(), pl.experienceLevel, Lang.tr("Броня", "Armor"), pl.getArmor());
-        GlassUi.drawText(ctx, tr, stats, x + 28f, y + 15f, GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.5f);
+        GlassUi.drawText(ctx, tr, stats, x + 28f, y + 15f, GlassUi.applyAlpha(0xFFCAD1E1, ease), 0.5f);
         String hint = "[" + mc.options.inventoryKey.getBoundKeyLocalizedText().getString() + " / ESC]";
         float hw = GlassUi.getTextWidth(tr, hint, 0.5f);
-        GlassUi.drawText(ctx, tr, hint, x + w - hw - 9f, y + 9f, GlassUi.applyAlpha(0xFF8C97AB, ease), 0.5f);
+        GlassUi.drawText(ctx, tr, hint, x + w - hw - 9f, y + 9f, GlassUi.applyAlpha(0xFFB6BFD1, ease), 0.5f);
         GlassUi.drawRoundedHorizontalGradient(ctx, x + 9f, y + 25f, w - 18f, 0.6f, 0f,
                 GlassUi.applyAlpha(0x26FFFFFF, ease), GlassUi.applyAlpha(0x06FFFFFF, ease));
 
@@ -104,7 +104,9 @@ public final class InvPanel {
             float ay = y + CARDS_Y + i * CARD_STEP;
             ItemStack piece = h.slots.get(5 + i).getStack();
             boolean hov = inside(mx, my, lx, ay, LEFT_W, CARD_H);
-            GlassUi.drawRoundedRect(ctx, lx, ay, LEFT_W, CARD_H, 4f, GlassUi.applyAlpha(hov ? 0xAA1D2332 : 0x6A131722, ease));
+            GlassUi.drawRoundedGradient(ctx, lx, ay, LEFT_W, CARD_H, 4f,
+                    GlassUi.applyAlpha(hov ? 0x59000000 | accentBright : 0x343F4B61, ease),
+                    GlassUi.applyAlpha(0x94101420, ease));
             if (hov) GlassUi.drawRoundedOutline(ctx, lx, ay, LEFT_W, CARD_H, 4f, 0.6f, GlassUi.applyAlpha(0x78000000 | accentBright, ease));
             if (!piece.isEmpty()) {
                 float tx = lx + 20f;
@@ -124,7 +126,7 @@ public final class InvPanel {
                 float maxW = LEFT_W - 24f - pw - 3f;
                 String line = ench.isEmpty() ? Lang.tr("без чар", "no enchants") : join(ench, 0, ench.size());
                 GlassUi.drawText(ctx, tr, clip(tr, line, 0.48f, maxW), tx, ay + 4.3f,
-                        GlassUi.applyAlpha(ench.isEmpty() ? 0xFF6F798E : 0xFFC8E4FF, ease), 0.48f);
+                        GlassUi.applyAlpha(ench.isEmpty() ? 0xFFABB6CB : 0xFFC8E4FF, ease), 0.48f);
             }
         }
 
@@ -162,8 +164,12 @@ public final class InvPanel {
 
         // Опыт справа от крафта
         float sx = x + RESULT_X + 28f, sy = y + CRAFT_Y + 3f;
+        GlassUi.drawRoundedRect(ctx, sx, sy + 9f, 50f, 2.5f, 1.25f, GlassUi.applyAlpha(0x87050810, ease));
+        float fill = 50f * pl.experienceProgress;
+        if (fill > 0f) GlassUi.drawRoundedHorizontalGradient(ctx, sx, sy + 9f, fill, 2.5f, 1.25f,
+                GlassUi.applyAlpha(0xFF000000 | accent, ease), GlassUi.applyAlpha(0xFF000000 | accentBright, ease));
         GlassUi.drawText(ctx, tr, Lang.tr("Опыт", "XP") + "  " + Math.round(pl.experienceProgress * 100f) + "%", sx, sy,
-                GlassUi.applyAlpha(0xFF9EA9BC, ease), 0.5f);
+                GlassUi.applyAlpha(0xFFCAD1E1, ease), 0.5f);
     }
 
     private static String clip(TextRenderer tr, String s, float scale, float maxW) {
@@ -176,9 +182,11 @@ public final class InvPanel {
     private static void drawHandCard(DrawContext ctx, TextRenderer tr, float x, float y, String lbl, ItemStack st,
                                      boolean drawItem, int mx, int my, float ease, int accentBright) {
         boolean hov = inside(mx, my, x, y, HAND_W, HAND_H);
-        GlassUi.drawRoundedRect(ctx, x, y, HAND_W, HAND_H, 4f, GlassUi.applyAlpha(hov ? 0xAA1D2332 : 0x6A131722, ease));
+        GlassUi.drawRoundedGradient(ctx, x, y, HAND_W, HAND_H, 4f,
+                    GlassUi.applyAlpha(hov ? 0x59000000 | accentBright : 0x343F4B61, ease),
+                    GlassUi.applyAlpha(0x94101420, ease));
         if (hov) GlassUi.drawRoundedOutline(ctx, x, y, HAND_W, HAND_H, 4f, 0.6f, GlassUi.applyAlpha(0x78000000 | accentBright, ease));
-        GlassUi.drawText(ctx, tr, lbl, x + 21f, y + 4f, GlassUi.applyAlpha(0xFF8C97AB, ease), 0.46f);
+        GlassUi.drawText(ctx, tr, lbl, x + 21f, y + 4f, GlassUi.applyAlpha(0xFFB6BFD1, ease), 0.46f);
         if (st.isEmpty()) return;
         if (drawItem) {
             ctx.drawItem(st, Math.round(x + 2f), Math.round(y + 2f));
@@ -192,12 +200,7 @@ public final class InvPanel {
 
     private static void drawCell(DrawContext ctx, float ix, float iy, boolean hov, boolean selected, float ease, int accentBright) {
         float sx = ix - 0.5f, sy = iy - 0.5f;
-        GlassUi.drawRoundedRect(ctx, sx, sy, 17f, 17f, 3.2f, GlassUi.applyAlpha(hov ? 0xAA232A3C : 0x70151A25, ease));
-        if (selected) {
-            GlassUi.drawRoundedOutline(ctx, sx, sy, 17f, 17f, 3.2f, 0.9f, GlassUi.applyAlpha(0xC0FFFFFF, ease));
-        } else if (hov) {
-            GlassUi.drawRoundedOutline(ctx, sx, sy, 17f, 17f, 3.2f, 0.75f, GlassUi.applyAlpha(0x88000000 | accentBright, ease));
-        }
+        GlassUi.drawGlassSlot(ctx, sx, sy, 17f, hov, selected, ease, accentBright);
     }
 
     private static String join(List<String> list, int from, int to) {

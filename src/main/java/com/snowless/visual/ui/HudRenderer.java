@@ -146,7 +146,7 @@ public final class HudRenderer {
         float x = sw - panelW * scale - 8f;
         float y = Math.max(58f, sh * 0.36f);
 
-        int accent = GlassUi.NOIR_WHITE;
+        int accent = GlassUi.glassAccent(SnowlessClient.CONFIG.getUiAccent());
         int bright = GlassUi.brighten(accent, 0.34f);
 
         ctx.getMatrices().push();
@@ -199,8 +199,7 @@ public final class HudRenderer {
         ctx.getMatrices().translate(x, y, 0f);
         ctx.getMatrices().scale(totalScale, totalScale, 1f);
 
-        // HUD в стиле меню: единственный акцент — матовый белый
-        int rgb = GlassUi.NOIR_WHITE;
+        int rgb = GlassUi.glassAccent(wc.color);
         float op = wc.getOpacity();
 
         switch (id) {
@@ -694,18 +693,11 @@ public final class HudRenderer {
         }
     }
 
-    /** Фон любого виджета — тот же чёрный лак, что и меню: глянец сверху, светлая кромка, срез угла и редкий блик. */
     private static void drawGlassBox(DrawContext ctx, float x, float y, float w, float h, float r, int accent, float opacity) {
         float op = Math.max(0.12f, Math.min(1f, opacity));
         float cut = Math.min(5f, h * 0.28f);
         GlassUi.drawSoftShadow(ctx, x, y + 1.5f, w, h, r, 6f, GlassUi.applyAlpha(0x70000000, op));
-        GlassUi.drawShape(ctx, x, y, w, h, r, cut, 1,
-                GlassUi.applyAlpha(0xEC000000 | GlassUi.NOIR_TOP, op), GlassUi.applyAlpha(0xF4000000 | GlassUi.NOIR_BOT, op));
-        GlassUi.drawShape(ctx, x, y, w, Math.min(h, Math.max(8f, h * 0.42f)), r, 0f, -1,
-                GlassUi.applyAlpha(0x16FFFFFF, op), 0x00FFFFFF);
-        GlassUi.drawShapeOutline(ctx, x, y, w, h, r, cut, 1, 0.7f,
-                GlassUi.applyAlpha(0x34FFFFFF, op), GlassUi.applyAlpha(0x08FFFFFF, op));
-        GlassUi.drawTopHighlight(ctx, x, y, w, r, GlassUi.applyAlpha(0x5AFFFFFF, op));
+        GlassUi.drawGlassSurface(ctx, x, y, w, h, r, cut, 1, SnowlessClient.CONFIG.menuGlassColor, accent, op);
         // Блик пробегает по виджету раз в ~7 секунд; соседние виджеты — со сдвигом
         double tt = (System.nanoTime() / 1e9 + (x * 0.013 + y * 0.021)) % 7.0;
         if (tt < 1.4) GlassUi.drawShine(ctx, x, y, w, h, (float) (tt / 1.4), 0xFFFFFF, op * 0.10f);
