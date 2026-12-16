@@ -33,6 +33,8 @@
     "LivingEntityRendererInvoker",
     "SlotAccessor",
     "InventoryScreenMixin",
+    "RecipeBookScreenMixin",
+    "RecipeBookWidgetMixin",
     "FontStorageMixin"
   ],
   "injectors": {

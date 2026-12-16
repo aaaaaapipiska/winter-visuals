@@ -578,14 +578,22 @@ public class ClickGuiScreen extends Screen {
                 () -> c.customSky, v -> { c.customSky = v; c.save(); },
                 d -> { c.skyMode = Math.floorMod(c.skyMode + d, SnowlessConfig.SKY_MODE_NAMES.length); c.save(); },
                 c::getSkyModeName, () -> c.skySolidColor,
-                v -> { c.skySolidColor = v; c.customSky = true; if (c.getSkyMode() == 0) c.skyMode = 1; c.save(); }));
+                v -> { c.skySolidColor = v; c.customSky = true; if (c.getSkyMode() == 0 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 1; c.save(); }));
+        add(Item.slider("Яркость неба", "Sky Brightness", Category.SKY,
+                () -> (c.getSkyBrightness() - 0.20f) / 1.60f,
+                t -> c.skyBrightness = 0.20f + (float) t * 1.60f,
+                () -> Math.round(c.getSkyBrightness() * 100f) + "%"));
+        add(Item.slider("Дневной свет", "Skylight", Category.SKY,
+                () -> (c.getSkyLightScale() - 0.20f) / 1.60f,
+                t -> c.skyLightScale = 0.20f + (float) t * 1.60f,
+                () -> Math.round(c.getSkyLightScale() * 100f) + "%"));
         add(Item.expand("Градиент неба: низ / середина", "Sky Gradient: Bot / Mid", Category.SKY,
                 null, null, null, null,
-                () -> c.skyGradColor1, v -> { c.skyGradColor1 = v; c.customSky = true; if (c.getSkyMode() < 2) c.skyMode = 2; c.save(); })
-                .withSecondColor(() -> c.skyGradColor2, v -> { c.skyGradColor2 = v; c.customSky = true; if (c.getSkyMode() < 2) c.skyMode = 2; c.save(); }));
+                () -> c.skyGradColor1, v -> { c.skyGradColor1 = v; c.customSky = true; if (c.getSkyMode() < 2 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 2; c.save(); })
+                .withSecondColor(() -> c.skyGradColor2, v -> { c.skyGradColor2 = v; c.customSky = true; if (c.getSkyMode() < 2 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 2; c.save(); }));
         add(Item.expand("Градиент неба: верх (3-й цвет)", "Sky Gradient: Top (Color 3)", Category.SKY,
                 null, null, null, null,
-                () -> c.skyGradColor3, v -> { c.skyGradColor3 = v; c.customSky = true; if (c.getSkyMode() < 2) c.skyMode = 2; c.save(); }));
+                () -> c.skyGradColor3, v -> { c.skyGradColor3 = v; c.customSky = true; if (c.getSkyMode() < 2 || c.getSkyMode() >= SnowlessConfig.SKY_AURORA) c.skyMode = 2; c.save(); }));
         group("Время и свет", "Time & Light", Category.SKY);
         add(Item.expand("Время суток", "Time of Day", Category.SKY, null, null,
                 d -> { c.timeMode = Math.floorMod(c.timeMode + d, SnowlessConfig.TIME_MODE_NAMES.length); c.save(); },
@@ -1600,7 +1608,9 @@ public class ClickGuiScreen extends Screen {
             case R_MODE, R_MODE_SUB -> {
                 boolean sub = type == R_MODE_SUB;
                 boolean indent = sub && it.rows.length > 1 && it.rows[0] == R_HEAD;
-                float zoneW = Math.min(w * 0.56f, 78f), zoneR = x + w, zoneL = zoneR - zoneW;
+                float zoneW = Math.min(w * 0.56f, 78f);
+                if (sub && it.cat == Category.SKY) zoneW = Math.max(zoneW, w - 34f);
+                float zoneR = x + w, zoneL = zoneR - zoneW;
                 addHit(HitKind.MODE, x - 4f, y, w + 8f, ROW_H, null, it, 0, zoneL - 4f, zoneL + zoneW * 0.42f, clipT, clipB);
                 float lx = x + (indent ? 7f : 0f);
                 if (indent) GlassUi.drawCircle(ctx, x + 2.2f, y + ROW_H * 0.5f, 0.9f, a(0x60FFFFFF, al));

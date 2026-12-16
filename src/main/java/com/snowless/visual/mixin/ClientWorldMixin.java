@@ -3,6 +3,7 @@ package com.snowless.visual.mixin;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.render.CustomSkyRenderer;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.client.render.DimensionEffects;
 import net.minecraft.util.math.Vec3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,11 +15,15 @@ public class ClientWorldMixin {
 
     @Inject(method = "getSkyBrightness", at = @At("RETURN"), cancellable = true)
     private void snowless$stormLighting(float tickDelta, CallbackInfoReturnable<Float> cir) {
-        if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.stormMood) {
-            float original = cir.getReturnValue();
-            float moody = Math.max(0.22f, original * 0.56f);
-            cir.setReturnValue(moody);
+        var cfg = SnowlessClient.CONFIG;
+        if (cfg == null) return;
+        float light = cir.getReturnValue();
+        if (cfg.stormMood) light = Math.max(0.22f, light * 0.56f);
+        if (cfg.customSky && cfg.getSkyLightScale() != 1f
+                && ((ClientWorld) (Object) this).getDimensionEffects().getSkyType() == DimensionEffects.SkyType.NORMAL) {
+            light = Math.min(1f, light * cfg.getSkyLightScale());
         }
+        if (light != cir.getReturnValue()) cir.setReturnValue(light);
     }
 
     // Ванильное небо (и всё, что берёт от него цвет) получает ту же палитру, что и купол

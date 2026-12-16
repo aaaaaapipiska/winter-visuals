@@ -66,7 +66,14 @@ public final class CustomSkyRenderer {
     private static final Palette RAIN = new Palette(0xFF47556B, 0xFF2D394E, 0xFF1A2232, 0.18f);
     private static final Palette SNOW = new Palette(0xFF8AA1BA, 0xFF5A718B, 0xFF2E3F57, 0.35f);
 
+    private static final Palette AURORA = new Palette(0xFF657693, 0xFF53679A, 0xFF293F78, 0.6f);
+    private static final Palette SPACE = new Palette(0xFF17131F, 0xFF13101D, 0xFF080712, 1f);
+    private static final Palette TUNDRA = new Palette(0xFFD8E6F3, 0xFFA8BBD3, 0xFF8293AE, 0f);
+
     private CustomSkyRenderer() {}
+
+    public static void preload() { PanoramaSky.load(); }
+    public static void shutdown() { PanoramaSky.close(); }
 
     /** Текущая палитра неба или null, если перекрас выключен или в этом измерении нет обычного неба. */
     public static Palette palette(float tickDelta) {
@@ -76,15 +83,18 @@ public final class CustomSkyRenderer {
         if (world == null) return null;
         if (world.getDimensionEffects().getSkyType() != DimensionEffects.SkyType.NORMAL) return null;
 
-        float timeSec = com.snowless.visual.util.AnimTime.sec();
-        Palette raw = switch (cfg.getSkyMode()) {
+        int mode = cfg.getSkyMode();
+        Palette raw = switch (mode) {
+            case SnowlessConfig.SKY_AURORA -> AURORA;
+            case SnowlessConfig.SKY_BLACK_HOLE -> SPACE;
+            case SnowlessConfig.SKY_TUNDRA -> TUNDRA;
             case 1 -> {
                 int base = cfg.skySolidColor & 0x00FFFFFF;
                 yield new Palette(0xFF000000 | GlassUi.brighten(base, 0.18f), 0xFF000000 | base,
                         0xFF000000 | GlassUi.darken(base, 0.45f), 0.65f);
             }
             case 2 -> {
-                float shift = 0.5f + 0.5f * (float) Math.sin(timeSec * 0.35f);
+                float shift = 0.5f + 0.5f * (float) Math.sin(com.snowless.visual.util.AnimTime.sec() * 0.35f);
                 int g1 = opaque(cfg.skyGradColor1), g2 = opaque(cfg.skyGradColor2), g3 = opaque(cfg.skyGradColor3);
                 yield new Palette(GlassUi.lerpColor(g1, g2, shift * 0.35f), GlassUi.lerpColor(g2, g3, shift * 0.35f),
                         GlassUi.lerpColor(g3, g1, shift * 0.25f), 0.72f);
@@ -93,7 +103,11 @@ public final class CustomSkyRenderer {
             case 3 -> new Palette(opaque(cfg.skySolidColor), opaque(cfg.skyGradColor2), opaque(cfg.skyGradColor3), 0.75f);
             default -> weatherPalette(cfg, world, tickDelta);
         };
-        return cfg.skyGlossy ? raw : flatten(raw);
+        if (!cfg.skyGlossy && mode < SnowlessConfig.SKY_AURORA) raw = flatten(raw);
+        float light = cfg.getSkyBrightness();
+        if (light == 1f) return raw;
+        return new Palette(opaque(GlassUi.darken(raw.bot(), light)), opaque(GlassUi.darken(raw.mid(), light)),
+                opaque(GlassUi.darken(raw.top(), light)), raw.stars());
     }
 
     private static Palette weatherPalette(SnowlessConfig cfg, ClientWorld world, float tickDelta) {
@@ -151,7 +165,10 @@ public final class CustomSkyRenderer {
         float tickDelta = context.tickCounter().getTickDelta(false);
         Palette p = palette(tickDelta);
         if (p == null) return;
-        if (renderShaderSky(client, matrices.peek().getPositionMatrix(), p, tickDelta)) return;
+        int mode = SnowlessClient.CONFIG.getSkyMode();
+        if (mode >= SnowlessConfig.SKY_AURORA) {
+            if (PanoramaSky.draw(matrices.peek().getPositionMatrix(), mode, p.bot(), SnowlessClient.CONFIG.getSkyBrightness())) return;
+        } else if (renderShaderSky(client, matrices.peek().getPositionMatrix(), p, tickDelta)) return;
 
         boolean glossy = SnowlessClient.CONFIG.skyGlossy;
         float viewDist = client.options.getClampedViewDistance() * 16.0f;
@@ -584,9 +601,13 @@ public final class CustomSkyRenderer {
         }
     }
 
-    private static int linkSky(String frag) {
+    static int linkSky(String frag) {
         int vs = compileSky(GL20.GL_VERTEX_SHADER, SKY_VERT), fs = compileSky(GL20.GL_FRAGMENT_SHADER, frag);
-        if (vs == 0 || fs == 0) return 0;
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GL20.glDeleteShader(vs);
+            if (fs != 0) GL20.glDeleteShader(fs);
+            return 0;
+        }
         int prog = GL20.glCreateProgram();
         GL20.glAttachShader(prog, vs);
         GL20.glAttachShader(prog, fs);
@@ -595,6 +616,7 @@ public final class CustomSkyRenderer {
         GL20.glDeleteShader(fs);
         if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == 0) {
             LOG.error("Sky link failed: {}", GL20.glGetProgramInfoLog(prog));
+            GL20.glDeleteProgram(prog);
             return 0;
         }
         return prog;

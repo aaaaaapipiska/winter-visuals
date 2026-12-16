@@ -84,7 +84,7 @@ public class InGameHudMixin {
     @Inject(method = "renderHealthBar", at = @At("HEAD"), cancellable = true)
     private void snowless$customHealthBar(
             DrawContext context, PlayerEntity player, int x, int y, int lines,
-            int regeneratingHeartIndex, float maxHealth, int lastHealth, int health,
+            int regeneratingHeartIndex, float maxHealth, int health, int previousHealth,
             int absorption, boolean blinking, CallbackInfo ci
     ) {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customHearts) return;
@@ -98,6 +98,8 @@ public class InGameHudMixin {
         int totalHearts = totalMaxHearts + MathHelper.ceil((double) absorption / 2.0);
         // Контур тонируется цветом сердца: форму пустого слота видно при любом перекрасе
         int outlineCol = blinking ? 0xFFF2F6FF : (0xE6000000 | GlassUi.darken(baseRgb, 0.42f));
+        // В 1.21.4 health — текущие HP, previousHealth запаздывает при серии ударов.
+        // Мигает только контур, потерянные половинки остаются пустыми.
         int socketCol = 0xE00D1018;
         // Пульс на низком ХП: заполненные сердца «дышат», урон сразу бросается в глаза
         float pulse = (health <= 6 && health > 0)
@@ -116,12 +118,11 @@ public class InGameHudMixin {
 
             if (i >= totalMaxHearts) {
                 int av = absorption - (i - totalMaxHearts) * 2;
-                snowless$drawPixelHeart(context, hx, hy, av >= 2 ? 2 : (av == 1 ? 1 : 0), 0xFFD452, outlineCol, socketCol, false, 1.0f, 1.0f);
+                snowless$drawPixelHeart(context, hx, hy, av >= 2 ? 2 : (av == 1 ? 1 : 0), 0xFFD452, outlineCol, socketCol, 1.0f, 1.0f);
             } else {
                 int hv = health - i * 2;
                 int mode = hv >= 2 ? 2 : (hv == 1 ? 1 : 0);
-                boolean ghost = blinking && mode < 2 && (lastHealth - i * 2) > hv;
-                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol, ghost, pulse, heartA);
+                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol, pulse, heartA);
             }
         }
     }
@@ -161,14 +162,13 @@ public class InGameHudMixin {
 
     @Unique
     private static void snowless$drawPixelHeart(DrawContext ctx, int x, int y, int mode, int rgb,
-                                                int outline, int socket, boolean ghost, float pulse, float alphaMul) {
+                                                int outline, int bg, float pulse, float alphaMul) {
         // Вертикальный градиент: светлый верх -> основной цвет -> тёмный низ
         int fa = Math.max(1, Math.round(255 * Math.max(0f, Math.min(1f, alphaMul))));
         int top = (fa << 24) | GlassUi.darken(GlassUi.brighten(rgb, 0.55f), pulse);
         int main = (fa << 24) | GlassUi.darken(rgb, pulse);
         int bottom = (fa << 24) | GlassUi.darken(GlassUi.darken(rgb, 0.68f), pulse);
         int shine = (fa << 24) | GlassUi.brighten(rgb, 0.9f);
-        int bg = ghost ? (0x99000000 | GlassUi.brighten(rgb, 0.35f)) : socket;
 
         ctx.fill(x + 1, y, x + 3, y + 1, outline); ctx.fill(x + 6, y, x + 8, y + 1, outline);
         ctx.fill(x, y + 1, x + 1, y + 5, outline); ctx.fill(x + 3, y + 1, x + 4, y + 2, outline);

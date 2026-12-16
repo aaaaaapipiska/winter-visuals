@@ -3,7 +3,6 @@ package com.snowless.visual.mixin;
 import com.snowless.visual.ui.GlassUi;
 import com.snowless.visual.ui.InvPanel;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.ScreenPos;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.client.gui.screen.ingame.RecipeBookScreen;
 import net.minecraft.client.gui.screen.recipebook.RecipeBookWidget;
@@ -15,7 +14,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Инвентарь игрока в стиле экрана «инвентарь цели»: своя панель, слоты переставлены,
@@ -60,10 +58,5 @@ public abstract class InventoryScreenMixin extends RecipeBookScreen<PlayerScreen
     @Inject(method = "drawForeground", at = @At("HEAD"), cancellable = true)
     private void snowless$foreground(DrawContext ctx, int mouseX, int mouseY, CallbackInfo ci) {
         if (InvPanel.enabled()) ci.cancel();
-    }
-
-    @Inject(method = "getRecipeBookButtonPos", at = @At("HEAD"), cancellable = true)
-    private void snowless$recipeButton(CallbackInfoReturnable<ScreenPos> cir) {
-        if (InvPanel.enabled()) cir.setReturnValue(new ScreenPos(InvPanel.recipeButtonX(this.x), InvPanel.recipeButtonY(this.y)));
     }
 }

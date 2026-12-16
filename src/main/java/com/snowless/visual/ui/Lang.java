@@ -39,5 +39,5 @@ public final class Lang {
     public static final String[] SHADER_PRESET_EN = {"Off", "Vibrant PvP", "Warm Sunset", "Frost Ice", "Cinema"};
     public static final String[] HIT_SOUND_EN = {"Off", "Crystal", "Bell", "Click", "Bass"};
     public static final String[] WEATHER_MODE_EN = {"Clear", "Rain", "Snow", "Thunder"};
-    public static final String[] SKY_MODE_EN = {"Weather", "Solid Color", "Gradient", "Custom"};
+    public static final String[] SKY_MODE_EN = {"Weather", "Solid Color", "Gradient", "Custom", "Northern Lights", "Black Hole", "Arctic Tundra"};
 }

@@ -1,0 +1,12 @@
+Snowless Visual sky panoramas
+
+Northern Lights and Snowy Overcast by tevy (CC0 1.0).
+https://tevy.dev/skies/northern-lights/v1/2k.jpg
+https://tevy.dev/skies/snowy-overcast/v1/2k.jpg
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Black hole visualization by NASA's Goddard Space Flight Center / J. Schnittman and B. Powell.
+NASA SVS 14576, Plunge Rect, frame 01250. Resized to 2048 x 1024.
+https://svs.gsfc.nasa.gov/14576/
+https://svs.gsfc.nasa.gov/vis/a010000/a014500/a014576/frames/8192x4096_2x1_60p/Plunge_Rect/framer_0005_01250.jpg
+https://svs.gsfc.nasa.gov/help/

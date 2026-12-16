@@ -65,7 +65,9 @@ public class SnowlessConfig {
     public static final String[] SHADER_PRESET_NAMES = {"Выкл", "Яркий PvP", "Закат", "Лёд", "Кино"};
     public static final String[] HIT_SOUND_NAMES = {"Выкл", "Кристалл", "Колокол", "Щелчок", "Басс"};
     public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
-    public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom"};
+    public static final int SKY_AURORA = 4, SKY_BLACK_HOLE = 5, SKY_TUNDRA = 6;
+    public static final String[] SKY_MODE_NAMES = {"Погода", "Свой цвет", "Градиент", "Custom",
+            "Северное сияние", "Чёрная дыра", "Арктическая тундра"};
     public static final String[] KAGUNE_STYLE_NAMES = {"Без кагуне", "Щупальца", "Двойные", "Осколки", "Хвост"};
     public static final String[] THEME_NAMES = {"Snowless", "Неон", "Закат", "Изумруд", "Багрянец", "Моно", "Золото", "Океан", "Рябина"};
     /** «Рябина»: морозное графитовое стекло, рябиново-алый акцент и снежно-белые эффекты — основная тема визуала. */
@@ -181,6 +183,8 @@ public class SnowlessConfig {
 
     public boolean customSky = true;
     public int skyMode = 0;
+    public float skyBrightness = 1f;
+    public float skyLightScale = 1f;
     public int skySolidColor = 0xFF1A2847;
     public int skyGradColor1 = 0xFF6BCBFF;
     public int skyGradColor2 = 0xFF4A6BFF;
@@ -569,6 +573,8 @@ public class SnowlessConfig {
     public float getGlassFloorStrength() { return Math.max(0f, Math.min(1f, glassFloorStrength)); }
     public float getWeatherScreenRate() { return Math.max(0f, Math.min(1f, weatherScreenRate)); }
     public float getWeatherIntensity() { return Math.max(0.25f, Math.min(1.50f, weatherIntensity)); }
+    public float getSkyBrightness() { return Math.max(0.20f, Math.min(1.80f, skyBrightness)); }
+    public float getSkyLightScale() { return Math.max(0.20f, Math.min(1.80f, skyLightScale)); }
     public int getSkyMode() { return Math.floorMod(skyMode, SKY_MODE_NAMES.length); }
     public String getSkyModeName() { return Lang.pick(SKY_MODE_NAMES, Lang.SKY_MODE_EN, skyMode); }
     public int getHandOutlineColor() { return handOutlineColor & 0x00FFFFFF; }

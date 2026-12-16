@@ -2,7 +2,6 @@ package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.mixin.SlotAccessor;
-import com.snowless.visual.util.TargetHealth;
 import com.snowless.visual.util.TargetIntelTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -67,9 +66,6 @@ public final class InvPanel {
         return null;
     }
 
-    public static int recipeButtonX(int x) { return x + W - 29; }
-    public static int recipeButtonY(int y) { return y + H - 27; }
-
     /** Фон, карточки брони, руки, клетки слотов и шапка. Сами предметы рисует ванильный экран. */
     public static void draw(DrawContext ctx, TextRenderer tr, PlayerScreenHandler h, float x, float y,
                             int mx, int my, float ease) {
@@ -90,7 +86,7 @@ public final class InvPanel {
         PlayerSkinDrawer.draw(ctx, pl.getSkinTextures(), Math.round(x + 9f), Math.round(y + 6f), 14);
         GlassUi.drawText(ctx, tr, pl.getName().getString(), x + 28f, y + 6.5f, GlassUi.applyAlpha(0xFFF6F9FF, ease), 0.68f);
         String stats = String.format(Locale.US, "HP %.1f  •  ABS %.1f  •  LVL %d  •  %s %d",
-                TargetHealth.health(pl), pl.getAbsorptionAmount(), pl.experienceLevel, Lang.tr("Броня", "Armor"), pl.getArmor());
+                pl.getHealth(), pl.getAbsorptionAmount(), pl.experienceLevel, Lang.tr("Броня", "Armor"), pl.getArmor());
         GlassUi.drawText(ctx, tr, stats, x + 28f, y + 15f, GlassUi.applyAlpha(0xFFCAD1E1, ease), 0.5f);
         String hint = "[" + mc.options.inventoryKey.getBoundKeyLocalizedText().getString() + " / ESC]";
         float hw = GlassUi.getTextWidth(tr, hint, 0.5f);
