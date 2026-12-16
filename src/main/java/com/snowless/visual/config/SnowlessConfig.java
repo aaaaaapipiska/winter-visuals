@@ -184,6 +184,11 @@ public class SnowlessConfig {
     public float weatherHaze = 0.60f;
     public boolean weatherPuddles = true;
     public boolean puddleReflections = true;
+    public boolean localMist = false;
+    public float mistDensity = 0.48f;
+    public int mistColor = 0xFFD4DCF5;
+    public boolean glassRadiusEnabled = false;
+    public int glassRadius = 32;
     public boolean glassFloor = false;
     public float glassFloorStrength = 0.6f;
 
@@ -363,6 +368,23 @@ public class SnowlessConfig {
     public boolean hitEffect = true;
     public int hitEffectStyle = 0;
     public int hitEffectColor = 0xFFFFFFFF;
+
+    public static final class HandPlacement {
+        public float x, y, depth;
+        public void set(float x, float y, float depth) {
+            this.x = Math.clamp(x, -0.95f, 0.95f);
+            this.y = Math.clamp(y, -0.95f, 0.95f);
+            this.depth = Math.clamp(depth, -0.55f, 0.20f);
+        }
+    }
+
+    private HandPlacement leftHand = new HandPlacement(), rightHand = new HandPlacement();
+    private HandPlacement leftItem = new HandPlacement(), rightItem = new HandPlacement();
+
+    public HandPlacement placement(boolean left, boolean item) {
+        if (item) return left ? leftItem : rightItem;
+        return left ? leftHand : rightHand;
+    }
 
     public boolean viewModel = true;
     public float handDistance = 0.28f;
@@ -583,6 +605,8 @@ public class SnowlessConfig {
     // Геттеры погоды, неба и обводки руки
     public int getWeatherMode() { return Math.floorMod(weatherMode, WEATHER_MODE_NAMES.length); }
     public String getWeatherModeName() { return Lang.pick(WEATHER_MODE_NAMES, Lang.WEATHER_MODE_EN, weatherMode); }
+    public float getMistDensity() { return Math.clamp(mistDensity, 0f, 1f); }
+    public int getGlassRadius() { return Math.clamp(glassRadius, 8, 128); }
     public float getGlassFloorStrength() { return Math.max(0f, Math.min(1f, glassFloorStrength)); }
     public float getWeatherWind() { return Math.clamp(weatherWind, 0f, 1f); }
     public float getWeatherHaze() { return Math.clamp(weatherHaze, 0f, 1f); }
@@ -732,6 +756,13 @@ public class SnowlessConfig {
                 JsonObject data = GSON.fromJson(json, JsonObject.class);
                 SnowlessConfig cfg = GSON.fromJson(data, SnowlessConfig.class);
                 if (cfg != null) {
+                    if (cfg.localMist) cfg.customFog = false;
+                    if (cfg.leftHand == null) cfg.leftHand = new HandPlacement();
+                    if (cfg.rightHand == null) cfg.rightHand = new HandPlacement();
+                    if (cfg.leftItem == null) cfg.leftItem = new HandPlacement();
+                    if (cfg.rightItem == null) cfg.rightItem = new HandPlacement();
+                    for (HandPlacement p : new HandPlacement[]{cfg.leftHand, cfg.rightHand, cfg.leftItem, cfg.rightItem})
+                        p.set(p.x, p.y, p.depth);
                     if (cfg.keyGui <= 0) cfg.keyGui = GLFW.GLFW_KEY_RIGHT_SHIFT;
                     if (cfg.keyImpact <= 0) cfg.keyImpact = GLFW.GLFW_KEY_G;
                     if (cfg.keyCursor <= 0) cfg.keyCursor = GLFW.GLFW_KEY_H;

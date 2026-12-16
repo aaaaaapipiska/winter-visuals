@@ -468,20 +468,26 @@ public final class WeatherRenderer {
     private static float glassEnv = 1f;
 
     /** Пол: стеклянный слой (если включён) или мокрый пол с лужами в дождь. Вызывается до частиц. */
+    public static void renderGlass(WorldRenderContext context) {
+        renderFloorPass(context, true);
+    }
+
     public static void renderFloors(WorldRenderContext context) {
+        renderFloorPass(context, false);
+    }
+
+    private static void renderFloorPass(WorldRenderContext context, boolean terrainPass) {
         SnowlessConfig cfg = SnowlessClient.CONFIG;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (cfg == null || mc.world == null || mc.player == null) return;
         int mode = cfg.weatherEnabled ? cfg.getWeatherMode() : 0;
-        boolean glass = cfg.glassFloor && mode != 2 && !(mode != 0 && cfg.weatherPuddles);
-        if (!glass && mode != 2 && wetness <= 0.005f) return;
-        MatrixStack matrices = context.matrixStack();
-        if (matrices == null) return;
+        boolean glass = cfg.glassFloor && cfg.getGlassFloorStrength() > 0.001f;
+        if (terrainPass ? !glass : mode != 2 && wetness <= 0.005f) return;
         Vec3d cam = context.camera().getPos();
         float td = context.tickCounter().getTickDelta(false);
         Fog prevFog = RenderSystem.getShaderFog();
         try {
-            renderFloorShader(mc, cfg, matrices.peek().getPositionMatrix(), cam, td, now(), prevFog, mode, glass);
+            renderFloorShader(mc, cfg, context.positionMatrix(), cam, td, now(), prevFog, mode, terrainPass);
         } finally {
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);
@@ -492,12 +498,11 @@ public final class WeatherRenderer {
     }
 
     /** Собирает для шейдера пола небо, туман, светило, отпечатки и шаги — и рисует пол. */
-    private static void renderFloorShader(MinecraftClient mc, SnowlessConfig cfg, Matrix4f m, Vec3d cam, float td, float now,
+    private static void renderFloorShader(MinecraftClient mc, SnowlessConfig cfg, Matrix4f viewRot, Vec3d cam, float td, float now,
                                           Fog fog, int mode, boolean glass) {
         ClientWorld world = mc.world;
-        Matrix4f viewRot = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(m);
         Matrix4f proj = RenderSystem.getProjectionMatrix();
-        if (mode == 2) {
+        if (!glass && mode == 2) {
             int count = 0;
             for (int i = FOOTPRINTS.size() - 1; i >= 0 && count < WetFloorRenderer.MAX_FOOT; i--) {
                 Footprint f = FOOTPRINTS.get(i);
@@ -508,7 +513,7 @@ public final class WeatherRenderer {
                 FOOT_DATA[k + 2] = f.yaw;
                 FOOT_DATA[k + 3] = 1f - smooth(8f, 14f, age(now, f.born));
             }
-            WetFloorRenderer.renderSnow(mc, viewRot, proj, cam, FOOT_DATA, count);
+            WetFloorRenderer.renderSnow(mc, new Matrix4f(viewRot), proj, cam, FOOT_DATA, count);
             return;
         }
         boolean raining = mode == 1 || mode == 3;

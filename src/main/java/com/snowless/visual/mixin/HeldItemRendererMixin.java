@@ -2,6 +2,9 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.render.CosmeticsRenderer;
+import com.snowless.visual.ui.HandLayoutScreen;
+import com.mojang.blaze3d.systems.RenderSystem;
+import org.joml.Matrix4f;
 import com.snowless.visual.util.OffhandSwapManager;
 import com.snowless.visual.util.ItemSwingAnimator;
 import com.snowless.visual.util.ItemSwingPoses;
@@ -32,6 +35,35 @@ public abstract class HeldItemRendererMixin {
     @Shadow
     protected abstract void applySwingOffset(MatrixStack matrices, Arm arm, float swingProgress);
 
+    @Shadow
+    protected abstract void renderArmHoldingItem(MatrixStack matrices, VertexConsumerProvider consumers,
+                                                  int light, float equip, float swing, Arm arm);
+
+    @Unique private final Matrix4f snowless$shift = new Matrix4f();
+
+    @Unique
+    private void snowless$position(MatrixStack matrices, Arm arm, boolean item) {
+        var cfg = SnowlessClient.CONFIG;
+        if (cfg == null || !cfg.viewModel) return;
+        var p = cfg.placement(arm == Arm.LEFT, item);
+        if (p.x == 0 && p.y == 0 && p.depth == 0) return;
+        var projection = RenderSystem.getProjectionMatrix();
+        if (Math.abs(projection.m00()) < 1e-5f || Math.abs(projection.m11()) < 1e-5f) return;
+        // A screen-space shift scales with -Z, so near and far vertices follow the cursor equally.
+        snowless$shift.identity().m20(-2f * p.x / projection.m00()).m21(2f * p.y / projection.m11());
+        snowless$shift.translate(0, 0, p.depth);
+        matrices.peek().getPositionMatrix().mulLocal(snowless$shift);
+    }
+
+    @Inject(method = "renderFirstPersonItem", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/util/math/MatrixStack;push()V", ordinal = 0, shift = At.Shift.AFTER))
+    private void snowless$placeViewModel(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
+            float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
+            VertexConsumerProvider consumers, int light, CallbackInfo ci) {
+        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+        snowless$position(matrices, arm, !item.isEmpty());
+    }
+
     @Unique
     private ItemStack snowless$currentItem = ItemStack.EMPTY;
 
@@ -44,6 +76,19 @@ public abstract class HeldItemRendererMixin {
     ) {
         if (SnowlessClient.CONFIG == null) return;
 
+        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+        if (MinecraftClient.getInstance().currentScreen instanceof HandLayoutScreen editor
+                && (editor.previewArms() || item.isEmpty())) {
+            matrices.push();
+            try {
+                snowless$position(matrices, arm, false);
+                this.renderArmHoldingItem(matrices, vertexConsumers, light, 0f, 0f, arm);
+            } finally {
+                matrices.pop();
+            }
+            ci.cancel();
+            return;
+        }
         if (item.isOf(Items.SHIELD) && !SnowlessClient.CONFIG.renderShield) {
             ci.cancel();
             return;
@@ -54,13 +99,13 @@ public abstract class HeldItemRendererMixin {
         }
 
         this.snowless$currentItem = item;
-        Arm arm = (hand == Hand.MAIN_HAND) ? player.getMainArm() : player.getMainArm().getOpposite();
         // Фаза анимации идёт всегда, даже с пустой рукой, — так при смене предмета нет рывков
         ItemSwingAnimator.update(player, hand, arm, SnowlessClient.CONFIG.getSwingStyle());
 
         // Место под будущие 3D-модели предметов в руке (мечи, яблоки): пока моделей нет — рисует ванилла
         if (CosmeticsRenderer.hasHeldModel(item)) {
             matrices.push();
+            snowless$position(matrices, arm, true);
             this.applyEquipOffset(matrices, arm, equipProgress);
             this.applySwingOffset(matrices, arm, swingProgress);
             CosmeticsRenderer.renderHeldModel(matrices, item, (arm == Arm.RIGHT) ? 1 : -1);

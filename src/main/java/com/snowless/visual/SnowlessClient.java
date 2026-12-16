@@ -14,6 +14,7 @@ import com.snowless.visual.render.ProjectileHelperRenderer;
 import com.snowless.visual.render.TargetEspRenderer;
 import com.snowless.visual.render.TrailRenderer;
 import com.snowless.visual.render.WeatherRenderer;
+import com.snowless.visual.render.LocalMistRenderer;
 import com.snowless.visual.ui.ClickGuiScreen;
 import com.snowless.visual.ui.HudRenderer;
 import com.snowless.visual.ui.ImpactOverlayScreen;
@@ -77,6 +78,7 @@ public class SnowlessClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> KillEffectRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CustomSkyRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HandOutlineRenderer.shutdown());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> LocalMistRenderer.shutdown());
         registerKeybinds();
         registerTickEvents();
         registerCombatEvents();
@@ -239,9 +241,12 @@ public class SnowlessClient implements ClientModInitializer {
         });
         WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register(BlockOverlayRenderer::render);
 
+        // Composite only opaque terrain, before players or item entities enter the depth buffer.
+        WorldRenderEvents.BEFORE_ENTITIES.register(WeatherRenderer::renderGlass);
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             // Пол (мокрый или стеклянный) — первым: частицы и эффекты ложатся уже поверх отражений
             WeatherRenderer.renderFloors(context);
+            LocalMistRenderer.render(context);
             LandingWaveRenderer.render(context);
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);

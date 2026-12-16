@@ -53,7 +53,7 @@ public class ClickGuiScreen extends Screen {
     /** Группы, у которых главный переключатель вынесен в шапку карточки. */
     private static final Set<String> MASTER_GROUPS = Set.of(
             "Target ESP", "On Kill", "Trail", "Landing", "Footsteps", "Animation", "View Model", "Outline",
-            "Fog", "Particles", "X-Ray", "Weather", "Sky", "FlexAura", "Impact Mode", "Crush Aura");
+            "Fog", "Particles", "X-Ray", "Weather", "Local Mist", "Sky", "FlexAura", "Impact Mode", "Crush Aura");
 
     /** Порядок пунктов = порядок в боковой панели; с {@link #STYLE} начинается раздел «Client». */
     private enum Category {
@@ -458,6 +458,9 @@ public class ClickGuiScreen extends Screen {
         group("Положение", "View Model", Category.HANDS);
         add(Item.toggle("ViewModel (Руки)", "ViewModel (Hands)", Category.HANDS,
                 () -> c.viewModel, v -> { c.viewModel = v; c.save(); }));
+        add(Item.action("Позиции рук и предметов", "Hand & Item Positions", Category.HANDS,
+                () -> Lang.tr("Изменить", "Edit"),
+                () -> MinecraftClient.getInstance().setScreen(new HandLayoutScreen(this))));
         add(Item.slider("Отдаление рук", "Hand Distance", Category.HANDS,
                 () -> c.getHandDistance() / 0.65f, t -> c.handDistance = (float) t * 0.65f,
                 () -> String.format(Locale.US, "%.2f", c.getHandDistance())));
@@ -527,16 +530,16 @@ public class ClickGuiScreen extends Screen {
         add(Item.toggle("Поиск данжей и спавнеров", "Dungeons & Spawners HUD", Category.WORLD,
                 () -> c.structureTracker, v -> { c.structureTracker = v; c.save(); }));
         group("Туман", "Fog", Category.WORLD);
-        add(Item.expand("Густой туман", "Custom Fog", Category.WORLD,
-                () -> c.customFog, v -> { c.customFog = v; c.save(); },
+        add(Item.expand("Дальний туман", "Distance Fog", Category.WORLD,
+                () -> c.customFog, v -> { c.customFog = v; if (v) c.localMist = false; c.save(); },
                 null, null, () -> c.fogColor, v -> { c.fogColor = v; c.save(); }));
         add(Item.slider("Старт тумана", "Fog Start", Category.WORLD,
                 () -> (c.fogStartPct - 0.05f) / 0.80f,
                 t -> { c.fogStartPct = 0.05f + (float) t * 0.80f; if (c.fogEndPct < c.fogStartPct + 0.12f) c.fogEndPct = Math.min(1f, c.fogStartPct + 0.12f); },
-                () -> Math.round(c.fogStartPct * 100f) + "%"));
+                () -> Math.round(c.fogStartPct * 100f) + "%").when(() -> c.customFog));
         add(Item.slider("Конец тумана", "Fog End", Category.WORLD,
                 () -> (c.fogEndPct - 0.30f) / 0.70f, t -> c.fogEndPct = 0.30f + (float) t * 0.70f,
-                () -> Math.round(c.fogEndPct * 100f) + "%"));
+                () -> Math.round(c.fogEndPct * 100f) + "%").when(() -> c.customFog));
         group("Частицы", "Particles", Category.WORLD);
         add(Item.expand("Частицы в мире", "World Particles", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); },
@@ -579,7 +582,7 @@ public class ClickGuiScreen extends Screen {
         add(Item.slider("Ветер", "Wind", Category.SKY, c::getWeatherWind,
                 t -> c.weatherWind = (float) t, () -> Math.round(c.getWeatherWind() * 100) + "%"));
         add(Item.slider("Плотность дымки", "Weather Haze", Category.SKY, c::getWeatherHaze,
-                t -> c.weatherHaze = (float) t, () -> Math.round(c.getWeatherHaze() * 100) + "%"));
+                t -> c.weatherHaze = (float) t, () -> Math.round(c.getWeatherHaze() * 100) + "%").when(() -> !c.localMist));
         add(Item.slider("Капли на экране", "Rain on Screen", Category.SKY, c::getWeatherScreenRate,
                 t -> c.weatherScreenRate = (float) t, () -> Math.round(c.getWeatherScreenRate() * 100) + "%"));
         add(Item.toggle("Блики солнца на экране", "Sun Glare", Category.SKY,
@@ -592,6 +595,12 @@ public class ClickGuiScreen extends Screen {
                 () -> c.snowFootprints, v -> { c.snowFootprints = v; c.save(); }));
         add(Item.toggle("Звук грома при грозе", "Thunder Sounds", Category.SKY,
                 () -> c.weatherSounds, v -> { c.weatherSounds = v; c.save(); }));
+        group("Локальный туман", "Local Mist", Category.SKY);
+        add(Item.expand("Туман в мире", "World Mist", Category.SKY,
+                () -> c.localMist, v -> { c.localMist = v; if (v) c.customFog = false; c.save(); },
+                null, null, () -> c.mistColor, v -> { c.mistColor = v; c.save(); }));
+        add(Item.slider("Густота тумана", "Mist Density", Category.SKY, c::getMistDensity,
+                t -> c.mistDensity = (float) t, () -> Math.round(c.getMistDensity() * 100) + "%"));
         group("Пол", "Floor", Category.SKY);
         add(Item.toggle("Глянец поверхностей", "Glossy Surfaces", Category.SKY,
                 () -> c.glassFloor, v -> { c.glassFloor = v; c.save(); }));
@@ -599,6 +608,12 @@ public class ClickGuiScreen extends Screen {
                 c::getGlassFloorStrength,
                 t -> c.glassFloorStrength = (float) t,
                 () -> Math.round(c.getGlassFloorStrength() * 100f) + "%"));
+        add(Item.toggle("Ограничить радиус", "Limit Gloss Radius", Category.SKY,
+                () -> c.glassRadiusEnabled, v -> { c.glassRadiusEnabled = v; c.save(); }));
+        add(Item.slider("Радиус глянца", "Gloss Radius", Category.SKY,
+                () -> (c.getGlassRadius() - 8) / 120.0,
+                t -> c.glassRadius = 8 + (int) Math.round(t * 120),
+                () -> c.getGlassRadius() + Lang.tr(" бл.", " blocks")).when(() -> c.glassRadiusEnabled));
         group("Небо", "Sky", Category.SKY);
         add(Item.expand("Своё небо", "Custom Sky", Category.SKY,
                 () -> c.customSky, v -> { c.customSky = v; c.save(); },

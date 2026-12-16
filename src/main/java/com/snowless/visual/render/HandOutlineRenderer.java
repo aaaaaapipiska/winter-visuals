@@ -9,9 +9,6 @@ import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL14;
 import org.slf4j.LoggerFactory;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -57,7 +54,6 @@ public final class HandOutlineRenderer {
 
     private static int programId = 0;
     private static int emptyVao = 0;
-    private static int depthCopy, copyWidth, copyHeight;
     private static int uEndLoc, uPhaseLoc;
     private static boolean failed = false;
 
@@ -85,23 +81,7 @@ public final class HandOutlineRenderer {
 
         try {
             if (programId == 0) init();
-            // The main depth attachment is still attached for drawing. Sample a separate snapshot.
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            if (depthCopy == 0) {
-                depthCopy = GL11.glGenTextures();
-                GlStateManager._bindTexture(depthCopy);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            } else GlStateManager._bindTexture(depthCopy);
-            if (w != copyWidth || h != copyHeight) {
-                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24, w, h, 0,
-                        GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, 0L);
-                copyWidth = w;
-                copyHeight = h;
-            }
-            GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+            SceneDepth.capture(w, h);
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.enableBlend();
@@ -180,10 +160,10 @@ public final class HandOutlineRenderer {
     }
 
     public static void shutdown() {
-        if (depthCopy != 0) GlStateManager._deleteTexture(depthCopy);
+        SceneDepth.shutdown();
         if (emptyVao != 0) GL30.glDeleteVertexArrays(emptyVao);
         if (programId != 0) GL20.glDeleteProgram(programId);
-        depthCopy = emptyVao = programId = copyWidth = copyHeight = 0;
+        emptyVao = programId = 0;
         HandMaterialRenderer.shutdown();
     }
 }

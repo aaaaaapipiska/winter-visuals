@@ -14,8 +14,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
@@ -57,12 +55,19 @@ final class WetFloorRenderer {
     private static final String VERT = """
             #version 150
             in vec3 aPos;
+            uniform int uMode;
             uniform mat4 uMV;
             uniform mat4 uProj;
             uniform vec3 uOrigin;
             out vec3 vView;
             out vec3 vWorld;
             void main() {
+                if (uMode == 1) {
+                    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+                    gl_Position = vec4(p, 0.0, 1.0);
+                    vView = vWorld = vec3(0);
+                    return;
+                }
                 vec4 v = uMV * vec4(aPos, 1.0);
                 vView = v.xyz;
                 vWorld = aPos + uOrigin;
@@ -164,13 +169,38 @@ final class WetFloorRenderer {
                 return vec4(0.0);
             }
 
-            // Производные в пространстве камеры дают нормаль видимой грани без отдельного атрибута.
+            vec3 positionAt(vec2 uv, float depth) {
+                vec4 p = uInvProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+                return p.xyz / p.w;
+            }
+
+            // Choose the neighbour on the same plane at block silhouettes.
+            vec3 tangentAt(vec2 uv, vec2 delta, vec3 p) {
+                float f = textureLod(uDepth, uv + delta, 0.0).r;
+                float b = textureLod(uDepth, uv - delta, 0.0).r;
+                vec3 forward = positionAt(uv + delta, f) - p;
+                vec3 backward = p - positionAt(uv - delta, b);
+                return abs(forward.z) < abs(backward.z) ? forward : backward;
+            }
             vec4 glassSurface() {
-                vec3 N = normalize(cross(dFdx(vView), dFdy(vView)));
-                float dist = length(vView);
-                float fade = 1.0 - smoothstep(uRadius - 5.0, uRadius, dist);
+                vec2 uv = gl_FragCoord.xy / uScreen;
+                float d = textureLod(uDepth, uv, 0.0).r;
+                if (d >= 1.0) discard;
+                vec3 p = positionAt(uv, d);
+                float dist = length(p);
+                float fade = uRadius > 0.0 ? 1.0 - smoothstep(uRadius * 0.84, uRadius, dist) : 1.0;
                 if (fade <= 0.0) discard;
-                vec3 V = vView / dist;
+                vec3 dx = tangentAt(uv, vec2(1.0/uScreen.x,0), p);
+                vec3 dy = tangentAt(uv, vec2(0,1.0/uScreen.y), p);
+                vec3 n = cross(dx,dy);
+                if (dot(n,n) < 1e-20) discard;
+                // Snap to the closest world axis to suppress depth quantisation at a distance.
+                vec3 nw = transpose(mat3(uMV)) * normalize(n);
+                vec3 an = abs(nw);
+                int axis = an.x > an.y ? (an.x > an.z ? 0 : 2) : (an.y > an.z ? 1 : 2);
+                if (an[axis] < 0.87) discard;
+                vec3 N = uMV[axis].xyz * sign(nw[axis]);
+                vec3 V = p / dist;
                 vec3 Rv = reflect(V, N);
                 vec3 Rw = transpose(mat3(uMV)) * Rv;
                 vec3 base = textureLod(uScene, gl_FragCoord.xy / uScreen, 0.0).rgb;
@@ -182,10 +212,15 @@ final class WetFloorRenderer {
                 float fresnel = 0.32 + 0.64 * pow(grazing, 4.0);
                 float coat = uGloss * mix(0.65, 1.0, up);
                 vec3 refl = env;
-                if (Rv.z < 0.25 && fade * coat > 0.035) {
-                    int steps = dist > 10.0 || up < 0.5 ? uSteps / 2 : uSteps;
-                    vec4 hit = trace(vView + N * 0.025, Rv, steps, 0.0);
-                    refl = mix(env, hit.rgb, hit.a * (1.0 - smoothstep(-0.1, 0.25, Rv.z)));
+                float nearSSR = 1.0 - smoothstep(5.0, 22.0, dist);
+                if (uSteps <= 6 && Rv.z < -0.02) {
+                    // Single directional lookup instead of a ray march when the frame budget is tight.
+                    vec2 st = project(Rv).xy;
+                    refl = mix(env, textureLod(uScene,clamp(st,0.0,1.0),0.0).rgb, edgeFade(st)*0.58);
+                } else if (uSteps > 6 && nearSSR > 0.0 && Rv.z < 0.25 && fade * coat > 0.035) {
+                    int steps = up < 0.5 ? uSteps / 2 : uSteps;
+                    vec4 hit = trace(p + N * 0.025, Rv, steps, 0.0);
+                    refl = mix(env, hit.rgb, nearSSR * hit.a * (1.0 - smoothstep(-0.1, 0.25, Rv.z)));
                 }
                 refl += max(refl - 0.68, 0.0) * 0.52;
                 vec3 col = mix(base * (1.0 - coat * 0.09), refl, fresnel * coat);
@@ -406,12 +441,6 @@ final class WetFloorRenderer {
     private static int maskTex;
     private static SimpleFramebuffer copy;
     private static int uMode, uGloss, uEnvDim;
-    // Для глянца учитываем все открытые грани вокруг камеры.
-    private static int glassVao, glassVbo, glassCount, glassRadius, glassOX, glassOY, glassOZ;
-    private static int glassMeshX = Integer.MIN_VALUE, glassMeshY, glassMeshZ;
-    private static Object glassWorld = null;
-    private static VoxelShape[] glassCells, spareCells;
-    private static long glassSampledMs;
     private static ByteBuffer maskPixels, spareMask;
     private static int meshRadius;
     private static int[] heightGrid, spareHeight;
@@ -428,10 +457,6 @@ final class WetFloorRenderer {
 
     static void invalidate() {
         meshX = Integer.MIN_VALUE;
-        glassMeshX = Integer.MIN_VALUE;
-        glassCount = 0;
-        glassWorld = null;
-        glassCells = spareCells = null;
         meshWorld = null;
         footSig = Long.MIN_VALUE;
         maskPixels = spareMask = null;
@@ -658,15 +683,8 @@ final class WetFloorRenderer {
         int w = main.textureWidth, h = main.textureHeight;
         if (w <= 0 || h <= 0) return;
         if (!initialized && !init()) return;
-        int radius = quality == 0 ? 12 : quality == 1 ? 16 : 20;
-        try {
-            rebuildGlassIfNeeded(mc.world, BlockPos.ofFloored(cam), radius);
-        } catch (Throwable t) {
-            failed = true;
-            LOG.error("Glass floor mesh failed", t);
-            return;
-        }
-        if (glassCount == 0) return;
+        var cfg = SnowlessClient.CONFIG;
+        int radius = cfg.glassRadiusEnabled ? cfg.getGlassRadius() : 0;
         try {
             if (copy == null) copy = new SimpleFramebuffer(w, h, true);
             else if (copy.textureWidth != w || copy.textureHeight != h) copy.resize(w, h);
@@ -676,29 +694,23 @@ final class WetFloorRenderer {
                     GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
             main.beginWrite(true);
 
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
-            RenderSystem.enableCull();
-            RenderSystem.enablePolygonOffset();
-            RenderSystem.polygonOffset(-1.0f, -6.0f);
-
+            RenderSystem.disableCull();
             GlStateManager._glUseProgram(program);
-            Matrix4f mv = new Matrix4f(viewRot).translate((float) (glassOX - cam.x), (float) (glassOY - cam.y), (float) (glassOZ - cam.z));
             Vector3f sunView = new Vector3f(sunWorld);
             viewRot.transformDirection(sunView).normalize();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 FloatBuffer m16 = stack.mallocFloat(16);
-                GL20.glUniformMatrix4fv(uMV, false, mv.get(m16));
+                GL20.glUniformMatrix4fv(uMV, false, viewRot.get(m16));
                 GL20.glUniformMatrix4fv(uProj, false, proj.get(m16));
                 GL20.glUniformMatrix4fv(uInvProj, false, new Matrix4f(proj).invert().get(m16));
             }
             GL20.glUniform1i(uMode, 1);
             GL20.glUniform1f(uGloss, gloss);
             GL20.glUniform1f(uEnvDim, envDim);
-            GL20.glUniform3f(uOrigin, glassOX, glassOY, glassOZ);
             GL20.glUniform2f(uScreen, w, h);
             GL20.glUniform1f(uTime, time);
             GL20.glUniform3f(uSky, skyR, skyG, skyB);
@@ -707,7 +719,8 @@ final class WetFloorRenderer {
             GL20.glUniform3f(uSunColor, sunColor.x * sunStrength, sunColor.y * sunStrength, sunColor.z * sunStrength);
             GL20.glUniform3f(uCam, (float) cam.x, (float) cam.y, (float) cam.z);
             GL20.glUniform1f(uRadius, radius);
-            GL20.glUniform1i(uSteps, quality == 0 ? 8 : quality == 1 ? 12 : 18);
+            int steps = quality == 0 ? 8 : quality == 1 ? 12 : 18;
+            GL20.glUniform1i(uSteps, Math.clamp(Math.round(steps * SnowlessClient.perfScale()), 6, steps));
             GL20.glUniform1i(uScene, 0);
             GL20.glUniform1i(uDepth, 1);
             GlStateManager._activeTexture(GL13.GL_TEXTURE1);
@@ -715,8 +728,8 @@ final class WetFloorRenderer {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             GlStateManager._bindTexture(copy.getColorAttachment());
 
-            GlStateManager._glBindVertexArray(glassVao);
-            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, glassCount);
+            GlStateManager._glBindVertexArray(emptyVao);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         } catch (Throwable t) {
             failed = true;
             LOG.error("Glass floor disabled", t);
@@ -729,134 +742,12 @@ final class WetFloorRenderer {
             GlStateManager._bindTexture(0);
             BufferRenderer.resetCurrentVertexBuffer();
             main.beginWrite(true);
-            RenderSystem.polygonOffset(0.0f, 0.0f);
-            RenderSystem.disablePolygonOffset();
             RenderSystem.enableDepthTest();
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(true);
             RenderSystem.enableBlend();
             RenderSystem.enableCull();
         }
-    }
-
-    /** Кэш видимых граней в окрестности камеры. */
-    private static void rebuildGlassIfNeeded(ClientWorld world, BlockPos pp, int radius) {
-        long nowMs = System.currentTimeMillis();
-        int px = pp.getX(), py = pp.getY(), pz = pp.getZ();
-        if (glassWorld == world && radius == glassRadius && glassMeshX != Integer.MIN_VALUE && Math.abs(px - glassMeshX) < 2
-                && Math.abs(pz - glassMeshZ) < 2 && Math.abs(py - glassMeshY) < 2 && nowMs - glassSampledMs < 1500L) return;
-        boolean reuse = glassWorld == world && radius == glassRadius && glassCells != null
-                && nowMs - glassSampledMs < 1500L;
-        int dx = px - glassOX, dy = py - glassOY, dz = pz - glassOZ;
-        if (!reuse) glassSampledMs = nowMs;
-        glassWorld = world;
-        glassMeshX = px; glassMeshY = py; glassMeshZ = pz;
-        glassOX = px; glassOY = py; glassOZ = pz;
-        glassRadius = radius;
-        try (SurfaceMesh mesh = new SurfaceMesh()) {
-            mesh.build(world, px, py, pz, radius, reuse ? glassCells : null, dx, dy, dz);
-            spareCells = glassCells;
-            glassCells = mesh.cells;
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
-            try {
-                mesh.data.flip();
-                glassCount = mesh.data.remaining() / 3;
-                if (glassCount > 0) GL15.glBufferData(GL15.GL_ARRAY_BUFFER, mesh.data, GL15.GL_DYNAMIC_DRAW);
-            } finally {
-                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-            }
-        }
-    }
-
-    /** Сетка полных блоков и ступенчатых форм. Соседние кубы читаются из общей маски. */
-    private static final class SurfaceMesh implements AutoCloseable {
-        // Не больше 1,125 МиБ вершин даже в плотной застройке.
-        private static final int MAX_FLOATS = 16384 * 18;
-        private FloatBuffer data = MemoryUtil.memAllocFloat(2048 * 18);
-        private int x, y, z, index, stride, layer;
-        // null за пределами сферы, EMPTY для пропусков. FULL сравниваем по ссылке.
-        private static final VoxelShape EMPTY = VoxelShapes.empty(), FULL = VoxelShapes.fullCube();
-        private VoxelShape[] cells;
-
-        void build(ClientWorld world, int px, int py, int pz, int radius,
-                   VoxelShape[] previous, int dx, int dy, int dz) {
-            int r = radius + 1;
-            stride = 2 * r + 1;
-            layer = stride * stride;
-            int size = layer * stride;
-            if (spareCells == null || spareCells.length != size) cells = new VoxelShape[size];
-            else {
-                cells = spareCells;
-                java.util.Arrays.fill(cells, null);
-            }
-            BlockPos.Mutable pos = new BlockPos.Mutable();
-            int minY = Math.max(-r, world.getBottomY() - py);
-            int maxY = Math.min(r, world.getTopYInclusive() - py);
-            for (y = minY; y <= maxY; y++) {
-                for (z = -r; z <= r; z++) {
-                    index = (y + r) * layer + (z + r) * stride;
-                    for (x = -r; x <= r; x++, index++) {
-                        int distanceSq = x*x + y*y + z*z;
-                        if (distanceSq > (r + 1)*(r + 1)) continue;
-                        // При движении перечитываем новую область и ближайшие блоки.
-                        if (previous != null && distanceSq > 25 && Math.abs(x + dx) <= r
-                                && Math.abs(y + dy) <= r && Math.abs(z + dz) <= r) {
-                            VoxelShape cached = previous[index + dx + dy * layer + dz * stride];
-                            if (cached != null) {
-                                cells[index] = cached;
-                                continue;
-                            }
-                        }
-                        pos.set(px + x, py + y, pz + z);
-                        BlockState state = world.getBlockState(pos);
-                        VoxelShape shape = EMPTY;
-                        if (!state.isAir() && state.getFluidState().isEmpty() && !state.isIn(BlockTags.LEAVES)) {
-                            if (state.isOpaqueFullCube()) shape = FULL;
-                            else if (state.isIn(BlockTags.SLABS) || state.isIn(BlockTags.STAIRS))
-                                shape = state.getOutlineShape(world, pos);
-                        }
-                        cells[index] = shape;
-                    }
-                }
-            }
-            // Сначала ближние поверхности. При исчерпании бюджета пропускаем дальние.
-            for (int start = 0; start <= radius; start += 6) {
-                int end = Math.min(start + 5, radius);
-                for (y = -end; y <= end; y++) {
-                    for (z = -end; z <= end; z++) {
-                        index = (y + r) * layer + (z + r) * stride + r - end;
-                        for (x = -end; x <= end; x++, index++) {
-                            if (Math.abs(x) < start && Math.abs(y) < start && Math.abs(z) < start) continue;
-                            if (data.position() >= MAX_FLOATS) return;
-                            VoxelShape shape = cells[index];
-                            if (shape == FULL) box(0, 0, 0, 1, 1, 1);
-                            else if (shape != null && shape != EMPTY) shape.forEachBox(this::box);
-                        }
-                    }
-                }
-            }
-        }
-
-        private void box(double a, double b, double c, double d, double e, double f) {
-            float x0 = x + (float)a, y0 = y + (float)b, z0 = z + (float)c;
-            float x1 = x + (float)d, y1 = y + (float)e, z1 = z + (float)f;
-            float w = x1 - x0, h = y1 - y0, l = z1 - z0;
-            if (a > 0 || cells[index - 1] != FULL) face(x0,y0,z0, 0,0,l, 0,h,0);
-            if (d < 1 || cells[index + 1] != FULL) face(x1,y0,z0, 0,h,0, 0,0,l);
-            if (b > 0 || cells[index - layer] != FULL) face(x0,y0,z0, w,0,0, 0,0,l);
-            if (e < 1 || cells[index + layer] != FULL) face(x0,y1,z0, 0,0,l, w,0,0);
-            if (c > 0 || cells[index - stride] != FULL) face(x0,y0,z0, 0,h,0, w,0,0);
-            if (f < 1 || cells[index + stride] != FULL) face(x0,y0,z1, w,0,0, 0,h,0);
-        }
-
-        private void face(float x, float y, float z, float u, float v, float w, float i, float j, float k) {
-            if (data.position() >= MAX_FLOATS) return;
-            if (data.remaining() < 18) data = MemoryUtil.memRealloc(data, data.capacity() * 2);
-            data.put(x).put(y).put(z).put(x+u).put(y+v).put(z+w).put(x+u+i).put(y+v+j).put(z+w+k);
-            data.put(x).put(y).put(z).put(x+u+i).put(y+v+j).put(z+w+k).put(x+i).put(y+j).put(z+k);
-        }
-
-        @Override public void close() { MemoryUtil.memFree(data); }
     }
 
     // ------------------------------------------------------------------ сетка пола
@@ -1158,15 +1049,6 @@ final class WetFloorRenderer {
             GlStateManager._glBindVertexArray(0);
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
             emptyVao = GL30.glGenVertexArrays();
-            glassVao = GL30.glGenVertexArrays();
-            glassVbo = GL15.glGenBuffers();
-            GlStateManager._glBindVertexArray(glassVao);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, glassVbo);
-            GL20.glEnableVertexAttribArray(0);
-            GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, 12, 0L);
-            GlStateManager._glBindVertexArray(0);
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
-
             maskTex = GL11.glGenTextures();
             GlStateManager._bindTexture(maskTex);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
