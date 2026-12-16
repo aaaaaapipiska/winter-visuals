@@ -404,7 +404,13 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Эффект удара", "Hit Effect", Category.COMBAT,
                 () -> c.hitEffect, v -> { c.hitEffect = v; c.save(); if (v) HitEffectRenderer.preview(); },
                 d -> { c.hitEffectStyle = Math.floorMod(c.hitEffectStyle + d, SnowlessConfig.HIT_EFFECT_NAMES.length); c.save(); HitEffectRenderer.preview(); },
-                c::getHitEffectStyleName, () -> c.hitEffectColor, v -> { c.hitEffectColor = v; c.save(); }));
+                c::getHitEffectStyleName,
+                () -> c.getHitEffectStyle() == SnowlessConfig.HIT_BLOOD ? c.bloodColor : c.hitEffectColor,
+                v -> {
+                    if (c.getHitEffectStyle() == SnowlessConfig.HIT_BLOOD) c.bloodColor = v;
+                    else c.hitEffectColor = v;
+                    c.save();
+                }));
         add(Item.slider("Сила эффекта удара", "Hit Effect Power", Category.COMBAT,
                 () -> (c.getHitCrystalCount() - 1) / 19.0,
                 t -> { c.hitCrystalCount = 1 + (int) Math.round(t * 19.0); },

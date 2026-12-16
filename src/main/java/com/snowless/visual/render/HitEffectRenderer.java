@@ -15,6 +15,9 @@ import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.hit.EntityHitResult;
+
+import static com.snowless.visual.config.SnowlessConfig.HIT_BLOOD;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
@@ -58,6 +61,12 @@ public final class HitEffectRenderer {
     /** Удар по сущности. */
     public static void onHit(Entity target) {
         if (!enabled()) return;
+        var mc = MinecraftClient.getInstance();
+        if (SnowlessClient.CONFIG.getHitEffectStyle() == HIT_BLOOD && mc.crosshairTarget instanceof EntityHitResult hit
+                && hit.getEntity() == target) {
+            BloodSpray.spawn(hit.getPos(), target.getWidth(), SnowlessClient.CONFIG.getHitCrystalCount());
+            return;
+        }
         spawn(target.getX(), target.getY() + target.getHeight() * 0.55, target.getZ(), target.getWidth(), target.getHeight());
     }
 
@@ -73,6 +82,10 @@ public final class HitEffectRenderer {
     private static void spawn(double cx, double cy, double cz, float w, float h) {
         var cfg = SnowlessClient.CONFIG;
         int style = cfg.getHitEffectStyle();
+        if (style == HIT_BLOOD) {
+            BloodSpray.spawn(new Vec3d(cx, cy, cz), w, cfg.getHitCrystalCount());
+            return;
+        }
         float power = Math.max(1, cfg.getHitCrystalCount()) / 5f; // 5 — обычная сила
         float now = AnimTime.sec();
         switch (style) {
@@ -132,7 +145,9 @@ public final class HitEffectRenderer {
     }
 
     public static void tick(MinecraftClient client) {
-        if (!enabled() || client.world == null) { BITS.clear(); return; }
+        if (!enabled() || client.world == null) { BITS.clear(); BloodSpray.clear(); return; }
+        if (SnowlessClient.CONFIG.getHitEffectStyle() == HIT_BLOOD) BloodSpray.tick(client);
+        else BloodSpray.clear();
         float now = AnimTime.sec();
         BITS.removeIf(b -> age(now, b.born) >= b.delay + b.life);
     }
@@ -140,7 +155,10 @@ public final class HitEffectRenderer {
     // ================================================================ кадр
 
     public static void render(WorldRenderContext context) {
-        if (!enabled() || BITS.isEmpty()) return;
+        if (!enabled()) return;
+        boolean blood = SnowlessClient.CONFIG.getHitEffectStyle() == HIT_BLOOD
+                && BloodSpray.visible(MinecraftClient.getInstance().world);
+        if (!blood && BITS.isEmpty()) return;
         MatrixStack matrices = context.matrixStack();
         if (matrices == null) return;
         float now = AnimTime.sec();
@@ -177,7 +195,7 @@ public final class HitEffectRenderer {
             }
             finish(glow, anyGlow);
             // Иней — обычное смешивание, чтобы белые осколки читались и на светлом фоне
-            if (anyFrost) {
+            if (anyFrost || blood) {
                 RenderSystem.defaultBlendFunc();
                 BufferBuilder frost = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
                 for (Bit b : BITS) {
@@ -186,6 +204,8 @@ public final class HitEffectRenderer {
                     if (t < 0f || t >= b.life) continue;
                     drawFrost(frost, m, b, t, cam, right, up, col, opacity);
                 }
+                if (blood) BloodSpray.draw(frost, m, cam, right, up, context.tickCounter().getTickDelta(false),
+                        SnowlessClient.CONFIG.bloodColor);
                 finish(frost, true);
             }
         } finally {

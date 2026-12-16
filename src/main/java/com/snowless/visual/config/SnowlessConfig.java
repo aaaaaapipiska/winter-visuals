@@ -51,7 +51,8 @@ public class SnowlessConfig {
     public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
     public static final String[] ARMOR_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
     public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
-    public static final String[] HIT_EFFECT_NAMES = {"Искры", "Волна", "Рой", "Иней"};
+    public static final int HIT_BLOOD = 4;
+    public static final String[] HIT_EFFECT_NAMES = {"Искры", "Волна", "Рой", "Иней", "Кровь"};
     // Индекс 2 сохраняет выбор «Распад» из старых конфигов.
     public static final int KILL_SOUL = 0, KILL_ICE = 1, KILL_SHATTER = 2, KILL_EMBER = 3, KILL_BALLOON = 4;
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Душа", "Лёд", "Распад", "Угли", "Воздушный шар"};
@@ -367,6 +368,7 @@ public class SnowlessConfig {
     public int hitCrystalCount = 5;
     public boolean hitEffect = true;
     public int hitEffectStyle = 0;
+    public int bloodColor = 0xFF85080C;
     public int hitEffectColor = 0xFFFFFFFF;
 
     public static final class HandPlacement {
