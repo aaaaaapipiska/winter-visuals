@@ -320,6 +320,10 @@ public class SnowlessConfig {
     public boolean arrowSmokeTrail = true;
     public boolean potionTrajectory = true;
     public boolean funtimeHelpers = true;
+    public String wardenEvent = "/home", wardenBase = "", wardenNames = "";
+    public int wardenChests = 5, wardenReserve = 45;
+    public boolean wardenPotions = true, wardenArmor = true, wardenFood = true;
+    public boolean wardenDust = true, wardenDisorient = true, wardenTrap = true, wardenAura = true;
     public boolean funtimeHints = true;
     public boolean funtimeGrid = true;
     public int funtimePitch = 42;

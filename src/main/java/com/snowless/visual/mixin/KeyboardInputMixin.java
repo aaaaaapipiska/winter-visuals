@@ -33,6 +33,12 @@ public abstract class KeyboardInputMixin extends Input {
         boolean sneak = cur.sneak();
         boolean sprint = cur.sprint();
         boolean modified = false;
+        if (client.currentScreen == null && com.snowless.visual.util.AutoWarden.walking()) {
+            forward = sprint = true;
+            jump |= com.snowless.visual.util.AutoWarden.jumping();
+            this.movementForward = 1f;
+            modified = true;
+        }
 
         // 1. Авто-прыжок под КД (FlexAura)
         if (FlexAuraController.shouldForceJump()) {

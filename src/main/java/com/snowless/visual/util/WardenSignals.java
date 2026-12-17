@@ -1,0 +1,29 @@
+package com.snowless.visual.util;
+
+import java.util.Locale;
+import java.util.regex.*;
+
+final class WardenSignals {
+    private static final Pattern TIME = Pattern.compile("(?<!\\d)(?:(\\d{1,2}):(\\d{2})(?!\\d)|(\\d{1,3})\\s*(?:сек|[сs](?!\\p{L})))");
+    private static final Pattern FORMAT = Pattern.compile("§.");
+    static String clean(String s) {
+        return FORMAT.matcher(s).replaceAll("").toLowerCase(Locale.ROOT).replace('ё','е').trim();
+    }
+    static int seconds(String line) {
+        Matcher m = TIME.matcher(line);
+        if (!m.find()) return -1;
+        return m.group(1) == null ? Integer.parseInt(m.group(3))
+                : Integer.parseInt(m.group(1))*60 + Integer.parseInt(m.group(2));
+    }
+    static boolean pvp(String s) {
+        return s.contains("пвп") || s.contains("pvp") || s.contains("режим боя");
+    }
+    static boolean ended(String s) {
+        return s.contains("закончил") || s.contains("заверш") || s.contains("вышли из")
+                || s.contains("отключен") || s.contains("истек");
+    }
+    static boolean command(String s) {
+        return s != null && s.matches("/[\\p{L}\\d_:-]+(?: [\\p{L}\\d_.:-]+)*") && s.length() <= 255;
+    }
+    private WardenSignals() {}
+}

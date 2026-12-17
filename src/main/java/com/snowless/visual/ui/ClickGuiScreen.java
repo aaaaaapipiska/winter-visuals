@@ -745,6 +745,11 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.round(c.getAutoTotemHealth()) + " HP"));
         add(Item.toggle("Автобег", "Auto-Sprint", Category.UTILITIES, () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
+        group("Автоварден", "Auto Warden", Category.UTILITIES);
+        add(Item.action("Маршрут и добыча", "Route and loot", Category.UTILITIES,
+                () -> com.snowless.visual.util.AutoWarden.running() ? "Работает" : "Настроить",
+                () -> MinecraftClient.getInstance().setScreen(new WardenScreen(this))));
+
         // ===== PROGRAMS =====
         group("FlexAura", "FlexAura", Category.PROGRAMS);
         add(Item.toggle("FlexAura", "FlexAura", Category.PROGRAMS, FlexAuraController::isEnabled,

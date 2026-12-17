@@ -35,6 +35,7 @@ public class ClientPlayNetworkHandlerMixin {
 
     @Inject(method = "onPlayerPositionLook", at = @At("TAIL"))
     private void snowless$onServerTeleport(PlayerPositionLookS2CPacket packet, CallbackInfo ci) {
+        com.snowless.visual.util.AutoWarden.teleported();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && mc.player != null) {
             FlexAuraController.onServerTeleport(mc.player);

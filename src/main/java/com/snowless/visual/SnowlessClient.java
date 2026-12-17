@@ -110,6 +110,9 @@ public class SnowlessClient implements ClientModInitializer {
     }
 
     private static void registerTickEvents() {
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
+                (text, overlay) -> com.snowless.visual.util.AutoWarden.message(text.getString()));
+        ClientTickEvents.END_CLIENT_TICK.register(com.snowless.visual.util.AutoWarden::tick);
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             FlexAuraController.onStartTick(client);
             ImpactModeController.onStartTick(client);
