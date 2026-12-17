@@ -46,11 +46,10 @@ public class SnowlessConfig {
     public static final String[] WINGS_STYLE_NAMES = {"Без крыльев", "Ангел", "Серафим", "Демон"};
     public static final String[] HAT_STYLE_NAMES = {"Без шляпы", "China Hat", "Нимб", "Корона", "Рога"};
     public static final String[] CAPE_STYLE_NAMES = {"Без плаща", "Зимний", "Звёздный", "Неон", "Градиент"};
-    // Старые 3D-модели мечей и яблок удалены; слоты оставлены под новые модели
-    public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Iron Blade", "Royal Blue", "Pink Scythe", "Dragon PvP", "Grey PvP"};
-    public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
-    public static final String[] ARMOR_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP"};
-    public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер"};
+    public static final String[] SWORD_STYLE_NAMES = {"Стандарт", "Iron Blade", "Royal Blue", "Pink Scythe", "Dragon PvP", "Grey PvP", "Piglet PvP", "PASIKK"};
+    public static final String[] APPLE_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP", "Piglet PvP", "PASIKK"};
+    public static final String[] ARMOR_STYLE_NAMES = {"Стандарт", "Dragon PvP", "Grey PvP", "Piglet PvP", "PASIKK"};
+    public static final String[] TARGET_ESP_STYLE_NAMES = {"Сферы", "Молнии", "Кристаллы", "Звезда", "Уголки", "Вихрь", "Сканер", "Железная пыль", "Цепи"};
     public static final int HIT_BLOOD = 4;
     public static final String[] HIT_EFFECT_NAMES = {"Искры", "Волна", "Рой", "Иней", "Кровь"};
     // Индекс 2 сохраняет выбор «Распад» из старых конфигов.
@@ -67,7 +66,7 @@ public class SnowlessConfig {
     public static final String[] VISUAL_QUALITY_NAMES = {"Низкое", "Среднее", "Высокое"};
     public static final String[] TIME_MODE_NAMES = {"Сервер", "День", "Ночь", "Закат", "Рассвет"};
     public static final String[] SHADER_PRESET_NAMES = {"Выкл", "Яркий PvP", "Закат", "Лёд", "Кино"};
-    public static final String[] HIT_SOUND_NAMES = {"Выкл", "Кристалл", "Колокол", "Щелчок", "Басс"};
+    public static final String[] HIT_SOUND_NAMES = {"Выкл", "Relax Mix", "Relax 1", "Relax 2", "Relax 3", "Relax 4", "Relax 5"};
     public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
     public static final int SKY_WEATHER = 0, SKY_CUSTOM = 1, SKY_AURORA = 2, SKY_BLACK_HOLE = 3, SKY_TUNDRA = 4;
     public static final String[] SKY_MODE_NAMES = {"Погода", "Custom", "Северное сияние", "Чёрная дыра",
@@ -242,6 +241,9 @@ public class SnowlessConfig {
     public HudWidgetConfig widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
     public HudWidgetConfig widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
     public HudWidgetConfig widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
+    public boolean itemPhysics = true;
+    public HudWidgetConfig widgetPhantom = new HudWidgetConfig(false, 0.02f, 0.72f, 1f, 0xFFFFFFFF);
+    public HudWidgetConfig widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, 0xCC3B82FF);
 
     public boolean customCrosshair = true;
     public boolean customInventory = true;
@@ -263,7 +265,7 @@ public class SnowlessConfig {
     // Звук
     public boolean snowSteps = true;
     public float snowStepVolume = 0.24f;
-    public int hitSoundStyle = 0;
+    public int hitSoundStyle = 1;
     public float hitSoundVolume = 0.45f;
     public boolean uiClickSounds = true;
 
@@ -319,9 +321,14 @@ public class SnowlessConfig {
     public boolean bowTrajectory = true;
     public boolean arrowSmokeTrail = true;
     public boolean potionTrajectory = true;
+    public boolean ftMarker, ftRange, ftXp;
+    public boolean ftRefill = true;
+    public int ftHundreds;
+    public String ftEvent = "";
     public boolean funtimeHelpers = true;
     public String wardenEvent = "/home", wardenBase = "", wardenNames = "";
-    public int wardenChests = 5, wardenReserve = 45;
+    public int wardenChests = 5, wardenReserve = 50;
+    public boolean wardenSpeed, wardenRoute = true, wardenClear = true;
     public boolean wardenPotions = true, wardenArmor = true, wardenFood = true;
     public boolean wardenDust = true, wardenDisorient = true, wardenTrap = true, wardenAura = true;
     public boolean funtimeHints = true;
@@ -555,7 +562,7 @@ public class SnowlessConfig {
         // Виджеты HUD тоже берут акцент темы
         int acc = (p[0] & 0x00FFFFFF) | 0xCC000000;
         for (HudWidgetConfig w : new HudWidgetConfig[]{widgetWatermark, widgetHotkeys, widgetCooldowns, widgetPotions,
-                widgetTargetHud, widgetAdvisor, widgetTargetCooldowns}) {
+                widgetTargetHud, widgetAdvisor, widgetTargetCooldowns, widgetWarden}) {
             if (w != null) w.color = acc;
         }
         save();
@@ -580,6 +587,8 @@ public class SnowlessConfig {
         widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, acc);
         widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, acc);
         widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, acc);
+        widgetPhantom = new HudWidgetConfig(false, 0.02f, 0.72f, 1f, 0xFFFFFFFF);
+        widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, acc);
         hudGlobalScale = 1.0f;
         save();
     }
@@ -809,6 +818,8 @@ public class SnowlessConfig {
                     if (cfg.widgetTargetHud == null) cfg.widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetAdvisor == null) cfg.widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetTargetCooldowns == null) cfg.widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
+                    if (cfg.widgetPhantom == null) cfg.widgetPhantom = new HudWidgetConfig(false, 0.02f, 0.72f, 1f, 0xFFFFFFFF);
+                    if (cfg.widgetWarden == null) cfg.widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, 0xCC3B82FF);
 
                     cfg.impactPreset = Math.floorMod(cfg.impactPreset, IMPACT_PRESET_NAMES.length);
                     if (cfg.impactSmooth < 0.20f) cfg.impactSmooth = 0.82f;

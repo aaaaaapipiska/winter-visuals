@@ -1,0 +1,14 @@
+{
+  "layers": {
+    "humanoid": [
+      {
+        "texture": "snowless:pasikk_diamond"
+      }
+    ],
+    "humanoid_leggings": [
+      {
+        "texture": "snowless:pasikk_diamond"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "parent": "snowless:item/grey_generated",
+  "textures": {
+    "layer0": "snowless:item/grey/netherite_helmet"
+  }
+}

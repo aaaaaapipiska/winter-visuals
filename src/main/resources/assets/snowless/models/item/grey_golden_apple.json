@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "snowless:item/grey_generated",
   "textures": {
     "layer0": "snowless:item/grey/golden_apple"
   }

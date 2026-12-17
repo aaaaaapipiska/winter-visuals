@@ -73,7 +73,7 @@ public final class ItemSwingPoses {
      * (а после смены меча — ещё и с новым скином). Пересчёт только когда сменился предмет,
      * его модель или выбранный скин.
      */
-    private record GeoKey(net.minecraft.item.Item item, Object model, int sword, int apple) {}
+    private record GeoKey(net.minecraft.item.Item item, Object model, int sword, int apple, int armor) {}
     private static final GeoKey[] GEO_KEY = new GeoKey[2];
     private static final boolean[] GEO_OK = new boolean[2], GEO_FLAT = new boolean[2];
     private static final Vector3f[] GEO_PIVOT = {new Vector3f(), new Vector3f()}, GEO_CENTER = {new Vector3f(), new Vector3f()};
@@ -175,7 +175,8 @@ public final class ItemSwingPoses {
         int ai = arm == Arm.LEFT ? 1 : 0;
         var cfg = com.snowless.visual.SnowlessClient.CONFIG;
         GeoKey key = new GeoKey(stack.getItem(), stack.get(net.minecraft.component.DataComponentTypes.ITEM_MODEL),
-                cfg != null ? cfg.getSwordStyle() : 0, cfg != null ? cfg.getAppleStyle() : 0);
+                cfg != null ? cfg.getSwordStyle() : 0, cfg != null ? cfg.getAppleStyle() : 0,
+                cfg != null ? cfg.getArmorStyle() : 0);
         if (key.equals(GEO_KEY[ai])) {
             if (!GEO_OK[ai]) return false;
             flat = GEO_FLAT[ai];

@@ -22,10 +22,10 @@ public final class Lang {
     public static final String[] HAT_EN = {"None", "China Hat", "Halo", "Crown", "Horns"};
     public static final String[] CAPE_EN = {"None", "Winter", "Starry", "Neon", "Gradient"};
     public static final String[] KAGUNE_EN = {"None", "Tendrils", "Twin Tails", "Shards", "Tail"};
-    public static final String[] SWORD_EN = {"Vanilla", "Iron Blade", "Royal Blue", "Pink Scythe", "Dragon PvP", "Grey PvP"};
-    public static final String[] APPLE_EN = {"Vanilla", "Dragon PvP", "Grey PvP"};
-    public static final String[] ARMOR_EN = {"Vanilla", "Dragon PvP", "Grey PvP"};
-    public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners", "Vortex", "Scanner"};
+    public static final String[] SWORD_EN = {"Default", "Iron Blade", "Royal Blue", "Pink Scythe", "Dragon PvP", "Grey PvP", "Piglet PvP", "PASIKK"};
+    public static final String[] APPLE_EN = {"Default", "Dragon PvP", "Grey PvP", "Piglet PvP", "PASIKK"};
+    public static final String[] ARMOR_EN = {"Vanilla", "Dragon PvP", "Grey PvP", "Piglet PvP", "PASIKK"};
+    public static final String[] TARGET_ESP_EN = {"Spheres", "Lightning", "Crystals", "Star", "Corners", "Vortex", "Scanner", "Iron Dust", "Chains"};
     public static final String[] KILL_EFFECT_EN = {"Soul", "Ice", "Shatter", "Ember", "Balloon"};
     public static final String[] THEME_EN = {"Snowless", "Neon", "Sunset", "Emerald", "Crimson", "Mono", "Gold", "Ocean", "Rowan Frost"};
     public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
@@ -38,7 +38,7 @@ public final class Lang {
     public static final String[] VISUAL_QUALITY_EN = {"Low", "Medium", "High"};
     public static final String[] TIME_MODE_EN = {"Server", "Day", "Night", "Sunset", "Dawn"};
     public static final String[] SHADER_PRESET_EN = {"Off", "Vibrant PvP", "Warm Sunset", "Frost Ice", "Cinema"};
-    public static final String[] HIT_SOUND_EN = {"Off", "Crystal", "Bell", "Click", "Bass"};
+    public static final String[] HIT_SOUND_EN = {"Off", "Relax Mix", "Relax 1", "Relax 2", "Relax 3", "Relax 4", "Relax 5"};
     public static final String[] WEATHER_MODE_EN = {"Clear", "Rain", "Snow", "Thunder"};
     public static final String[] SKY_MODE_EN = {"Weather", "Custom", "Northern Lights", "Black Hole",
             "Arctic Tundra", "Mirror Horizon", "Monochrome Storm", "Azure Day"};

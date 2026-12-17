@@ -2,6 +2,7 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.util.AppleSkins;
 import com.snowless.visual.util.SwordSkins;
+import com.snowless.visual.util.PvpSkins;
 import net.minecraft.client.item.ItemModelManager;
 import net.minecraft.client.render.item.ItemRenderState;
 import net.minecraft.component.ComponentType;
@@ -22,7 +23,10 @@ public abstract class ItemModelManagerMixin {
     private Object snowless$swordSkin(ItemStack stack, ComponentType<?> type, ItemRenderState state, ItemStack stack2,
                                       ModelTransformationMode mode, World world, LivingEntity entity, int seed) {
         Object value = stack.get(type);
-        if (value instanceof Identifier id) return AppleSkins.override(stack, entity, SwordSkins.override(stack, entity, id));
+        if (value instanceof Identifier id) {
+            Identifier themed = PvpSkins.item(id, entity);
+            return AppleSkins.override(stack, entity, SwordSkins.override(stack, entity, themed));
+        }
         return value;
     }
 }

@@ -1,0 +1,16 @@
+{
+  "hit.relax": {
+    "sounds": [
+      { "name": "snowless:entity/player/attack/crit_relax1", "volume": 1.0 },
+      { "name": "snowless:entity/player/attack/crit_relax2", "volume": 1.0 },
+      { "name": "snowless:entity/player/attack/crit_relax3", "volume": 1.0 },
+      { "name": "snowless:entity/player/attack/crit_relax4", "volume": 1.0 },
+      { "name": "snowless:entity/player/attack/crit_relax5", "volume": 1.0 }
+    ]
+  },
+  "hit.relax1": { "sounds": ["snowless:entity/player/attack/crit_relax1"] },
+  "hit.relax2": { "sounds": ["snowless:entity/player/attack/crit_relax2"] },
+  "hit.relax3": { "sounds": ["snowless:entity/player/attack/crit_relax3"] },
+  "hit.relax4": { "sounds": ["snowless:entity/player/attack/crit_relax4"] },
+  "hit.relax5": { "sounds": ["snowless:entity/player/attack/crit_relax5"] }
+}

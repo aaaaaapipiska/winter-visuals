@@ -1,0 +1,6 @@
+{
+  "parent": "snowless:item/grey_handheld",
+  "textures": {
+    "layer0": "snowless:item/grey/netherite_pickaxe"
+  }
+}

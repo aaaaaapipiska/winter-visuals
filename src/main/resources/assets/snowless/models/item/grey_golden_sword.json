@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:item/handheld",
+  "parent": "snowless:item/grey_handheld",
   "textures": {
     "layer0": "snowless:item/grey/golden_sword"
   }

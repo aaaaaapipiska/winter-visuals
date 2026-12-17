@@ -1,6 +1,7 @@
 package com.snowless.visual.ui;
 
 import com.snowless.visual.SnowlessClient;
+import com.snowless.visual.util.AutoWarden;
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.config.SnowlessConfig.HudWidgetConfig;
 import com.snowless.visual.util.CombatAdvisor;
@@ -46,7 +47,9 @@ public final class HudRenderer {
     public static final int WIDGET_TARGET = 4;
     public static final int WIDGET_ADVISOR = 5;
     public static final int WIDGET_TARGET_CD = 6;
-    public static final int WIDGET_COUNT = 7;
+    public static final int WIDGET_WARDEN = 7;
+    public static final int WIDGET_PHANTOM = 8;
+    public static final int WIDGET_COUNT = 9;
 
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
@@ -73,6 +76,8 @@ public final class HudRenderer {
             case WIDGET_COOLDOWNS -> c.widgetCooldowns;
             case WIDGET_POTIONS -> c.widgetPotions;
             case WIDGET_ADVISOR -> c.widgetAdvisor;
+            case WIDGET_PHANTOM -> c.widgetPhantom;
+            case WIDGET_WARDEN -> c.widgetWarden;
             case WIDGET_TARGET_CD -> c.widgetTargetCooldowns;
             default -> c.widgetTargetHud;
         };
@@ -85,6 +90,8 @@ public final class HudRenderer {
             case WIDGET_COOLDOWNS -> "Cooldowns";
             case WIDGET_POTIONS -> Lang.tr("Зелья", "Potions");
             case WIDGET_ADVISOR -> Lang.tr("PvP-советник", "PvP Advisor");
+            case WIDGET_PHANTOM -> "Phantom Inventory";
+            case WIDGET_WARDEN -> Lang.tr("Автоварден","Auto Warden");
             case WIDGET_TARGET_CD -> Lang.tr("КД таргета", "Target CD");
             default -> "Target HUD";
         };
@@ -126,6 +133,10 @@ public final class HudRenderer {
         if (cfg.hudAdvisor && cfg.widgetAdvisor.enabled) {
             drawWidget(context, tr, client, WIDGET_ADVISOR, sw, sh, dt, false);
         }
+        if (cfg.widgetPhantom.enabled)
+            drawWidget(context,tr,client,WIDGET_PHANTOM,sw,sh,dt,false);
+        if (AutoWarden.running() && cfg.widgetWarden.enabled)
+            drawWidget(context,tr,client,WIDGET_WARDEN,sw,sh,dt,false);
         if (cfg.hudTargetCooldowns && cfg.widgetTargetCooldowns.enabled) {
             drawWidget(context, tr, client, WIDGET_TARGET_CD, sw, sh, dt, false);
         }
@@ -211,6 +222,8 @@ public final class HudRenderer {
             case WIDGET_COOLDOWNS -> renderCooldownsLocal(ctx, tr, client, rgb, op, preview);
             case WIDGET_POTIONS -> renderPotionsLocal(ctx, tr, client, rgb, op, preview);
             case WIDGET_ADVISOR -> renderAdvisorLocal(ctx, tr, dt, rgb, op, preview);
+            case WIDGET_PHANTOM -> renderPhantom(ctx, tr, client);
+            case WIDGET_WARDEN -> renderWarden(ctx,tr,rgb,op,preview);
             case WIDGET_TARGET_CD -> renderTargetCooldownsLocal(ctx, tr, rgb, op, preview);
             default -> renderTargetLocal(ctx, tr, client, dt, rgb, op, preview);
         }
@@ -250,6 +263,8 @@ public final class HudRenderer {
                 if (!preview && !CombatAdvisor.hasAnySuggestion() && advisorAlpha <= 0.02f) yield null;
                 yield new float[]{106f, count == 0 ? 17f : 46f};
             }
+            case WIDGET_PHANTOM -> new float[]{81f,27f};
+            case WIDGET_WARDEN -> new float[]{166f,80f};
             case WIDGET_TARGET_CD -> {
                 int rows = preview ? 3 : TargetIntelTracker.getActiveCooldowns(TargetIntelTracker.getInspectTarget()).size();
                 if (rows == 0) yield null;
@@ -266,6 +281,42 @@ public final class HudRenderer {
     }
 
     // ==================== ВИДЖЕТ КД ПРЕДМЕТОВ ТАРГЕТА ====================
+    private static void renderPhantom(DrawContext ctx, TextRenderer tr, MinecraftClient client) {
+        if (client.player == null) return;
+        var inv = client.player.getInventory();
+        ctx.getMatrices().push();
+        ctx.getMatrices().scale(.5f, .5f, 1f);
+        for (int i = 0; i < 27; i++) {
+            ItemStack stack = inv.getStack(9 + i);
+            if (stack.isEmpty()) continue;
+            int x = i % 9 * 18 + 1, y = i / 9 * 18 + 1;
+            ctx.drawItem(stack, x, y);
+            ctx.drawStackOverlay(tr, stack, x, y);
+        }
+        ctx.getMatrices().pop();
+    }
+
+    private static final String[] WARDEN_PREVIEW={"Поиск добычи · 14 м", "Сундуки  2/5   Слоты  19",
+            "Готово  4/28   КД  0:07", "Инвиз  5:32", "Рейсы 1   Лут 7   Смерти 0"};
+
+    private static void renderWarden(DrawContext ctx,TextRenderer tr,int accent,float op,boolean preview) {
+        drawGlassBox(ctx,0,0,166,80,5.5f,accent,op);
+        GlassUi.drawText(ctx,tr,"Auto Warden",6,5,0xFFF6F6FC,.69f);
+        GlassUi.drawText(ctx,tr,"End · стоп",123,5,0xFFD3D5DC,.57f);
+        GlassUi.drawRoundedRect(ctx,109,18,51,51,5,0x66000000);
+        for (var dot:AutoWarden.dots()) {
+            int x=134+dot.x(), y=43+dot.y();
+            ctx.fill(x,y,x+2,y+2,dot.color());
+        }
+        GlassUi.drawCircle(ctx,134,43,2,0xFF000000|GlassUi.brighten(accent,.55f));
+        GlassUi.drawText(ctx,tr,"N",132,19,0xFFD3D5DC,.48f);
+        float y=17;
+        for (String line:preview?WARDEN_PREVIEW:AutoWarden.rows()) {
+            GlassUi.drawText(ctx,tr,tr.trimToWidth(line,168),6,y,0xFFE1E3ED,.59f);
+            y+=8.7f;
+        }
+    }
+
     private static void renderTargetCooldownsLocal(DrawContext ctx, TextRenderer tr, int accent, float op, boolean preview) {
         List<CooldownEntry> list;
         if (preview) {

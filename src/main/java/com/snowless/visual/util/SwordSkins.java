@@ -16,18 +16,15 @@ import java.util.Set;
  * в хотбаре) вместо ванильной модели подставляется выбранная. Мечи других игроков не трогаем.
  */
 public final class SwordSkins {
-    /** Индекс стиля 1..N → модель. 0 — ванилла. Для паков (PACKS) модель зависит от материала меча. */
+    /** После трёх отдельных моделей идут комплекты в порядке ArmorSkins. */
     private static final Identifier[] MODELS = {
             null,
             Identifier.of("snowless", "sword_iron"),
             Identifier.of("snowless", "sword_royal"),
-            Identifier.of("snowless", "sword_scythe"),
-            null,
-            null
+            Identifier.of("snowless", "sword_scythe")
     };
 
-    /** Стиль → пак, у которого свой рисунок для каждого материала (null — одна модель на все мечи). */
-    private static final String[] PACKS = {null, null, null, null, "dragon", "grey"};
+    private static final Set<String> PIGLET = Set.of("diamond_sword", "netherite_sword");
     private static final Set<String> DRAGON = Set.of("diamond_sword", "golden_sword", "iron_sword", "netherite_sword", "stone_sword");
     private static final Set<String> GREY = Set.of("diamond_sword", "golden_sword", "iron_sword", "netherite_sword", "stone_sword", "wooden_sword");
 
@@ -39,14 +36,17 @@ public final class SwordSkins {
     private SwordSkins() {}
 
     public static Identifier override(ItemStack stack, LivingEntity entity, Identifier original) {
-        if (SnowlessClient.CONFIG == null || stack.isEmpty() || !stack.isIn(ItemTags.SWORDS)) return original;
+        if (SnowlessClient.CONFIG == null || stack.isEmpty()) return original;
         int style = forcedStyle >= 0 ? forcedStyle : SnowlessClient.CONFIG.getSwordStyle();
-        if (style <= 0 || style >= MODELS.length) return original;
-        if (forcedStyle < 0 && entity != null && entity != MinecraftClient.getInstance().player) return original;
-        String pack = PACKS[style];
-        if (pack == null) return MODELS[style];
+        int packStyle = style == 0 ? ArmorSkins.defaultPack() : style - (MODELS.length - 1);
+        if (style == 0 && packStyle == 0) return original;
+        if (!stack.isIn(ItemTags.SWORDS)) return original;
+        if (packStyle != ArmorSkins.GREY && forcedStyle < 0 && entity != null && entity != MinecraftClient.getInstance().player) return original;
+        if (style > 0 && style < MODELS.length) return MODELS[style];
+        String pack = ArmorSkins.pack(packStyle);
+        if (pack == null) return original;
         String name = Registries.ITEM.getId(stack.getItem()).getPath();
-        Set<String> has = pack.equals("dragon") ? DRAGON : GREY;
+        Set<String> has = pack.equals("dragon") ? DRAGON : packStyle == ArmorSkins.PIGLET ? PIGLET : GREY;
         if (!has.contains(name)) name = name.equals("wooden_sword") && has.contains("stone_sword") ? "stone_sword" : "diamond_sword";
         String path = pack + "_" + name;
         Identifier id = ID_CACHE.get(path);

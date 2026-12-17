@@ -48,6 +48,14 @@ public class BackgroundRendererMixin {
         cir.setReturnValue(new Vector4f(r, g, b, 1.0f));
     }
 
+    @Inject(method = "getFogModifier", at = @At("HEAD"), cancellable = true)
+    private static void snowless$wardenVision(net.minecraft.entity.Entity entity, float delta,
+                                               CallbackInfoReturnable<Object> cir) {
+        if (com.snowless.visual.util.AutoWarden.clearVision() && entity instanceof LivingEntity living
+                && (living.hasStatusEffect(StatusEffects.DARKNESS) || living.hasStatusEffect(StatusEffects.BLINDNESS)))
+            cir.setReturnValue(null);
+    }
+
     @Unique
     private static boolean snowless$impairedVision(Camera camera) {
         return camera.getFocusedEntity() instanceof LivingEntity living

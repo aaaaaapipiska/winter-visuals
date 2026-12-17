@@ -34,7 +34,8 @@ public abstract class KeyboardInputMixin extends Input {
         boolean sprint = cur.sprint();
         boolean modified = false;
         if (client.currentScreen == null && com.snowless.visual.util.AutoWarden.walking()) {
-            forward = sprint = true;
+            forward = true;
+            sprint = com.snowless.visual.util.AutoWarden.sprinting();
             jump |= com.snowless.visual.util.AutoWarden.jumping();
             this.movementForward = 1f;
             modified = true;

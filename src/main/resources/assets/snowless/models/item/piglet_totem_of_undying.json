@@ -1,0 +1,6 @@
+{
+  "parent": "snowless:item/piglet_smaller_util",
+  "textures": {
+    "layer0": "snowless:item/piglet/totem_of_undying"
+  }
+}

@@ -18,9 +18,26 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientPlayNetworkHandler.class)
 public class ClientPlayNetworkHandlerMixin {
 
+    @Inject(method = "onDeathMessage", at = @At("TAIL"))
+    private void snowless$death(net.minecraft.network.packet.s2c.play.DeathMessageS2CPacket packet, CallbackInfo ci) {
+        com.snowless.visual.util.AutoWarden.death();
+    }
+
+    @Inject(method = "onInventory", at = @At("TAIL"))
+    private void snowless$contents(net.minecraft.network.packet.s2c.play.InventoryS2CPacket packet, CallbackInfo ci) {
+        com.snowless.visual.util.AutoWarden.inventory(packet.getSyncId());
+    }
+
+    @Inject(method = "onScreenHandlerSlotUpdate", at = @At("TAIL"))
+    private void snowless$slot(net.minecraft.network.packet.s2c.play.ScreenHandlerSlotUpdateS2CPacket packet, CallbackInfo ci) {
+        com.snowless.visual.util.AutoWarden.inventory(packet.getSyncId());
+    }
+
     @Inject(method = "onHealthUpdate", at = @At("TAIL"))
     private void snowless$onHealthUpdate(HealthUpdateS2CPacket packet, CallbackInfo ci) {
-        OffhandSwapManager.onPacketUpdate(MinecraftClient.getInstance(), false);
+        MinecraftClient mc = MinecraftClient.getInstance();
+        com.snowless.visual.util.LocalHealth.update(mc.player, packet.getHealth());
+        OffhandSwapManager.onPacketUpdate(mc, false);
     }
 
     @Inject(method = "onEntityStatus", at = @At("TAIL"))

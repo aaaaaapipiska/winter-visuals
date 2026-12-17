@@ -42,6 +42,8 @@ public final class TargetEspRenderer {
     public static final int STYLE_CORNERS = 4;
     public static final int STYLE_VORTEX = 5;
     public static final int STYLE_SCANNER = 6;
+    public static final int STYLE_IRON_DUST = 7;
+    public static final int STYLE_CHAINS = 8;
 
     private static final int GL_LEQUAL = 0x0203;
     private static final int GL_GREATER = 0x0204;
@@ -112,9 +114,10 @@ public final class TargetEspRenderer {
         }
 
         long nowNanos = System.nanoTime();
-        float dt = MathHelper.clamp((nowNanos - lastNanos) / 1_000_000_000f, 0f, 0.05f);
+        double elapsed = Math.min(0.15, (nowNanos - lastNanos) * 1e-9);
+        float dt = (float) Math.min(0.05, elapsed);
         lastNanos = nowNanos;
-        animTime += dt;
+        animTime += elapsed;
         if (animTime > 7200.0) animTime -= 7200.0; // сброс раз в 2 часа, чтобы float не терял точность
 
         LivingEntity active = TargetTracker.getEspTarget();
@@ -244,12 +247,16 @@ public final class TargetEspRenderer {
                 renderScanner(m, camRight, camUp, cam, feetX, feetY, feetZ, entH, radius, timeSec, dt,
                         cr, cg, cb, effAlpha, glow);
             } else {
-                additiveBlend();
+                if (style == STYLE_IRON_DUST || style == STYLE_CHAINS) normalBlend();
+                else additiveBlend();
                 BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
                 if (style == STYLE_SPHERES) {
                     renderDualSpheres(buf, m, camRight, camUp, cx, cy, cz, radius, timeSec, cr, cg, cb, addAlpha);
                 } else if (style == STYLE_LIGHTNING) {
                     renderLightningAura(buf, m, camRight, camUp, feetX, feetY, feetZ, entH, radius, timeSec, cr, cg, cb, addAlpha);
+                } else if (style == STYLE_IRON_DUST || style == STYLE_CHAINS) {
+                    TargetMetal.render(buf, m, style == STYLE_CHAINS, cx, cy, cz, radius, timeSec,
+                            cr, cg, cb, effAlpha, glow, hurtFlash);
                 } else if (style == STYLE_CRYSTALS) {
                     renderPointingCrystals(buf, m, cx, cy, cz, radius, timeSec, cr, cg, cb, addAlpha);
                 } else if (style == STYLE_STAR) {
@@ -366,76 +373,53 @@ public final class TargetEspRenderer {
         drawGlowDisc(buf, m, right, up, head.x, head.y, head.z, 0.16f, hiR, hiG, hiB, Math.round(235f * alphaMult));
     }
 
-    // ==================== 1. МЯГКИЕ МОЛНИИ (плавные текучие дуги вместо рваных зигзагов) ====================
+    // Interpolate successive discharge shapes so a new frame never rerolls the bolt.
+    private static float jitter(int seed) {
+        seed = (seed ^ (seed >>> 16)) * 0x7feb352d;
+        seed = (seed ^ (seed >>> 15)) * 0x846ca68b;
+        return seed * 0x1.0p-31f;
+    }
+
     private static void renderLightningAura(BufferBuilder buf, Matrix4f m, Vector3f right, Vector3f up,
-                                            float fx, float fy, float fz, float h, float radius, float timeSec,
+                                            float fx, float fy, float fz, float h, float radius, float time,
                                             int cr, int cg, int cb, float alpha) {
-        int boltCount = 4;
-        int steps = 16;
-        float wrapR = radius * 0.92f;
-
-        for (int b = 0; b < boltCount; b++) {
-            float baseAngle = timeSec * 1.4f + (float) (b * Math.PI * 2.0 / boltCount);
-            float dir = (b % 2 == 0) ? 1f : -1f;
-            float phase = b * 1.7f;
-            float twist = (float) Math.PI * (0.9f + 0.25f * (float) Math.sin(phase));
-            float yStart = fy + 0.10f;
-            float yEnd = fy + h - 0.06f;
-
-            // Мягкая двойная волна вместо резкого рандома: дуги плавные и текучие
-            Vector3f prev = null;
-            Vector3f wispPrev = null;
-            for (int s = 0; s <= steps; s++) {
-                float t = (float) s / steps;
-                float a = baseAngle + t * dir * twist;
-                float envelope = (float) Math.sin(t * Math.PI); // сходится к концам дуги
-                float smoothJitter = (float) Math.sin(t * 5.5f + timeSec * 2.2f + phase) * 0.10f
-                        + (float) Math.sin(t * 11.0f - timeSec * 1.4f + phase * 2.0f) * 0.045f;
-                float curR = wrapR + smoothJitter * envelope;
-
-                Vector3f cur = new Vector3f(
-                        fx + (float) Math.cos(a) * curR,
-                        yStart + (yEnd - yStart) * t,
-                        fz + (float) Math.sin(a) * curR
-                );
-
-                if (prev != null) {
-                    // Трёхслойный мягкий луч: широкий ореол -> тело -> тонкое яркое ядро
-                    drawBeamSegment(buf, m, prev, cur, 0.075f, cr, cg, cb, Math.round(55f * alpha));
-                    drawBeamSegment(buf, m, prev, cur, 0.036f, cr, cg, cb, Math.round(115f * alpha));
-                    drawBeamSegment(buf, m, prev, cur, 0.013f, hiR, hiG, hiB, Math.round(195f * alpha));
-                }
-                prev = cur;
-
-                // Тонкая дуга-искрытка, плавно обвивающая основную
-                if (s >= 2 && s <= steps - 2) {
-                    float wa = a + dir * 0.5f + (float) Math.sin(t * 7.0f + timeSec * 3.0f + phase) * 0.35f;
-                    float wr = wrapR * (0.82f + 0.10f * (float) Math.sin(t * 9.0f - timeSec * 2.4f));
-                    Vector3f wCur = new Vector3f(
-                            fx + (float) Math.cos(wa) * wr,
-                            yStart + (yEnd - yStart) * t + envelope * 0.10f,
-                            fz + (float) Math.sin(wa) * wr
-                    );
-                    if (wispPrev != null) {
-                        int wA = Math.round(70f * alpha * envelope);
-                        drawBeamSegment(buf, m, wispPrev, wCur, 0.020f, cr, cg, cb, wA);
-                        drawBeamSegment(buf, m, wispPrev, wCur, 0.007f, hiR, hiG, hiB, Math.round(140f * alpha * envelope));
-                    }
-                    wispPrev = wCur;
-                }
+        int n = 64;
+        int frame = (int) (time * 9);
+        float blend = smooth01(0, 1, frac(time * 9));
+        for (int arc = 0; arc < 2; arc++) {
+            float phase = time * 3.5f + arc * 3.141593f;
+            for (int i = 0; i < n; i++) {
+                float u = i / (n - 1f);
+                int key = frame + 983 * i + arc * 7919;
+                float dy = MathHelper.lerp(blend, jitter(key), jitter(key + 1));
+                float dr = MathHelper.lerp(blend, jitter(~key), jitter(~(key + 1)));
+                float angle = phase - (1 - u) * 6.8f;
+                float r = radius * (1 + dr * 0.094f);
+                SX[i] = fx + r * (float) Math.cos(angle);
+                SZ[i] = fz + r * (float) Math.sin(angle);
+                SY[i] = fy + h * (0.49f + 0.39f * (float) Math.sin(angle * 0.83f - time * 1.4f + arc)
+                        + dy * 0.048f);
+                SW[i] = 0.009f + u * 0.009f + hurtFlash * 0.005f;
+                SA[i] = smooth01(0, 0.6f, u) * (0.84f + 0.16f * dr);
             }
-        }
+            drawSoftStrip(buf, m, n, false, cr, cg, cb, 75 * alpha, 4);
+            drawSoftStrip(buf, m, n, false, hiR, hiG, hiB, 245 * alpha, 1);
+            drawSoftStrip(buf, m, n, false, 255, 255, 255, 180 * alpha, 0.44f);
+            drawGlowDisc(buf, m, right, up, SX[n-1], SY[n-1], SZ[n-1], 0.14f,
+                    hiR, hiG, hiB, Math.round(180 * alpha));
 
-        // Мягкие светлые искры с плавным мерцанием вместо резких точек
-        for (int i = 0; i < 6; i++) {
-            float a = timeSec * 1.8f + (float) (i * Math.PI * 2.0 / 6.0);
-            float sy = fy + 0.2f + (float) (0.5 + 0.5 * Math.sin(timeSec * 2.6f + i * 2.1f)) * (h - 0.4f);
-            float sr = wrapR * (0.88f + 0.10f * (float) Math.sin(timeSec * 3.1f + i));
-            float sx = fx + (float) Math.cos(a) * sr;
-            float sz = fz + (float) Math.sin(a) * sr;
-            float tw = 0.6f + 0.4f * (float) Math.sin(timeSec * 4.0f + i * 1.7f);
-            drawGlowDisc(buf, m, right, up, sx, sy, sz, 0.15f, cr, cg, cb, Math.round(105f * tw * alpha));
-            drawGlowDisc(buf, m, right, up, sx, sy, sz, 0.055f, hiR, hiG, hiB, Math.round(200f * tw * alpha));
+            // Reuse the strip prefix for forks rooted further along the parent.
+            for (int root = 28; root <= 52; root += 12) {
+                for (int i = 0; i <= 8; i++) {
+                    float u = i / 8f;
+                    SX[i] = SX[root + i];
+                    SY[i] = SY[root + i] + u * ((root == 40) ? -0.22f : 0.22f);
+                    SZ[i] = SZ[root + i];
+                    SW[i] = 0.011f;
+                    SA[i] = 1 - u;
+                }
+                drawSoftStrip(buf, m, 9, false, hiR, hiG, hiB, 190 * alpha, 1);
+            }
         }
     }
 

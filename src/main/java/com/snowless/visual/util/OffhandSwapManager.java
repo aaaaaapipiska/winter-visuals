@@ -3,7 +3,7 @@ package com.snowless.visual.util;
 import com.snowless.visual.SnowlessClient;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -29,7 +29,9 @@ public final class OffhandSwapManager {
     }
 
     private static int pinnedInvIndex = -1;
-    private static long lastAutoSwapMs = 0L;
+    private static long lastAutoSwapMs;
+    private static long refillUntil;
+    private static java.util.UUID lastOwner;
     private static float equipAnim = 0.0f;
     private static long lastAnimNanos = System.nanoTime();
 
@@ -67,13 +69,20 @@ public final class OffhandSwapManager {
         if (client == null || client.player == null || client.interactionManager == null) return false;
         if (containerSlot < 9 || containerSlot > 44) return false;
 
-        client.interactionManager.clickSlot(
-                client.player.playerScreenHandler.syncId,
-                containerSlot,
-                40, // 40 = левая рука (offhand) в PlayerInventory
-                SlotActionType.SWAP,
-                client.player
-        );
+        ClientPlayerEntity player = client.player;
+        ScreenHandler handler = player.currentScreenHandler;
+        int index = containerSlot >= 36 ? containerSlot - 36 : containerSlot;
+        int slot = handler.getSlotIndex(player.getInventory(), index).orElse(-1);
+        if (slot < 0 || !handler.getSlot(slot).canTakeItems(player)) return false;
+        ItemStack held = player.getOffHandStack();
+        if (!held.isEmpty() && !handler.getSlot(slot).canInsert(held)) return false;
+        // For a hotbar totem use the same action as pressing its number over the offhand.
+        var offhand = handler.getSlotIndex(player.getInventory(), 40);
+        if (!held.isEmpty() && index < 9 && offhand.isPresent()) {
+            client.interactionManager.clickSlot(handler.syncId, offhand.getAsInt(), index, SlotActionType.SWAP, player);
+        } else {
+            client.interactionManager.clickSlot(handler.syncId, slot, 40, SlotActionType.SWAP, player);
+        }
         triggerEquipAnimation();
         return true;
     }
@@ -108,7 +117,7 @@ public final class OffhandSwapManager {
         if (pinnedInvIndex >= 0 && pinnedInvIndex < 36) {
             ItemStack pinned = player.getInventory().getStack(pinnedInvIndex);
             if (isTotemOrTalisman(pinned)) {
-                if (pref.isEmpty() || pinned.getName().getString().equals(pref)) {
+                if (pref == null || pref.isEmpty() || pinned.getName().getString().equals(pref)) {
                     return pinnedInvIndex;
                 }
             }
@@ -157,39 +166,43 @@ public final class OffhandSwapManager {
         if (client == null || client.player == null || client.world == null || client.interactionManager == null) return;
         if (client.player.isCreative() || client.player.isSpectator() || !client.player.isAlive()) return;
 
-        int reserveInv = resolveAutoTotemInvIndex(client.player);
-        if (reserveInv < 0) return;
-
-        ItemStack offhand = client.player.getOffHandStack();
+        ClientPlayerEntity player = client.player;
+        long now = System.nanoTime() / 1_000_000L;
+        if (!player.getUuid().equals(lastOwner)) {
+            lastOwner = player.getUuid();
+            lastAutoSwapMs = now - 1000;
+            refillUntil = 0;
+        }
+        // The entity status often arrives before the empty offhand slot.
+        if (forceAfterPop) refillUntil = now + 800;
+        ItemStack held = player.getOffHandStack();
         String pref = SnowlessClient.CONFIG.preferredTotemName;
-        boolean hasPreferredInOffhand = isTotemOrTalisman(offhand)
-                && (pref == null || pref.isEmpty() || offhand.getName().getString().equals(pref));
-        if (hasPreferredInOffhand) return;
+        boolean protectedHand = isTotemOrTalisman(held);
+        if (protectedHand && (pref == null || pref.isEmpty() || pref.equals(held.getName().getString()))) return;
 
-        float effHp = client.player.getHealth() + client.player.getAbsorptionAmount();
-        float threshold = SnowlessClient.CONFIG.getAutoTotemHealth();
-        boolean lowHp = effHp <= threshold;
-        boolean lethalFall = SnowlessClient.CONFIG.autoTotemOnFall
-                && client.player.fallDistance > 3.5f
-                && (effHp - (client.player.fallDistance - 3.0f)) <= 4.0f;
-        boolean crystalDanger = effHp <= 12.0f && hasCrystalNearby(client, 5.5);
+        float hp = LocalHealth.read(player);
+        float effective = hp + player.getAbsorptionAmount();
+        boolean low = hp <= SnowlessClient.CONFIG.getAutoTotemHealth();
+        boolean falling = SnowlessClient.CONFIG.autoTotemOnFall && player.fallDistance > 3.5f
+                && effective - (player.fallDistance - 3.0f) <= 4.0f;
+        boolean refill = now < refillUntil && !protectedHand;
+        if (!low && !falling && !refill && !(effective <= 12 && hasCrystalNearby(client,5.5))) return;
+        if (!refill && now - lastAutoSwapMs < 100) return;
 
-        if (forceAfterPop || lowHp || lethalFall || crystalDanger) {
-            long now = System.currentTimeMillis();
-            if (!forceAfterPop && now - lastAutoSwapMs < 110L) return;
+        int reserve = resolveAutoTotemInvIndex(player);
+        if (reserve < 0) return;
+        ItemStack replacement = player.getInventory().getStack(reserve);
+        if (protectedHand && !replacement.getName().getString().equals(pref)) return;
+        if (swapToOffhand(client, toContainerSlot(reserve))) {
             lastAutoSwapMs = now;
-            swapToOffhand(client, toContainerSlot(reserveInv));
+            refillUntil = 0;
         }
     }
 
     private static boolean hasCrystalNearby(MinecraftClient client, double range) {
-        double rSq = range * range;
-        for (Entity e : client.world.getEntities()) {
-            if (e instanceof EndCrystalEntity && e.squaredDistanceTo(client.player) <= rSq) {
-                return true;
-            }
-        }
-        return false;
+        var player = client.player;
+        return !client.world.getEntitiesByClass(EndCrystalEntity.class, player.getBoundingBox().expand(range),
+                e -> e.squaredDistanceTo(player) <= range * range).isEmpty();
     }
 
     public static void triggerEquipAnimation() {

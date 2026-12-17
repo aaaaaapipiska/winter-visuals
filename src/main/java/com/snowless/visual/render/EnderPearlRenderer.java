@@ -84,7 +84,8 @@ public final class EnderPearlRenderer {
         boolean drawPred = SnowlessClient.CONFIG.pearlTrajectory
                 && (mainPearl || player.getOffHandStack().isOf(Items.ENDER_PEARL));
         boolean drawOthers = SnowlessClient.CONFIG.pearlTrails && !OTHER_PEARLS.isEmpty();
-        if (!drawPred && !drawOthers) return;
+        var route=com.snowless.visual.util.AutoWarden.route();
+        if (!drawPred && !drawOthers && route.size()<2) return;
 
         Vec3d cam = context.camera().getPos();
         float tickDelta = context.tickCounter().getTickDelta(false);
@@ -101,6 +102,7 @@ public final class EnderPearlRenderer {
             RenderSystem.defaultBlendFunc();
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
+            if (route.size()>=2) TrajectoryFx.drawPath(buf, m, cam, route, 0xC4BDFF, .8f, 1.4f);
             if (drawPred) drawPrediction(client, player, tickDelta, cam, m, buf);
 
             if (drawOthers) {

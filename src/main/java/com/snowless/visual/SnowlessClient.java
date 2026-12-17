@@ -1,5 +1,8 @@
 package com.snowless.visual;
 
+import com.snowless.visual.util.FunEvents;
+import com.snowless.visual.render.FunTimeRenderer;
+
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.BlockOverlayRenderer;
 import com.snowless.visual.render.CosmeticsRenderer;
@@ -46,8 +49,6 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
@@ -112,6 +113,12 @@ public class SnowlessClient implements ClientModInitializer {
     private static void registerTickEvents() {
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
                 (text, overlay) -> com.snowless.visual.util.AutoWarden.message(text.getString()));
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
+                (text, overlay) -> { if (!overlay) FunEvents.message(text.getString()); });
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> FunEvents.reset());
+        ClientTickEvents.END_CLIENT_TICK.register(FunEvents::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(FunTimeRenderer::tick);
         ClientTickEvents.END_CLIENT_TICK.register(com.snowless.visual.util.AutoWarden::tick);
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             FlexAuraController.onStartTick(client);
@@ -221,17 +228,7 @@ public class SnowlessClient implements ClientModInitializer {
                 if (CONFIG.hitColor) HitColorTracker.markHit(target);
                 HitEffectRenderer.onHit(target);
 
-                int hs = CONFIG.getHitSoundStyle();
-                if (hs > 0) {
-                    SoundEvent snd = switch (hs) {
-                        case 1 -> SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME;
-                        case 2 -> SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
-                        case 3 -> SoundEvents.BLOCK_STONE_BUTTON_CLICK_ON;
-                        default -> SoundEvents.ENTITY_ARROW_HIT_PLAYER;
-                    };
-                    float pitch = (hs == 4) ? 0.65f : (0.95f + (float) Math.random() * 0.16f);
-                    player.playSound(snd, CONFIG.getHitSoundVolume(), pitch);
-                }
+                com.snowless.visual.util.HitSounds.track(player);
             }
             return ActionResult.PASS;
         });
@@ -251,6 +248,7 @@ public class SnowlessClient implements ClientModInitializer {
             WeatherRenderer.renderFloors(context);
             LocalMistRenderer.render(context);
             LandingWaveRenderer.render(context);
+            FunTimeRenderer.render(context);
             TrailRenderer.render(context);
             EnderPearlRenderer.render(context);
             ProjectileHelperRenderer.render(context);
@@ -268,6 +266,7 @@ public class SnowlessClient implements ClientModInitializer {
             WeatherRenderer.renderScreenOverlay(context, tickCounter);
             HudRenderer.render(context, tickCounter);
             ShulkerPreviewUtil.renderHandHud(context, tickCounter);
+            FunTimeRenderer.hud(context);
         });
     }
 

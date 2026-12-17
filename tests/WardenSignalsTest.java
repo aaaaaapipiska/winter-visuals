@@ -8,6 +8,28 @@ public final class WardenSignalsTest {
         assert WardenSignals.seconds("15с") == 15;
         assert WardenSignals.seconds("00:00") == 0;
         assert WardenSignals.seconds("сундук №42") == -1;
+        assert WardenSignals.seconds("03:54") == 234;
+        assert WardenSignals.seconds(WardenSignals.clean("PvP-режим активен, до конца 30 сек.")) == 30;
+        // The hologram vanishes at zero. Missing distant labels alone are not evidence.
+        assert !WardenSignals.ready(3,1000,0,false,true);
+        assert !WardenSignals.ready(30,1000,0,false,false);
+        assert WardenSignals.ready(30,1000,0,false,true);
+        assert !WardenSignals.ready(30,5,50,true,true);
+        assert WardenSignals.ready(30,20,1,true,true);
+        assert WardenSignals.ready(90,40,0,true,false);
+        for (int rows : new int[]{3,6}) {
+            for (int reserved=0; reserved<9; reserved++) {
+                boolean[] seen=new boolean[36];
+                for (int index=0;index<36;index++) {
+                    if (index==reserved) continue;
+                    int slot=WardenSignals.containerSlot(rows,index)-9*rows;
+                    assert slot>=0 && slot<36 && !seen[slot];
+                    assert slot!=27+reserved;
+                    assert slot==(index<9 ? 27+index : index-9);
+                    seen[slot]=true;
+                }
+            }
+        }
         assert WardenSignals.pvp(WardenSignals.clean("§cPvP 25 сек."));
         assert WardenSignals.ended(WardenSignals.clean("Режим ПВП завершён"));
         assert WardenSignals.command("/home");

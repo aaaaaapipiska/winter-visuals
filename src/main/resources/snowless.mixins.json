@@ -17,6 +17,7 @@
     "SkyRenderingMixin",
     "WeatherRenderingMixin",
     "InGameHudMixin",
+    "ItemEntityRendererMixin",
     "HandledScreenMixin",
     "InventoryHelperMixin",
     "HeldItemRendererMixin",

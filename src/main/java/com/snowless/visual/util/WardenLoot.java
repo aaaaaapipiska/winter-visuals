@@ -26,11 +26,11 @@ final class WardenLoot {
                 || c.wardenDisorient || c.wardenAura || !names.isEmpty();
     }
 
-    static boolean invisible(ItemStack s) {
+    static boolean potion(ItemStack s, boolean speed) {
         if (!s.isOf(Items.POTION)) return false;
         var potion=s.get(DataComponentTypes.POTION_CONTENTS);
         if (potion!=null) for (var effect:potion.getEffects())
-            if (effect.getEffectType().equals(StatusEffects.INVISIBILITY)) return true;
+            if (effect.getEffectType().equals(speed ? StatusEffects.SPEED : StatusEffects.INVISIBILITY)) return true;
         return false;
     }
 
@@ -67,10 +67,6 @@ final class WardenLoot {
         return n;
     }
 
-    boolean personal(ItemStack s) {
-        return original.stream().anyMatch(old -> ItemStack.areItemsAndComponentsEqual(old,s));
-    }
-
     private boolean cargo(ItemStack s) {
         return wanted(s) || s.isOf(Items.GLASS_BOTTLE);
     }
@@ -84,12 +80,12 @@ final class WardenLoot {
     }
 
     // Only shift-click whole stacks. Keep mixed stacks in inventory instead of moving personal supplies.
-    int transferSlot(GenericContainerScreenHandler h,PlayerInventory inv,boolean store,boolean supply) {
+    int transferSlot(GenericContainerScreenHandler h,PlayerInventory inv,boolean store,boolean supply,boolean speed) {
         int size=h.getRows()*9;
         if (!store) {
             for(int i=0;i<size;i++) {
                 ItemStack s=h.getSlot(i).getStack();
-                if (supply ? invisible(s) && s.getCount()==1 : wanted(s)) return i;
+                if (supply ? potion(s,speed) : wanted(s)) return i;
             }
         } else {
             for(int i=size;i<size+36;i++) {

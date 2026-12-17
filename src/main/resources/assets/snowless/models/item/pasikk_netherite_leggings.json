@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "snowless:item/pasikk/netherite_leggings"
+  }
+}

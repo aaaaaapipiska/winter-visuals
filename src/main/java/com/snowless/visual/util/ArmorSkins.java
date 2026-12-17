@@ -7,11 +7,22 @@ import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.Identifier;
 
 /**
- * Скины алмазной и незеритовой брони на своём игроке. Остальная броня и броня других игроков — ванильная.
+ * Локальные скины брони. Grey также меняет экипировку в мире, в том числе на стойках.
  * Ассеты лежат в assets/snowless/equipment/<пак>_<материал>.json.
  */
 public final class ArmorSkins {
-    private static final String[] PACKS = {null, "dragon", "grey"};
+    public static final int GREY = 2;
+    public static final int PIGLET = 3;
+    private static final String[] PACKS = {null, "dragon", "grey", "piglet", "pasikk"};
+
+    public static boolean grey() {
+        return SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.getArmorStyle() == GREY;
+    }
+
+    public static int defaultPack() {
+        int style = SnowlessClient.CONFIG.getArmorStyle();
+        return style >= GREY ? style : 0;
+    }
 
     /** Сейчас рисуется броня своего игрока (ставится в ArmorFeatureRendererMixin). */
     public static boolean renderingSelf = false;
@@ -31,7 +42,7 @@ public final class ArmorSkins {
     }
 
     public static RegistryKey<EquipmentAsset> override(RegistryKey<EquipmentAsset> original) {
-        if (!renderingSelf || SnowlessClient.CONFIG == null) return original;
+        if (SnowlessClient.CONFIG == null || (!renderingSelf && !grey())) return original;
         String pack = pack(SnowlessClient.CONFIG.getArmorStyle());
         if (pack == null) return original;
         String mat;

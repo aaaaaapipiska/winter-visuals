@@ -7,9 +7,17 @@ import net.minecraft.client.render.LightmapTextureManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import com.snowless.visual.util.AutoWarden;
 
 @Mixin(LightmapTextureManager.class)
 public class LightmapTextureManagerMixin {
+
+    @Inject(method = "getDarknessFactor", at = @At("HEAD"), cancellable = true)
+    private void snowless$wardenLight(float delta, CallbackInfoReturnable<Float> cir) {
+        if (AutoWarden.clearVision()) cir.setReturnValue(0f);
+    }
 
     @Redirect(
             method = "update",

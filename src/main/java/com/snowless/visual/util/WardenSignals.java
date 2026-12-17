@@ -25,5 +25,14 @@ final class WardenSignals {
     static boolean command(String s) {
         return s != null && s.matches("/[\\p{L}\\d_:-]+(?: [\\p{L}\\d_.:-]+)*") && s.length() <= 255;
     }
+    static int containerSlot(int rows,int inventoryIndex) {
+        return rows*9+(inventoryIndex+27)%36;
+    }
+
+    static boolean ready(int age,int sinceTimer,int remaining,boolean hadTimer,boolean near) {
+        if (age<10 || sinceTimer<8) return false;
+        return (near && sinceTimer>=15) || (hadTimer && remaining<=0);
+    }
+
     private WardenSignals() {}
 }

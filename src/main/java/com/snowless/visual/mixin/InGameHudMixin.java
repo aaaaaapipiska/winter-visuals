@@ -3,6 +3,10 @@ package com.snowless.visual.mixin;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.ui.GlassUi;
 import com.snowless.visual.util.InspectCamera;
+import com.snowless.visual.util.ArmorSkins;
+import com.snowless.visual.util.PvpSkins;
+import net.minecraft.util.Identifier;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -19,6 +23,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(InGameHud.class)
 public class InGameHudMixin {
+
+    // Keep vanilla's half hearts, poison, absorption and hunger logic intact.
+    @ModifyArg(method = {"drawHeart", "renderFood", "renderHotbar"},
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/DrawContext;drawGuiTexture(Ljava/util/function/Function;Lnet/minecraft/util/Identifier;IIII)V"),
+            index = 1)
+    private Identifier snowless$greySprite(Identifier id) {
+        return PvpSkins.hud(id);
+    }
 
     @Unique
     private boolean snowless$scaledMainHud = false;
@@ -90,22 +102,21 @@ public class InGameHudMixin {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customHearts) return;
         ci.cancel();
 
+        health = MathHelper.ceil(com.snowless.visual.util.LocalHealth.read(player));
+        absorption = MathHelper.ceil(player.getAbsorptionAmount());
+        maxHealth = Math.max(player.getMaxHealth(), health);
+        int color = SnowlessClient.CONFIG.getHeartColor();
+        if (ArmorSkins.grey() && color == 0xFF2B4A) color = 0xEEEEEE;
         int baseRgb = player.hasStatusEffect(StatusEffects.WITHER) ? 0x3E2B4A
                 : (player.hasStatusEffect(StatusEffects.POISON) ? 0x62D848
-                : (player.isFrozen() ? 0x6BE6FF : (SnowlessClient.CONFIG.getHeartColor() & 0x00FFFFFF)));
+                : (player.isFrozen() ? 0x6BE6FF : color));
 
         int totalMaxHearts = MathHelper.ceil((double) maxHealth / 2.0);
         int totalHearts = totalMaxHearts + MathHelper.ceil((double) absorption / 2.0);
-        // Контур тонируется цветом сердца: форму пустого слота видно при любом перекрасе
-        int outlineCol = blinking ? 0xFFF2F6FF : (0xE6000000 | GlassUi.darken(baseRgb, 0.42f));
-        // В 1.21.4 health — текущие HP, previousHealth запаздывает при серии ударов.
-        // Мигает только контур, потерянные половинки остаются пустыми.
-        int socketCol = 0xE00D1018;
-        // Пульс на низком ХП: заполненные сердца «дышат», урон сразу бросается в глаза
-        float pulse = (health <= 6 && health > 0)
-                ? (0.78f + 0.22f * (float) Math.sin(player.age * 0.30))
-                : 1.0f;
-        // Прозрачность сердец из редактора цвета в меню
+        // Lost hearts stay dark even during the vanilla damage flash.
+        int outlineCol = 0xFF101016;
+        int socketCol = 0xEE27272B;
+        float pulse = 1.0f;
         float heartA = (player.hasStatusEffect(StatusEffects.WITHER) || player.hasStatusEffect(StatusEffects.POISON) || player.isFrozen())
                 ? 1.0f
                 : ((SnowlessClient.CONFIG.heartColor >>> 24) & 0xFF) / 255f;
@@ -113,7 +124,7 @@ public class InGameHudMixin {
         for (int i = totalHearts - 1; i >= 0; i--) {
             int hx = x + (i % 10) * 8;
             int hy = y - (i / 10) * lines;
-            if (health + absorption <= 4 && ((player.age + i * 7) % 3 == 0)) hy += 1;
+
             if (i == regeneratingHeartIndex) hy -= 2;
 
             if (i >= totalMaxHearts) {
@@ -122,14 +133,15 @@ public class InGameHudMixin {
             } else {
                 int hv = health - i * 2;
                 int mode = hv >= 2 ? 2 : (hv == 1 ? 1 : 0);
-                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol, pulse, heartA);
+                snowless$drawPixelHeart(context, hx, hy, mode, baseRgb, outlineCol, socketCol,
+                        pulse, Math.max(.65f, heartA));
             }
         }
     }
 
     @Inject(method = "renderFood", at = @At("HEAD"), cancellable = true)
     private void snowless$customFoodBar(DrawContext context, PlayerEntity player, int top, int right, CallbackInfo ci) {
-        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customHunger) return;
+        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.customHunger || ArmorSkins.grey()) return;
         ci.cancel();
 
         int food = player.getHungerManager().getFoodLevel();
