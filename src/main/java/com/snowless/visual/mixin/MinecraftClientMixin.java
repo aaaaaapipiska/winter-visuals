@@ -17,6 +17,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class MinecraftClientMixin {
     @Shadow private int itemUseCooldown;
 
+    @Inject(method = "hasOutline", at = @At("HEAD"), cancellable = true)
+    private void snowless$playerOutline(net.minecraft.entity.Entity entity, CallbackInfoReturnable<Boolean> cir) {
+        var cfg = SnowlessClient.CONFIG;
+        if (cfg == null || !cfg.playerEsp || !(entity instanceof net.minecraft.entity.player.PlayerEntity other)) return;
+        var self = ((MinecraftClient)(Object)this).player;
+        if (self == null || other == self || other.isSpectator() || !other.isAlive() || other.isRemoved()) return;
+        int radius = Math.clamp(cfg.playerEspRadius, 4, 128);
+        if (self.squaredDistanceTo(other) <= radius * radius) cir.setReturnValue(true);
+    }
+
     @Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
     private void snowless$throwExperience(CallbackInfo ci) {
         MinecraftClient mc = (MinecraftClient) (Object) this;

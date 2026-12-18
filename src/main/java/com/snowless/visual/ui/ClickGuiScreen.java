@@ -397,6 +397,16 @@ public class ClickGuiScreen extends Screen {
                 null, null, () -> c.inventoryColor, v -> { c.inventoryColor = v; c.save(); }));
 
         // ===== COMBAT =====
+        group("Подсветка игроков", "Player ESP", Category.COMBAT);
+        add(Item.toggle("Контур игроков", "Player outlines", Category.COMBAT,
+                () -> c.playerEsp, v -> { c.playerEsp = v; c.save(); }));
+        add(Item.slider("Радиус подсветки", "Outline radius", Category.COMBAT,
+                () -> (Math.clamp(c.playerEspRadius, 4, 128) - 4) / 124f,
+                t -> c.playerEspRadius = 4 + Math.round((float)t * 124),
+                () -> c.playerEspRadius + " м"));
+        group("Радиус атаки", "Hit Range", Category.COMBAT);
+        add(Item.toggle("Круг атаки", "Reach circle", Category.COMBAT,
+                () -> c.ftRange, v -> { c.ftRange = v; c.save(); }));
         group("Цель", "Target ESP", Category.COMBAT);
         add(Item.expand("Target ESP", "Target ESP", Category.COMBAT,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); },
@@ -745,9 +755,9 @@ public class ClickGuiScreen extends Screen {
                 () -> "Open", () -> MinecraftClient.getInstance().setScreen(new EventScreen(this))));
         add(Item.toggle("Метка из чата", "Chat waypoint", Category.FUNTIME,
                 () -> c.ftMarker, v -> { c.ftMarker = v; c.save(); }));
-        group("Радиус атаки", "Hit Range", Category.FUNTIME);
-        add(Item.toggle("Круг атаки", "Reach circle", Category.FUNTIME,
-                () -> c.ftRange, v -> { c.ftRange = v; c.save(); }));
+        group("Видимость", "Visibility", Category.FUNTIME);
+        add(Item.toggle("Антизатемнение", "Anti Darkness", Category.FUNTIME,
+                () -> c.antiDarkness, v -> { c.antiDarkness = v; c.save(); }));
         group("Бутылочки опыта", "Fast XP", Category.FUNTIME);
         add(Item.toggle("Бросать под себя", "Fast throw", Category.FUNTIME,
                 () -> c.ftXp, v -> { c.ftXp = v; c.save(); }));
@@ -780,7 +790,7 @@ public class ClickGuiScreen extends Screen {
                 () -> c.wardenSpeed, v -> { c.wardenSpeed=v; c.save(); }));
         add(Item.toggle("Рисовать маршрут", "Show route", Category.FUNTIME,
                 () -> c.wardenRoute, v -> { c.wardenRoute=v; c.save(); }));
-        add(Item.toggle("Чистая видимость", "Clear vision", Category.FUNTIME,
+        add(Item.toggle("Чистая видимость при автосборе", "Clear vision during runs", Category.FUNTIME,
                 () -> c.wardenClear, v -> { c.wardenClear=v; c.save(); }));
         add(Item.toggle("HUD Автовардена", "Auto Warden HUD", Category.FUNTIME,
                 () -> c.widgetWarden.enabled, v -> { c.widgetWarden.enabled=v; c.save(); }));

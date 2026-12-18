@@ -59,7 +59,10 @@ public final class AutoWarden {
     public record Dot(int x,int y,int color) {}
 
     public static boolean sprinting() { return walking() && run.path.sprint; }
-    public static boolean clearVision() { return running() && run.cfg.wardenClear; }
+    public static boolean clearVision() {
+        return (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.antiDarkness)
+                || (running() && run.cfg.wardenClear);
+    }
     public static List<Vec3d> route() {
         return run!=null && run.cfg.wardenRoute && run.path!=null && run.mc.currentScreen==null
                 ? run.path.line() : List.of();
@@ -315,9 +318,9 @@ public final class AutoWarden {
             readyAt=Math.max(now+10,readyAt);
         }
         if (path!=null) path.forward=path.jump=false;
-        if (!p.isAlive() || mc.currentScreen instanceof DeathScreen) {
+        if (!p.isAlive()) {
             death();
-            if (now>=nextRespawn && !p.isAlive()) {
+            if (now>=nextRespawn) {
                 p.requestRespawn();
                 nextRespawn=now+80;
             }
@@ -325,6 +328,7 @@ public final class AutoWarden {
         }
         if (phase==Phase.DEAD) {
             if (now<since+10) return;
+            if (mc.currentScreen instanceof DeathScreen) mc.setScreen(null);
             sawBar=false;
             pvpUntil=0;
             readyAt=now+25;
@@ -332,7 +336,7 @@ public final class AutoWarden {
             change(Phase.RETURN);
         }
         if (mc.currentScreen instanceof GenericContainerScreen && requested<0
-                && (phase==Phase.DRINK || now-lastDrink<20)) {
+                && (phase==Phase.DRINK || (phase==Phase.SUPPLY && now-lastDrink<20+latencyTicks()))) {
             release();
             p.closeHandledScreen();
             readyAt=now+latencyTicks();
@@ -472,6 +476,7 @@ public final class AutoWarden {
     private void seek(ClientPlayerEntity p,ClientWorld w) {
         boolean home=phase!=Phase.LOOT;
         if (!home && target!=null && area.delayed(target,now,p.getBlockPos())) resetTarget();
+        if (target!=null && path==null) resetTarget();
         if (now>=nextScan) {
             nextScan=now+(home?12:5);
             BlockPos candidate=home && target!=null?target:area.nearest(w,p,home?base:center,home,now);

@@ -322,6 +322,8 @@ public class SnowlessConfig {
     public boolean arrowSmokeTrail = true;
     public boolean potionTrajectory = true;
     public boolean ftMarker, ftRange, ftXp;
+    public boolean playerEsp, antiDarkness;
+    public int playerEspRadius = 48;
     public boolean ftRefill = true;
     public int ftHundreds;
     public String ftEvent = "";
