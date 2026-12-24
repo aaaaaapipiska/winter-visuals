@@ -77,6 +77,7 @@ public class SnowlessClient implements ClientModInitializer {
         ClientProjectiles.register();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CustomSkyRenderer.preload());
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> KillEffectRenderer.preload());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HudRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> KillEffectRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CustomSkyRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HandOutlineRenderer.shutdown());

@@ -5,6 +5,8 @@ import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.ui.HandLayoutScreen;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.joml.Matrix4f;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.snowless.visual.util.OffhandSwapManager;
 import com.snowless.visual.util.ItemSwingAnimator;
 import com.snowless.visual.util.ItemSwingPoses;
@@ -39,20 +41,34 @@ public abstract class HeldItemRendererMixin {
     protected abstract void renderArmHoldingItem(MatrixStack matrices, VertexConsumerProvider consumers,
                                                   int light, float equip, float swing, Arm arm);
 
-    @Unique private final Matrix4f snowless$shift = new Matrix4f();
-
-    @Unique
-    private void snowless$position(MatrixStack matrices, Arm arm, boolean item) {
+    // Move the projected image, leaving model axes, normals and animation pivots untouched.
+    @WrapMethod(method = "renderFirstPersonItem")
+    private void snowless$screenPosition(AbstractClientPlayerEntity player, float delta, float pitch, Hand hand,
+            float swing, ItemStack stack, float equip, MatrixStack matrices,
+            VertexConsumerProvider consumers, int light, Operation<Void> original) {
         var cfg = SnowlessClient.CONFIG;
-        if (cfg == null || !cfg.viewModel) return;
-        var p = cfg.placement(arm == Arm.LEFT, item);
-        if (p.x == 0 && p.y == 0 && p.depth == 0) return;
-        var projection = RenderSystem.getProjectionMatrix();
-        if (Math.abs(projection.m00()) < 1e-5f || Math.abs(projection.m11()) < 1e-5f) return;
-        // A screen-space shift scales with -Z, so near and far vertices follow the cursor equally.
-        snowless$shift.identity().m20(-2f * p.x / projection.m00()).m21(2f * p.y / projection.m11());
-        snowless$shift.translate(0, 0, p.depth);
-        matrices.peek().getPositionMatrix().mulLocal(snowless$shift);
+        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+        boolean preview = MinecraftClient.getInstance().currentScreen instanceof HandLayoutScreen editor
+                && editor.previewArms();
+        var pos = cfg == null || !cfg.viewModel ? null : cfg.placement(arm == Arm.LEFT, !preview && !stack.isEmpty());
+        if (pos == null || (pos.x == 0 && pos.y == 0 && pos.depth == 0)
+                || !(consumers instanceof VertexConsumerProvider.Immediate batch)) {
+            original.call(player,delta,pitch,hand,swing,stack,equip,matrices,consumers,light);
+            return;
+        }
+
+        batch.draw();
+        Matrix4f previous = new Matrix4f(RenderSystem.getProjectionMatrix());
+        var type = RenderSystem.getProjectionType();
+        Matrix4f shifted = new Matrix4f().translation(2f*pos.x,-2f*pos.y,0).mul(previous);
+        if (pos.depth != 0) shifted.translate(0,0,pos.depth);
+        try {
+            RenderSystem.setProjectionMatrix(shifted,type);
+            original.call(player,delta,pitch,hand,swing,stack,equip,matrices,consumers,light);
+            batch.draw();
+        } finally {
+            RenderSystem.setProjectionMatrix(previous,type);
+        }
     }
 
     @Inject(method = "renderFirstPersonItem", at = @At(value = "INVOKE",
@@ -60,9 +76,8 @@ public abstract class HeldItemRendererMixin {
     private void snowless$placeViewModel(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
             float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
             VertexConsumerProvider consumers, int light, CallbackInfo ci) {
-        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
-        snowless$position(matrices, arm, !item.isEmpty());
-        com.snowless.visual.render.FirstPersonMotion.apply(matrices);
+        if (!(MinecraftClient.getInstance().currentScreen instanceof HandLayoutScreen))
+            com.snowless.visual.render.FirstPersonMotion.apply(matrices);
     }
 
     @Unique
@@ -82,7 +97,6 @@ public abstract class HeldItemRendererMixin {
                 && (editor.previewArms() || item.isEmpty())) {
             matrices.push();
             try {
-                snowless$position(matrices, arm, false);
                 this.renderArmHoldingItem(matrices, vertexConsumers, light, 0f, 0f, arm);
             } finally {
                 matrices.pop();
@@ -106,7 +120,6 @@ public abstract class HeldItemRendererMixin {
         // Место под будущие 3D-модели предметов в руке (мечи, яблоки): пока моделей нет — рисует ванилла
         if (CosmeticsRenderer.hasHeldModel(item)) {
             matrices.push();
-            snowless$position(matrices, arm, true);
             this.applyEquipOffset(matrices, arm, equipProgress);
             this.applySwingOffset(matrices, arm, swingProgress);
             CosmeticsRenderer.renderHeldModel(matrices, item, (arm == Arm.RIGHT) ? 1 : -1);

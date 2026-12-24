@@ -264,6 +264,12 @@ public final class CrystalParticleRenderer {
     }
 
     /** Общие параметры кадра. Все координаты — относительно камеры. */
+    // Render-thread scratch space shared by all motes, never retained by the vertex buffer.
+    private static final float[] starPoints=new float[7*3], segment=new float[6], strand=new float[9];
+    private static final int[] ribbonAlpha=new int[3];
+    private static final float[] ribbonLeft=new float[9], ribbonRight=new float[9];
+    private static final Vector3f axisScratch=new Vector3f(), tangent=new Vector3f(), bitangent=new Vector3f();
+
     private static final class Ctx {
         BufferBuilder buf;
         Matrix4f m;
@@ -285,8 +291,10 @@ public final class CrystalParticleRenderer {
 
     private static boolean drawDrifter(Ctx c,Mote p,float t,int style) {
         float sway=t*p.f1+p.ph1;
-        float x=(float)(p.x0+p.vx*t+p.amp*MathHelper.sin(sway)-c.cam.x);
-        float y=(float)(p.y0+p.vy*t+.07f*MathHelper.sin(t*1.6f+p.ph2)-c.cam.y);
+        float gust=MathHelper.sin(.84f*t+p.ph2)*MathHelper.sin(.39f*t+p.ph3);
+        float drift=style==SNOW ? .42f : style==PETALS ? .29f : .07f;
+        float x=(float)(p.x0+p.vx*t+p.amp*MathHelper.sin(sway)+drift*gust-c.cam.x);
+        float y=(float)(p.y0+p.vy*t+(style==PETALS ? .16f : .055f)*MathHelper.sin(t*1.6f+p.ph2)-c.cam.y);
         float z=(float)(p.z0+p.vz*t+.22f*MathHelper.cos(sway*.78f+p.ph3)-c.cam.z);
         float dist=visible(c,x,y,z,.3f);
         if (dist<=.95f || dist>=19) return false;
@@ -300,16 +308,19 @@ public final class CrystalParticleRenderer {
         float ca=MathHelper.cos(angle)*size, sa=MathHelper.sin(angle)*size;
         int color=AmbientShape.tint(style,(c.r<<16)|(c.g<<8)|c.b,p.ph3*.15915f);
         int r=color>>16&255,g=color>>8&255,b=color&255;
-        int alpha=(int)(fade*208);
-        if (size<dist*pxSize*2.7f) {
-            disc(c,x,y,z,size,r,g,b,alpha,6);
-            return true;
-        }
+        float glint=.5f+.5f*MathHelper.sin(t*1.9f+p.twinkle);
+        int alpha=(int)(fade*(178+40*glint));
+        float detail=smooth(2f,3.8f,size/(dist*pxSize));
+        if (detail<1f) disc(c,x,y,z,size,r,g,b,Math.round(alpha*(1-detail)),6);
+        if (detail<=0f) return true;
+        alpha=Math.round(alpha*detail);
+        if (style!=PETALS && detail>.01f)
+            disc(c,x,y,z,size*1.75f,r,g,b,Math.round(alpha*(.07f+.09f*glint)),8);
         float[] shape=AmbientShape.mesh(style);
         for(int i=0;i<shape.length;i+=2) {
             float u=shape[i]*fold,v=shape[i+1];
             float dx=u*ca-v*sa, dy=u*sa+v*ca;
-            float shine=.14f+.27f*v+.12f*u;
+            float shine=.10f+.28f*v+.12f*u+.13f*glint;
             shine=Math.max(0,shine);
             c.buf.vertex(c.m,x+c.right.x*dx+c.up.x*dy,y+c.right.y*dx+c.up.y*dy,z+c.right.z*dx+c.up.z*dy)
                     .color(lighten(r,shine),lighten(g,shine),lighten(b,shine),alpha);
@@ -326,7 +337,7 @@ public final class CrystalParticleRenderer {
         if (glow <= 0.01f) return false;
         int n = p.pts.length / 4;
         float ang = p.f1 * t, ca = MathHelper.cos(ang), sa = MathHelper.sin(ang);
-        float[] sp = new float[n * 3];
+        float[] sp = starPoints;
         for (int i = 0; i < n; i++) {
             float x = p.pts[i * 4], z = p.pts[i * 4 + 2];
             sp[i * 3] = ox + x * ca - z * sa;
@@ -335,7 +346,7 @@ public final class CrystalParticleRenderer {
         }
         int lr = lighten(c.r, 0.5f), lg = lighten(c.g, 0.5f), lb = lighten(c.b, 0.5f);
         // Линии прочерчиваются по очереди, кончик линии — яркое «перо»
-        float[] seg = new float[6];
+        float[] seg = segment;
         int links = p.links.length / 2;
         for (int k = 0; k < links; k++) {
             float st = 1.0f + 0.45f * k;
@@ -398,9 +409,9 @@ public final class CrystalParticleRenderer {
 
         // Ось зонтика покачивается, сам зонтик медленно вращается вокруг неё
         float ax = 0.35f * MathHelper.sin(1.1f * t + p.ph1), az = 0.35f * MathHelper.sin(0.9f * t + p.ph2);
-        Vector3f axis = new Vector3f(ax, 1f, az).normalize();
-        Vector3f e1 = new Vector3f(1f, 0f, 0f).sub(new Vector3f(axis).mul(axis.x)).normalize();
-        Vector3f e2 = new Vector3f(axis).cross(e1);
+        Vector3f axis = axisScratch.set(ax, 1f, az).normalize();
+        Vector3f e1 = tangent.set(1f, 0f, 0f).fma(-axis.x,axis).normalize();
+        Vector3f e2 = bitangent.set(axis).cross(e1);
         float h = p.size * 1.15f;
         float tx = x + axis.x * h, ty = y + axis.y * h, tz = z + axis.z * h;
 
@@ -419,7 +430,7 @@ public final class CrystalParticleRenderer {
         // Хохолок: волоски куполом, кончики чуть провисают
         float spin = t * p.amp + p.ph3;
         int hairs = 14;
-        float[] hair = new float[9];
+        float[] hair = strand;
         for (int k = 0; k < hairs; k++) {
             float ph = spin + k * (float) (Math.PI * 2 / hairs);
             float cp = MathHelper.cos(ph), sp = MathHelper.sin(ph);
@@ -451,8 +462,8 @@ public final class CrystalParticleRenderer {
      */
     private static void ribbon(Ctx c, float[] p, int n, float w0, float w1, float a0, float a1, int r, int g, int b) {
         if (n < 2 || Math.max(a0, a1) <= 0.004f) return;
-        float[] lx = new float[n * 3], rx = new float[n * 3];
-        int[] al = new int[n];
+        float[] lx = ribbonLeft, rx = ribbonRight;
+        int[] al = ribbonAlpha;
         for (int i = 0; i < n; i++) {
             int i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
             float tx = p[i1 * 3] - p[i0 * 3], ty = p[i1 * 3 + 1] - p[i0 * 3 + 1], tz = p[i1 * 3 + 2] - p[i0 * 3 + 2];

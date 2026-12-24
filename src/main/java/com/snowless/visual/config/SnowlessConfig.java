@@ -306,6 +306,17 @@ public class SnowlessConfig {
     public boolean potionTrajectory = true;
     public java.util.Set<String> menuFavorites = new java.util.HashSet<>();
     public boolean ftMarker, ftRange, ftXp;
+    public float glassOpacity=.95f, glassBlur=1f, glassRefraction=1f, glassLight=1f;
+    public float glassSweep=1f, menuCornerRadius=12f, glassBorder=.55f, glassShadow=1f, menuSpeed=1f;
+    public int openStyle=0, closeStyle=0;
+    public boolean glassGradient;
+    public int glassLeft=0xFF899DC8, glassCenter=0xFF473C60, glassRight=0xFFB7CFDA;
+    public float glassStop=.5f;
+    public String menuTypeface="Manrope", menuBackdrop="";
+    public boolean hudLiquidGlass = true;
+    public float rangeWidth = 1f;
+    public boolean rangeGradient;
+    public int rangeIdle = 0xFFFF4955, rangeReady = 0xFF4AF592, rangeEnd = 0xFFF2F6FF;
     public java.util.Map<String, Long> brewery = new java.util.HashMap<>();
     public boolean brewCombine;
     public int brewWater = 6;
@@ -336,6 +347,8 @@ public class SnowlessConfig {
     public boolean menuCamera = true;
     public boolean inspectCamera = true;
     public float inspectDistance = 3.5f;
+    public float inspectAngle = 0f;
+    public float inspectSpeed = 1f;
 
     public boolean landingWave = true;
     public float landingWaveRadius = 3.0f;
@@ -736,9 +749,9 @@ public class SnowlessConfig {
     public int getCrosshairColor() { return crosshairColor & 0x00FFFFFF; }
     public int getHeartColor() { return heartColor & 0x00FFFFFF; }
     public int getHungerColor() { return hungerColor & 0x00FFFFFF; }
-    public float getZoomFovFactor() { return Math.max(0.12f, Math.min(0.60f, zoomFovFactor)); }
+    public float getZoomFovFactor() { return Math.clamp(zoomFovFactor, 0.05f, 0.60f); }
 
-    public float getInspectDistance() { return Math.max(2.0f, Math.min(6.0f, inspectDistance)); }
+    public float getInspectDistance() { return Math.clamp(inspectDistance, 1f, 12f); }
     public float getLandingWaveRadius() { return Math.max(1.0f, Math.min(6.0f, landingWaveRadius)); }
     public float getLandingWaveOpacity() { return Math.max(0.15f, Math.min(1.0f, landingWaveOpacity)); }
     public int getLandingWaveColor() { return landingWaveColor & 0x00FFFFFF; }
@@ -858,10 +871,12 @@ public class SnowlessConfig {
                     if (cfg.crushAuraFov < 15.0f || cfg.crushAuraFov > 75.0f) cfg.crushAuraFov = 32.0f;
                     if (cfg.crushAuraRange < 2.50f || cfg.crushAuraRange > 3.00f) cfg.crushAuraRange = 2.90f;
                     cfg.crushAuraMinCd = Math.max(0.0f, Math.min(1.0f, cfg.crushAuraMinCd));
-                    if (cfg.zoomFovFactor < 0.12f || cfg.zoomFovFactor > 0.60f) cfg.zoomFovFactor = 0.25f;
+                    if (cfg.zoomFovFactor < 0.05f || cfg.zoomFovFactor > 0.60f) cfg.zoomFovFactor = 0.25f;
                     if (cfg.hatOpacity < 0.15f) cfg.hatOpacity = 0.85f;
                     if (cfg.handScale < 0.50f) cfg.handScale = 0.80f;
-                    if (cfg.inspectDistance < 2.0f) cfg.inspectDistance = 3.5f;
+                    cfg.inspectDistance = cfg.getInspectDistance();
+                    cfg.inspectAngle = Math.clamp(cfg.inspectAngle, 0f, 360f);
+                    cfg.inspectSpeed = Math.clamp(cfg.inspectSpeed, .25f, 3f);
                     if (cfg.wingsScale < 0.55f) cfg.wingsScale = 1.0f;
                     if (cfg.landingWaveRadius < 1.0f) cfg.landingWaveRadius = 3.0f;
                     if (cfg.landingWaveOpacity < 0.15f) cfg.landingWaveOpacity = 0.75f;

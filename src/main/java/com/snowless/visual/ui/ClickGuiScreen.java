@@ -230,7 +230,8 @@ public class ClickGuiScreen extends Screen {
         boolean contains(double mx, double my) { return mx >= x && mx <= x + w && my >= y && my <= y + h; }
     }
 
-    private static final float WIN_R = 12f;
+    private float WIN_R = 12f;
+    private final MenuAssets assets=new MenuAssets();
     private static final float SIDE_W = MenuLayout.SIDEBAR;
     private static final float HEAD_H = MenuLayout.HEADER;
     private static final float COL_GAP = MenuLayout.GAP;
@@ -376,8 +377,57 @@ public class ClickGuiScreen extends Screen {
         add(Item.toggle("Звук кликов меню", "Menu Click Sound", Category.STYLE, () -> c.uiClickSounds, v -> { c.uiClickSounds = v; c.save(); }));
         add(Item.toggle("Камера к игроку в меню", "Menu Camera (Face Me)", Category.STYLE, () -> c.menuCamera, v -> { c.menuCamera = v; c.save(); }));
 
+        group("Стекло", "Liquid Glass", Category.STYLE);
+        add(Item.slider("Непрозрачность", "Opacity", Category.STYLE, () -> (c.glassOpacity-0.1f)/0.9f,
+                t -> c.glassOpacity=0.1f+(float)t*0.9f, () -> Math.round(c.glassOpacity*100)+"%"));
+        add(Item.slider("Размытие", "Blur", Category.STYLE, () -> (c.glassBlur-0f)/2f,
+                t -> c.glassBlur=0f+(float)t*2f, () -> Math.round(c.glassBlur*100)+"%"));
+        add(Item.slider("Преломление", "Refraction", Category.STYLE, () -> (c.glassRefraction-0f)/2f,
+                t -> c.glassRefraction=0f+(float)t*2f, () -> Math.round(c.glassRefraction*100)+"%"));
+        add(Item.slider("Блики", "Highlights", Category.STYLE, () -> (c.glassLight-0f)/2f,
+                t -> c.glassLight=0f+(float)t*2f, () -> Math.round(c.glassLight*100)+"%"));
+        add(Item.slider("Скорость перелива", "Shimmer speed", Category.STYLE, () -> (c.glassSweep-0.1f)/2.9f,
+                t -> c.glassSweep=0.1f+(float)t*2.9f, () -> Math.round(c.glassSweep*100)+"%"));
+        add(Item.slider("Скругление", "Radius", Category.STYLE, () -> (c.menuCornerRadius-1f)/21f,
+                t -> c.menuCornerRadius=1f+(float)t*21f, () -> String.format(Locale.US,"%.1f",c.menuCornerRadius)));
+        add(Item.slider("Обводка", "Border", Category.STYLE, () -> (c.glassBorder-0f)/3f,
+                t -> c.glassBorder=0f+(float)t*3f, () -> String.format(Locale.US,"%.1f",c.glassBorder)));
+        add(Item.slider("Тень", "Shadow", Category.STYLE, () -> (c.glassShadow-0f)/2f,
+                t -> c.glassShadow=0f+(float)t*2f, () -> Math.round(c.glassShadow*100)+"%"));
+        group("Движение", "Motion", Category.STYLE);
+        add(Item.slider("Скорость анимаций", "Animation speed", Category.STYLE, () -> (c.menuSpeed-0.25f)/2.25f,
+                t -> c.menuSpeed=0.25f+(float)t*2.25f, () -> Math.round(c.menuSpeed*100)+"%"));
+        add(Item.expand("Открытие", "Open", Category.STYLE, null,null,
+                d -> { c.openStyle=Math.floorMod(c.openStyle+d,3); c.save(); },
+                () -> new String[]{"Вверх","Плавно","Сверху"}[Math.floorMod(c.openStyle,3)], null,null));
+        add(Item.expand("Закрытие", "Close", Category.STYLE, null,null,
+                d -> { c.closeStyle=Math.floorMod(c.closeStyle+d,3); c.save(); },
+                () -> new String[]{"Осколки","Плавно","Вниз"}[Math.floorMod(c.closeStyle,3)], null,null));
+        group("Градиент стекла", "Glass gradient", Category.STYLE);
+        add(Item.toggle("Градиент", "Gradient", Category.STYLE, () -> c.glassGradient,
+                v -> { c.glassGradient=v; c.save(); }));
+        add(Item.expand("Слева", "Left", Category.STYLE,null,null,null,null,
+                () -> c.glassLeft, v -> { c.glassLeft=v; c.save(); }));
+        add(Item.expand("Центр", "Center", Category.STYLE,null,null,null,null,
+                () -> c.glassCenter, v -> { c.glassCenter=v; c.save(); }));
+        add(Item.expand("Справа", "Right", Category.STYLE,null,null,null,null,
+                () -> c.glassRight, v -> { c.glassRight=v; c.save(); }));
+        add(Item.slider("Средняя точка", "Middle stop", Category.STYLE, () -> (c.glassStop-0.05f)/0.9f,
+                t -> c.glassStop=0.05f+(float)t*0.9f, () -> Math.round(c.glassStop*100)+"%"));
+        group("Шрифт и фон", "Font and background", Category.STYLE);
+        add(Item.expand("Шрифт", "Font", Category.STYLE,null,null,
+                d -> { c.menuTypeface=assets.next(true,c.menuTypeface,d); c.save(); },
+                () -> assets.label(true,c.menuTypeface),null,null));
+        add(Item.expand("Фон", "Background", Category.STYLE,null,null,
+                d -> { c.menuBackdrop=assets.next(false,c.menuBackdrop,d); c.save(); },
+                () -> assets.label(false,c.menuBackdrop),null,null));
+        add(Item.action("Свои файлы", "Custom files", Category.STYLE, () -> "Папка", assets::open));
+        add(Item.action("Обновить файлы", "Reload files", Category.STYLE, () -> "Обновить", assets::refresh));
+
         // ===== HUD =====
         group("Основное", "General", Category.HUD);
+        add(Item.toggle("Liquid Glass HUD", "Liquid Glass HUD", Category.HUD,
+                () -> c.hudLiquidGlass, v -> { c.hudLiquidGlass=v; c.save(); }));
         add(Item.action("Редактор HUD (перетаскивание)", "HUD Layout Editor", Category.HUD,
                 () -> Lang.tr("Открыть", "Open"),
                 () -> MinecraftClient.getInstance().setScreen(new HudEditorScreen(this))));
@@ -424,6 +474,16 @@ public class ClickGuiScreen extends Screen {
         group("Радиус атаки", "Hit Range", Category.COMBAT);
         add(Item.toggle("Круг атаки", "Reach circle", Category.COMBAT,
                 () -> c.ftRange, v -> { c.ftRange = v; c.save(); }));
+        add(Item.slider("Толщина линии", "Line width", Category.COMBAT,
+                () -> (Math.clamp(c.rangeWidth,.5f,3f)-.5f)/2.5f,
+                t -> c.rangeWidth=.5f+2.5f*(float)t, () -> Math.round(c.rangeWidth*100)+"%"));
+        add(Item.expand("Без цели", "Idle color", Category.COMBAT, null,null,null,null,
+                () -> c.rangeIdle, v -> { c.rangeIdle=v; c.save(); }));
+        add(Item.expand("Цель рядом", "In range color", Category.COMBAT, null,null,null,null,
+                () -> c.rangeReady, v -> { c.rangeReady=v; c.save(); }));
+        add(Item.expand("Градиент", "Gradient", Category.COMBAT,
+                () -> c.rangeGradient, v -> { c.rangeGradient=v; c.save(); }, null,null,
+                () -> c.rangeEnd, v -> { c.rangeEnd=v; c.save(); }));
         group("Цель", "Target ESP", Category.COMBAT);
         add(Item.expand("Target ESP", "Target ESP", Category.COMBAT,
                 () -> c.targetEsp, v -> { c.targetEsp = v; c.save(); },
@@ -764,10 +824,20 @@ public class ClickGuiScreen extends Screen {
         // ===== UTILITIES =====
         group("Камера", "Camera", Category.UTILITIES);
         add(Item.slider("Сила зума (C)", "Zoom Power (C)", Category.UTILITIES,
-                () -> (0.60f - c.getZoomFovFactor()) / 0.48f,
-                t -> c.zoomFovFactor = 0.60f - (float) t * 0.48f,
+                () -> (1.0 / c.getZoomFovFactor() - 1.0 / .60) / (20.0 - 1.0 / .60),
+                t -> c.zoomFovFactor = (float)(1.0 / (1.0 / .60 + t * (20.0 - 1.0 / .60))),
                 () -> String.format(Locale.US, "%.1fx", 1.0f / c.getZoomFovFactor())));
         add(Item.toggle("Камера осмотра (V)", "Inspect Camera (V)", Category.UTILITIES, () -> c.inspectCamera, v -> { c.inspectCamera = v; c.save(); }));
+        add(Item.slider("Угол выхода (V)", "Start angle (V)", Category.UTILITIES,
+                () -> c.inspectAngle / 360f, t -> c.inspectAngle = Math.round(t * 360),
+                () -> Math.round(c.inspectAngle) + "°"));
+        add(Item.slider("Скорость выхода", "Orbit speed", Category.UTILITIES,
+                () -> (c.inspectSpeed - .25f) / 2.75f,
+                t -> c.inspectSpeed = (5 + Math.round(t * 55)) / 20f,
+                () -> String.format(Locale.US, "%.2fx", c.inspectSpeed)));
+        add(Item.slider("Дистанция (V)", "Start distance (V)", Category.UTILITIES,
+                () -> (c.getInspectDistance()-1f)/11f, t -> c.inspectDistance = 1f + Math.round(t*44)/4f,
+                () -> String.format(Locale.US, "%.2f м", c.getInspectDistance())));
         group("Инвентарь", "Inventory", Category.UTILITIES);
         add(Item.toggle("Быстрое складывание (Ctrl)", "Ctrl Quick Move", Category.UTILITIES,
                 () -> c.ctrlQuickMove, v -> { c.ctrlQuickMove = v; c.save(); }));
@@ -989,7 +1059,7 @@ public class ClickGuiScreen extends Screen {
     private void computeLayout() {
         MinecraftClient mc = MinecraftClient.getInstance();
         MenuLayout layout = MenuLayout.fit(width, height, mc.getWindow().getScaleFactor(),
-                SnowlessClient.CONFIG.menuCamera && mc.world != null && mc.player != null);
+                SnowlessClient.CONFIG.menuCamera && SnowlessClient.CONFIG.menuBackdrop.isEmpty() && mc.world != null && mc.player != null);
         uiS = expandedMenu ? Math.min(width*.96f/MenuLayout.WIDTH,height*.94f/MenuLayout.HEIGHT) : layout.scale();
         vw = width / uiS;
         vh = height / uiS;
@@ -1252,6 +1322,7 @@ public class ClickGuiScreen extends Screen {
     public void removed() {
         InspectCamera.setMenuWanted(false, 0.5f);
         glass.close();
+        assets.close();
         super.removed();
     }
 
@@ -1262,6 +1333,7 @@ public class ClickGuiScreen extends Screen {
         computeLayout();
         ctx.getMatrices().push();
         ctx.getMatrices().scale(uiS, uiS, 1f);
+        assets.selectFont(SnowlessClient.CONFIG.menuTypeface);
         GlassUi.beginMenu(uiS * (float) MinecraftClient.getInstance().getWindow().getScaleFactor());
         try {
             renderScaled(ctx, Math.round(mouseX / uiS), Math.round(mouseY / uiS), delta);
@@ -1275,10 +1347,13 @@ public class ClickGuiScreen extends Screen {
         long now = System.nanoTime();
         float dt = Math.min(0.05f, Math.max(0.001f, (now - lastNanos) / 1_000_000_000f));
         lastNanos = now;
-        frameTime = com.snowless.visual.util.AnimTime.sec();
+        var style=SnowlessClient.CONFIG;
+        WIN_R=Math.clamp(style.menuCornerRadius,1f,22f);
+        dt *= Math.clamp(style.menuSpeed,.25f,2.5f);
+        frameTime += dt;
 
         if (closing && breakStart != 0) {
-            float t = (now - breakStart) / 460_000_000f;
+            float t = (now - breakStart) * Math.clamp(style.menuSpeed,.25f,2.5f) / 460_000_000f;
             if (t >= 1f) { super.close(); return; }
             if (glass.frozen()) {
                 ctx.draw();
@@ -1290,7 +1365,7 @@ public class ClickGuiScreen extends Screen {
         } else if (!closing) {
             openAnim = Math.min(1f, openAnim + dt * 4.1f);
         }
-        InspectCamera.setMenuWanted(sideLayout && breakStart == 0, (px * .5f) / Math.max(1f, vw));
+        InspectCamera.setMenuWanted(sideLayout && style.menuBackdrop.isEmpty() && breakStart == 0, (px * .5f) / Math.max(1f, vw));
         boolean camOn = sideLayout && camActive();
 
         float ease = GlassUi.easeOutCubic(openAnim);
@@ -1298,6 +1373,8 @@ public class ClickGuiScreen extends Screen {
         searchAnim = GlassUi.smooth(searchAnim, searchFocus ? 1f : 0f, 15f, dt);
 
         Pal pal = new Pal(0xECECEC, 0xFFFFFF, 0x858585);
+        assets.draw(ctx,style.menuBackdrop,vw,vh,ease);
+        if (!style.menuBackdrop.isEmpty()) camOn=false;
         if (camOn) {
             GlassUi.drawRoundedHorizontalGradient(ctx, 0, 0, vw, vh, 0,
                     a(0x13000000,ease), a(0x61000000,ease));
@@ -1317,7 +1394,9 @@ public class ClickGuiScreen extends Screen {
         hits.clear();
 
         // Окно поднимается снизу и проявляется
-        panelOffset = (1f - ease) * 8f;
+        float travel=closing ? (style.closeStyle==2 ? 18f : 0f)
+                : style.openStyle==1 ? 0f : style.openStyle==2 ? -14f : 8f;
+        panelOffset = (1f-ease)*travel;
         mouseY -= Math.round(panelOffset);
         ctx.getMatrices().push();
         ctx.getMatrices().translate(0f, panelOffset, 0f);
@@ -1358,7 +1437,7 @@ public class ClickGuiScreen extends Screen {
         ctx.getMatrices().pop();
         if (closing && breakStart == 0) {
             ctx.draw();
-            glassPass(0, 0, 1, 0, true);
+            if (style.closeStyle==0) glassPass(0, 0, 1, 0, true);
             breakStart = now;
             InspectCamera.setMenuWanted(false, .5f);
         }
@@ -1374,7 +1453,7 @@ public class ClickGuiScreen extends Screen {
         it.drawerAnim = approach(it.drawerAnim, (it == expanded && it.colorGet != null) ? 1f : 0f, 14f, dt);
         it.carAnim = Math.min(1f, it.carAnim + dt * 7.5f);
         it.pressAnim = Math.max(0f, it.pressAnim - dt * 4.5f);
-        it.shineT = Math.min(1f, it.shineT + dt * 2.1f);
+        it.shineT = Math.min(1f, it.shineT + dt * 2.1f * SnowlessClient.CONFIG.glassSweep);
         if (it.boolGet != null) it.toggleAnim = approach(it.toggleAnim, it.boolGet.getAsBoolean() ? 1f : 0f, 16f, dt);
         if (it.kind == Kind.SLIDER) {
             float tv = (float) Math.max(0.0, Math.min(1.0, it.slideGet.getAsDouble()));
@@ -1392,14 +1471,15 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void drawWindow(DrawContext ctx, float ease, int mx, int my) {
-        GlassUi.drawSoftShadow(ctx, px, py + 4f, pw, ph, WIN_R, 17f, a(0xB0000000,ease));
-        GlassUi.drawSoftShadow(ctx, px, py, pw, ph, WIN_R, 7f, a(0x17FFFFFF,ease));
+        var cfg=SnowlessClient.CONFIG;
+        if (cfg.glassShadow>0) GlassUi.drawSoftShadow(ctx, px, py + 4f, pw, ph, WIN_R, 17f*cfg.glassShadow, a(0xB0000000,ease*Math.min(1,cfg.glassShadow)));
+        GlassUi.drawSoftShadow(ctx, px, py, pw, ph, WIN_R, 7f, a(0x17FFFFFF,ease*cfg.glassLight));
         ctx.draw();
-        if (!glassPass(mx,my,ease,0,false)) {
-            GlassUi.drawRoundedGradient(ctx,px,py,pw,ph,WIN_R,a(0xEE292929,ease),a(0xF3090909,ease));
+        if (!glassPass(mx,my,ease*cfg.glassOpacity,0,false)) {
+            GlassUi.drawRoundedGradient(ctx,px,py,pw,ph,WIN_R,a(0xEE292929,ease*cfg.glassOpacity),a(0xF3090909,ease*cfg.glassOpacity));
         }
-        GlassUi.drawRoundedOutline(ctx,px,py,pw,ph,WIN_R,.55f,a(0x4AFFFFFF,ease));
-        GlassUi.drawTopHighlight(ctx,px,py,pw,WIN_R,a(0x73FFFFFF,ease));
+        if (cfg.glassBorder>0) GlassUi.drawRoundedOutline(ctx,px,py,pw,ph,WIN_R,cfg.glassBorder,a(0x4AFFFFFF,ease));
+        GlassUi.drawTopHighlight(ctx,px,py,pw,WIN_R,a(0x73FFFFFF,ease*cfg.glassLight));
         GlassUi.drawRoundedHorizontalGradient(ctx,px+WIN_R,py+ph-.9f,pw-2*WIN_R,.55f,0f,
                 a(0x08FFFFFF,ease),a(0x69FFFFFF,ease));
     }
@@ -1730,7 +1810,7 @@ public class ClickGuiScreen extends Screen {
                 ky += pk * 0.6f;
                 if (lis) {
                     // Ждём клавишу: белый кейкап мягко пульсирует свечением
-                    float pulse = 0.5f + 0.5f * (float) Math.sin(System.nanoTime() / 1e9 * 6.0);
+                    float pulse = 0.5f + 0.5f * (float) Math.sin(frameTime * 6.0);
                     GlassUi.drawSoftShadow(ctx, kx, ky, kw, kh, 3f, 5f, a(0x50FFFFFF, al * (0.5f + 0.5f * pulse)));
                     GlassUi.drawShape(ctx, kx, ky, kw, kh, 3f, 0f, -1, a(0xFFF4F4F4, al), a(0xFFD8D8D8, al));
                 } else {

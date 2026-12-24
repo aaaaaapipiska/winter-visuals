@@ -12,24 +12,54 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.*;
 import net.minecraft.item.Items;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.client.world.ClientWorld;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 public final class FunTimeRenderer {
-    private static final int N=96;
-    private static final float[] X=new float[N+1], Z=new float[N+1];
+    private static final ReachRing ring=new ReachRing();
+    private static final ArrayList<Box> surfaces=new ArrayList<>();
+    private static WeakReference<ClientWorld> cachedWorld=new WeakReference<>(null);
+    private static BlockPos center;
+    private static float cachedRadius;
+    private static int refresh;
     private static final Vector4f clip=new Vector4f();
     private static FunEvent projected;
     private static boolean inReach;
-    static {
-        for(int i=0;i<=N;i++) {
-            X[i]=(float)Math.cos(2*Math.PI*i/N);
-            Z[i]=(float)Math.sin(2*Math.PI*i/N);
+    private static void collectGround(ClientWorld world, BlockPos pos, float radius) {
+        if (cachedWorld.get()==world && pos.equals(center) && radius==cachedRadius && refresh>0) return;
+        if (cachedWorld.get()!=world) cachedWorld=new WeakReference<>(world);
+        center=pos;
+        cachedRadius=radius;
+        refresh=4;
+        surfaces.clear();
+        var cursor=new BlockPos.Mutable();
+        int extent=(int)Math.ceil(radius+1.8);
+        for (int dx=-extent; dx<=extent; dx++) for (int dz=-extent; dz<=extent; dz++) {
+            // Allow for player and surface positions anywhere inside their blocks.
+            if (Math.abs(Math.sqrt(dx*dx+dz*dz)-radius)>1.8) continue;
+            int x=pos.getX()+dx, z=pos.getZ()+dz;
+            if (!world.getChunkManager().isChunkLoaded(x>>4,z>>4)) continue;
+            for (int y=pos.getY()+1; y>=pos.getY()-5; y--) {
+                cursor.set(x,y,z);
+                var state=world.getBlockState(cursor);
+                if (state.isAir()) continue;
+                var shape=state.getCollisionShape(world,cursor);
+                for (Box box:shape.getBoundingBoxes()) {
+                    if (y+box.maxY<=pos.getY()+1.5) surfaces.add(box.offset(x,y,z));
+                }
+                if (y<=pos.getY() && state.isFullCube(world,cursor)) break;
+            }
         }
     }
 
     public static void tick(MinecraftClient mc) {
         inReach=false;
+        if (refresh>0) refresh--;
         var p=mc.player;
         if (!SnowlessClient.CONFIG.ftRange || p==null || mc.world==null || !p.isAlive()) return;
         double reach=p.getEntityInteractionRange();
@@ -54,34 +84,63 @@ public final class FunTimeRenderer {
                     .mul(ctx.positionMatrix()).mul(ctx.projectionMatrix());
         }
         if (!SnowlessClient.CONFIG.ftRange || !p.isAlive() || p.isSpectator()) return;
-        Vec3d origin=p.getLerpedPos(ctx.tickCounter().getTickDelta(false)).subtract(cam);
+        if (ctx.matrixStack()==null) return;
+        Vec3d origin=p.getLerpedPos(ctx.tickCounter().getTickDelta(false));
         float r=(float)p.getEntityInteractionRange();
-        int rgb=inReach?0x4AF592:0xFF4955;
-        Matrix4f m=ctx.positionMatrix();
+        var cfg=SnowlessClient.CONFIG;
+        int color=inReach ? cfg.rangeReady : cfg.rangeIdle;
+        float width=Math.min(Math.clamp(cfg.rangeWidth,.5f,3f),r*9f);
+        if (r<=.1f || !Float.isFinite(r)) return;
+        var world=MinecraftClient.getInstance().world;
+        if (world==null) return;
+        collectGround(world,BlockPos.ofFloored(origin),r);
+        if (surfaces.isEmpty()) return;
+        Matrix4f m=ctx.matrixStack().peek().getPositionMatrix();
+        RenderSystem.enableDepthTest();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
         RenderSystem.depthMask(false);
         try {
             RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-            var buf=Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS,VertexFormats.POSITION_COLOR);
-            band(buf,m,origin,r-.13f,r-.018f,rgb,0x68_000000|rgb);
-            band(buf,m,origin,r-.018f,r+.018f,0xEF_000000|rgb,0xEF_000000|rgb);
-            band(buf,m,origin,r+.018f,r+.09f,0x50_000000|rgb,rgb);
-            BufferRenderer.drawWithGlobalProgram(buf.end());
+            var buf=Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES,VertexFormats.POSITION_COLOR);
+            var vertices=new GroundVertices(buf,m,(float)(origin.x-cam.x),(float)(origin.z-cam.z),color,cfg.rangeGradient ? cfg.rangeEnd : color,r);
+            for (Box face:surfaces) {
+                vertices.y=(float)(face.maxY-cam.y+.004);
+                ring.draw(r,width,(float)(face.minX-origin.x),(float)(face.maxX-origin.x),
+                        (float)(face.minZ-origin.z),(float)(face.maxZ-origin.z),vertices);
+            }
+            var mesh=buf.endNullable();
+            if (mesh!=null) BufferRenderer.drawWithGlobalProgram(mesh);
         } finally {
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
             RenderSystem.disableBlend();
         }
     }
-    private static void band(BufferBuilder b,Matrix4f m,Vec3d o,float inner,float outer,int c1,int c2) {
-        float x=(float)o.x,y=(float)o.y+.028f,z=(float)o.z;
-        for(int i=0;i<N;i++) {
-            b.vertex(m,x+X[i]*inner,y,z+Z[i]*inner).color(c1);
-            b.vertex(m,x+X[i]*outer,y,z+Z[i]*outer).color(c2);
-            b.vertex(m,x+X[i+1]*outer,y,z+Z[i+1]*outer).color(c2);
-            b.vertex(m,x+X[i+1]*inner,y,z+Z[i+1]*inner).color(c1);
+
+    private static final class GroundVertices implements ReachRing.Sink {
+        final BufferBuilder buffer;
+        final Matrix4f matrix;
+        final float x,z;
+        final int color,end;
+        final float radius;
+        float y;
+
+        GroundVertices(BufferBuilder buffer, Matrix4f matrix, float x, float z, int color, int end, float radius) {
+            this.buffer=buffer;
+            this.matrix=matrix;
+            this.x=x;
+            this.z=z;
+            this.color=color;
+            this.end=end;
+            this.radius=radius;
+        }
+
+        public void vertex(float dx,float dz,float alpha) {
+            int tint=color==end ? color : GlassUi.lerpColor(color,end,.5f+.353553f*(dx+dz)/radius);
+            int opacity=Math.round(alpha*(tint>>>24)/255f);
+            buffer.vertex(matrix,x+dx,y,z+dz).color((opacity<<24)|(tint&0xFFFFFF));
         }
     }
 

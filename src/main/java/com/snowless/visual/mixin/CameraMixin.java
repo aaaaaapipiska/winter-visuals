@@ -1,6 +1,5 @@
 package com.snowless.visual.mixin;
 
-import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.InspectCamera;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
@@ -65,7 +64,7 @@ public abstract class CameraMixin {
 
         // Обычный осмотр (V) и камера меню плавно смешиваются по menuBlend
         float menuK = InspectCamera.getMenuBlend();
-        float baseDist = SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getInspectDistance() : 3.5f;
+        float baseDist = InspectCamera.getDistance();
         float dist = MathHelper.lerp(menuK, baseDist, InspectCamera.getMenuDistance()) * ease;
 
         if (dist > 0.01f) {

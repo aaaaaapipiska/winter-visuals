@@ -89,6 +89,8 @@ public final class HandLayoutScreen extends Screen {
         GlassUi.drawText(ctx,textRenderer,label,(width-textRenderer.getWidth(label)*0.68f)*0.5f,y,0xFFE5E6F2,0.68f);
     }
 
+    private SnowlessConfig.HandPlacement dragSlot;
+
     private boolean nearestSide(double mx, double my) {
         var l = cfg.placement(true, holding(true));
         var r = cfg.placement(false, holding(false));
@@ -120,14 +122,15 @@ public final class HandLayoutScreen extends Screen {
         dragging = true;
         mouseStartX = mx;
         mouseStartY = my;
-        startX = slot().x;
-        startY = slot().y;
+        dragSlot = slot();
+        startX = dragSlot.x;
+        startY = dragSlot.y;
         return true;
     }
 
     @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         if (!dragging || button != 0) return false;
-        var p = slot();
+        var p = dragging ? dragSlot : slot();
         edited = true;
         p.set(startX+(float)((mx-mouseStartX)/width), startY+(float)((my-mouseStartY)/height), p.depth);
         return true;
@@ -139,8 +142,9 @@ public final class HandLayoutScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        if (!dragging && !locked && my > 48) left = nearestSide(mx, my);
-        var p = slot();
+        if (dragging) return true;
+        if (!locked && my > 48) left = nearestSide(mx, my);
+        var p = dragging ? dragSlot : slot();
         edited = true;
         p.set(p.x,p.y,p.depth + (float)vertical*0.025f);
         return true;

@@ -36,7 +36,10 @@ public class GameRendererMixin {
         ZoomController.updateFrame();
         double mult = ZoomController.getFovMultiplier();
         if (mult < 0.999) {
-            cir.setReturnValue((float) Math.max(8.0, cir.getReturnValue() * mult));
+            // Magnification scales the projected image, not the angle in degrees.
+            double half = Math.toRadians(cir.getReturnValue()) * .5;
+            if (half > 0 && half < Math.PI * .5)
+                cir.setReturnValue((float)Math.toDegrees(2 * Math.atan(Math.tan(half) * mult)));
         }
     }
 

@@ -11,6 +11,9 @@ public final class InspectCamera {
     private static float progress = 0.0f;
     private static float camYaw = 0.0f;
     private static float camPitch = 9.0f;
+    private static float distance = 3.5f, distanceTarget = 3.5f;
+    private static float turnProgress, turnYaw, turnPitch;
+    private static float savedYaw, savedPitch, savedAngle;
     private static boolean initialized = false;
     private static long lastNanos = System.nanoTime();
 
@@ -37,11 +40,26 @@ public final class InspectCamera {
                 camPitch = player.getPitch();
                 initialized = true;
             }
+            distanceTarget = SnowlessClient.CONFIG.getInspectDistance();
+            if (progress <= .01f) distance = distanceTarget;
+            startTurn(player.getYaw() + SnowlessClient.CONFIG.inspectAngle, 11f);
             active = true;
         } else {
             active = false;
         }
         lastNanos = System.nanoTime();
+    }
+
+    private static void startTurn(float yaw, float pitch) {
+        turnProgress = 0;
+        turnYaw = MathHelper.wrapDegrees(yaw - camYaw);
+        turnPitch = pitch - camPitch;
+    }
+
+    public static float getDistance() { return distance; }
+
+    public static void scroll(double steps) {
+        distanceTarget = MathHelper.clamp(distanceTarget - (float)steps * .5f, 1f, 12f);
     }
 
     public static void tick(MinecraftClient client) {
@@ -50,6 +68,8 @@ public final class InspectCamera {
             initialized = false;
             progress = 0.0f;
             menuBlend = 0.0f;
+            menuWas = false;
+            menuWanted = false;
             return;
         }
         if (SnowlessClient.CONFIG != null && !SnowlessClient.CONFIG.inspectCamera) {
@@ -103,10 +123,22 @@ public final class InspectCamera {
                 camPitch = player.getPitch();
                 initialized = true;
             }
+            if (active) {
+                float remaining = 1f - ease(turnProgress);
+                savedYaw = camYaw + turnYaw * remaining;
+                savedPitch = camPitch + turnPitch * remaining;
+                savedAngle = SnowlessClient.CONFIG.inspectAngle;
+            }
             resetMenuView();
             menuZoom = menuZoomTarget;
         }
+        if (!menu && menuWas && active) {
+            if (savedAngle != SnowlessClient.CONFIG.inspectAngle)
+                startTurn(player.getYaw() + SnowlessClient.CONFIG.inspectAngle, 11f);
+            else startTurn(savedYaw, savedPitch);
+        }
         menuWas = menu;
+        distance += (distanceTarget - distance) * (1f - (float)Math.exp(-14f * dt));
         menuBlend += ((menu ? 1.0f : 0.0f) - menuBlend) * (1.0f - (float) Math.exp(-(menu ? 4.5f : 6.0f) * dt));
         menuZoom += (menuZoomTarget - menuZoom) * (1.0f - (float) Math.exp(-10.0f * dt));
         // Модель докручивается с инерцией; при закрытии меню плавно встаёт как была
@@ -141,12 +173,15 @@ public final class InspectCamera {
             camYaw += Math.abs(yawErr) < 0.6f ? yawErr * Math.min(1.0f, r * 3.0f) : yawErr * r;
             camPitch += Math.abs(pitchErr) < 0.6f ? pitchErr * Math.min(1.0f, r * 3.0f) : pitchErr * r;
         } else if (active) {
-            progress = Math.min(1.0f, progress + dt * 3.0f);
-            if (progress < 0.98f) {
-                float targetYaw = MathHelper.wrapDegrees(player.getYaw() + 180.0f);
-                float r = 1.0f - (float) Math.exp(-6.5f * dt);
-                camYaw += MathHelper.wrapDegrees(targetYaw - camYaw) * r;
-                camPitch += (11.0f - camPitch) * r;
+            float step = dt * 3f * SnowlessClient.CONFIG.inspectSpeed;
+            progress = Math.min(1f, progress + step);
+            if (turnProgress < 1f) {
+                // Add only this frame's part of the orbit so mouse input is never pulled back.
+                float next = Math.min(1f, turnProgress + step);
+                float part = ease(next) - ease(turnProgress);
+                camYaw = MathHelper.wrapDegrees(camYaw + turnYaw * part);
+                camPitch = MathHelper.clamp(camPitch + turnPitch * part, -85f, 85f);
+                turnProgress = next;
             }
         } else if (progress > 0.0f) {
             float yawDiff = MathHelper.wrapDegrees(player.getYaw() - camYaw);
@@ -175,7 +210,9 @@ public final class InspectCamera {
     }
     public static float getProgress() { return progress; }
     public static float getEasedProgress() {
-        float t = MathHelper.clamp(progress, 0.0f, 1.0f);
+        return ease(progress);
+    }
+    private static float ease(float t) {
         return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
     }
     /** 0..1: насколько сейчас действует раскладка камеры меню (дистанция, сдвиг вбок). */

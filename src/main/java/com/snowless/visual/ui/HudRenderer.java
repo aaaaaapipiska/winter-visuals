@@ -96,7 +96,22 @@ public final class HudRenderer {
         };
     }
 
+    private static final MenuGlass liquid = new MenuGlass();
+    private static boolean useLiquid;
+
+    public static void shutdown() { liquid.close(); }
+
     public static void render(DrawContext context, RenderTickCounter tickCounter) {
+        useLiquid = SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.hudLiquidGlass;
+        if (useLiquid) liquid.beginHud();
+        try {
+            renderWidgets(context,tickCounter);
+        } finally {
+            useLiquid=false;
+        }
+    }
+
+    private static void renderWidgets(DrawContext context, RenderTickCounter tickCounter) {
         if (SnowlessClient.CONFIG == null) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.options.hudHidden) return;
@@ -760,8 +775,20 @@ public final class HudRenderer {
     private static void drawGlassBox(DrawContext ctx, float x, float y, float w, float h, float r, int accent, float opacity) {
         float op = Math.max(0.12f, Math.min(1f, opacity));
         float cut = Math.min(5f, h * 0.28f);
-        GlassUi.drawSoftShadow(ctx, x, y + 1.5f, w, h, r, 6f, GlassUi.applyAlpha(0x70000000, op));
-        GlassUi.drawGlassSurface(ctx, x, y, w, h, r, cut, 1, SnowlessClient.CONFIG.menuGlassColor, accent, op);
+        boolean drawn=false;
+        if (useLiquid && h>0 && w>0) {
+            var m=ctx.getMatrices().peek().getPositionMatrix();
+            float sw=ctx.getScaledWindowWidth(), sh=ctx.getScaledWindowHeight();
+            ctx.draw();
+            drawn=liquid.draw((m.m30()+x*m.m00())/sw,(m.m31()+y*m.m11())/sh,
+                    w*m.m00()/sw,h*m.m11()/sh,Math.min(.5f,r/h),.25f,.1f,.96f*SnowlessClient.CONFIG.glassOpacity*op,-.018f,0,false);
+        }
+        if (drawn) {
+            GlassUi.drawRoundedRect(ctx,x,y,w,h,r,GlassUi.applyAlpha(0x15000000 | (accent&0xffffff),op));
+        } else {
+            GlassUi.drawSoftShadow(ctx, x, y + 1.5f, w, h, r, 6f, GlassUi.applyAlpha(0x70000000, op));
+            GlassUi.drawGlassSurface(ctx, x, y, w, h, r, cut, 1, SnowlessClient.CONFIG.menuGlassColor, accent, op);
+        }
         // Блик пробегает по виджету раз в ~7 секунд; соседние виджеты — со сдвигом
         double tt = (System.nanoTime() / 1e9 + (x * 0.013 + y * 0.021)) % 7.0;
         if (tt < 1.4) GlassUi.drawShine(ctx, x, y, w, h, (float) (tt / 1.4), 0xFFFFFF, op * 0.10f);

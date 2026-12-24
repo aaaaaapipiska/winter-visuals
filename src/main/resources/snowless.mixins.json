@@ -25,6 +25,7 @@
     "ItemModelManagerMixin",
     "ArmorFeatureRendererMixin",
     "CameraMixin",
+    "InspectMouseMixin",
     "EntityMixin",
     "LivingEntityMixin",
     "KeyboardInputMixin",

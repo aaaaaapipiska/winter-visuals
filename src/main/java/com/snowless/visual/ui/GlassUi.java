@@ -74,6 +74,10 @@ public final class GlassUi {
             x += (float) (Math.round(sx * gs) / gs - sx) / pm.m00();
             y += (float) (Math.round(sy * gs) / gs - sy) / pm.m11();
         }
+        if (inMenu && MenuTypeface.supports(text)) {
+            MenuTypeface.draw(context,text,x,y,color,scale);
+            return;
+        }
         Text styledText = styled(text);
         context.getMatrices().push();
         context.getMatrices().translate(x, y, 0f);
@@ -94,6 +98,7 @@ public final class GlassUi {
     private static TextRenderer widthsOwner;
 
     public static float getTextWidth(TextRenderer tr, String text, float scale) {
+        if (inMenu && MenuTypeface.supports(text)) return MenuTypeface.width(text)*scale;
         if (tr != widthsOwner) { WIDTHS.clear(); widthsOwner = tr; }
         java.util.HashMap<String, Integer> map = WIDTHS.computeIfAbsent(textFont(), k -> new java.util.HashMap<>());
         if (map.size() > 4096) map.clear();
@@ -665,6 +670,7 @@ public final class GlassUi {
      * Вершины прижаты к границам кнопки, поэтому полоса не вылезает за неё.
      */
     public static void drawShine(DrawContext ctx, float x, float y, float w, float h, float t, int rgb, float alpha) {
+        if (inMenu) alpha=Math.min(1f,alpha*com.snowless.visual.SnowlessClient.CONFIG.glassLight);
         if (t <= 0f || t >= 1f || alpha <= 0.01f) return;
         float e = t * t * (3f - 2f * t);
         float band = Math.max(10f, h * 1.8f), slant = h * 0.9f;

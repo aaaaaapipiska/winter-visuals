@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory;
 
 import static org.lwjgl.opengl.GL32C.*;
 
-/** ClickGUI-only pass. The caller flushes DrawContext before accessing the draw framebuffer.
+/** ClickGUI and HUD pass. The caller flushes DrawContext before accessing the draw framebuffer.
  * Coordinates are fractions of the viewport, measured from its top left. */
 final class MenuGlass implements AutoCloseable {
     private static final String VERT = """
@@ -38,6 +38,10 @@ final class MenuGlass implements AutoCloseable {
     private static final String FRAG = """
             #version 150
             uniform sampler2D scene;
+            uniform vec4 sampleRect;
+            uniform vec4 optics;
+            uniform vec4 leftTone, midTone, rightTone;
+            uniform float stopAt;
             uniform vec2 size;
             uniform vec2 pointer;
             uniform float radius;
@@ -58,9 +62,12 @@ final class MenuGlass implements AutoCloseable {
                 }
                 vec2 n = normalize(max(q,0.) + vec2(.0001)) * sign(p);
                 float edge = 1.-smoothstep(0.,radius,-dist);
-                vec2 at = uv - n * (edge*edge*radius*.58)/size;
+                vec2 at = uv - n * (edge*edge*radius*.58*optics.y)/size;
                 vec2 dx = vec2(5.,0.)/size;
                 vec2 dy = vec2(0.,5.)/size;
+                at = sampleRect.xy + at*sampleRect.zw;
+                dx *= sampleRect.zw*optics.x;
+                dy *= sampleRect.zw*optics.x;
                 vec3 rgb = texture(scene,at).rgb*4.;
                 rgb += (texture(scene,at+dx).rgb + texture(scene,at-dx).rgb
                       + texture(scene,at+dy).rgb + texture(scene,at-dy).rgb)*2.;
@@ -70,15 +77,29 @@ final class MenuGlass implements AutoCloseable {
                 float light = .12 + .88*abs(dot(n,normalize(vec2(-.52,.85))));
                 float glint = exp(-length((pointer-uv)*size)/132.);
                 float base = mix(.016,.117,uv.y*.75+(1.-uv.x)*.25) + tint;
-                base += .20*luma + .036*glint + .055*edge*edge*light;
-                base += (.12+.36*light+.28*glint)*(1.-smoothstep(0.,aa*1.65,-dist));
-                color = vec4(vec3(base),mask*opacity);
+                base += .20*luma + optics.z*(.036*glint + .055*edge*edge*light);
+                base += optics.z*min(1.,optics.w)*(.12+.36*light+.28*glint)*(1.-smoothstep(0.,aa*max(.1,optics.w),-dist));
+                vec3 glass = vec3(base);
+                if (sampleRect.z < 1. || sampleRect.w < 1.) {
+                    vec3 sceneColor = rgb/16.;
+                    glass += .16*(sceneColor-vec3(luma)) + vec3(.0,.006,.015);
+                }
+                if (stopAt > 0.) {
+                    vec4 tone = uv.x < stopAt ? mix(leftTone,midTone,smoothstep(0.,stopAt,uv.x))
+                        : mix(midTone,rightTone,smoothstep(stopAt,1.,uv.x));
+                    glass = mix(glass,glass*.6+tone.rgb*.37,tone.a);
+                }
+                color = vec4(glass,mask*opacity);
             }
             """;
 
     private int program, vao, vbo, texture, fbo, width, height;
-    private int rect, size, pointer, progress, radius, opacity, tint;
+    private int optics, leftTone, midTone, rightTone, stopAt;
+    private int sampleRect, rect, size, pointer, progress, radius, opacity, tint;
     private boolean disabled, frozen;
+
+    private boolean hud, captured;
+    void beginHud() { hud=true; captured=false; }
 
     boolean frozen() { return frozen; }
 
@@ -107,9 +128,10 @@ final class MenuGlass implements AutoCloseable {
             glDisable(GL_SCISSOR_TEST);
             if (program == 0) init();
             glBindTexture(GL_TEXTURE_2D, texture);
-            if (!frozen) {
-                int tw = snapshot ? pw : Math.max(1,pw/4);
-                int th = snapshot ? ph : Math.max(1,ph/4);
+            if (!frozen && !captured) {
+                int divisor = !hud && com.snowless.visual.SnowlessClient.CONFIG.glassBlur==0 ? 1 : 4;
+                int tw = snapshot ? pw : Math.max(1,(hud ? sw : pw)/divisor);
+                int th = snapshot ? ph : Math.max(1,(hud ? sh : ph)/divisor);
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, target);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
                 if (tw != width || th != height) {
@@ -121,7 +143,11 @@ final class MenuGlass implements AutoCloseable {
                     height = th;
                 }
                 int l = vp.get(0)+left, b = vp.get(1)+bottom;
-                glBlitFramebuffer(l,b,l+pw,b+ph,0,0,tw,th,GL_COLOR_BUFFER_BIT,snapshot ? GL_NEAREST : GL_LINEAR);
+                if (hud) {
+                    glBlitFramebuffer(vp.get(0),vp.get(1),vp.get(0)+sw,vp.get(1)+sh,
+                            0,0,tw,th,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+                    captured=true;
+                } else glBlitFramebuffer(l,b,l+pw,b+ph,0,0,tw,th,GL_COLOR_BUFFER_BIT,snapshot ? GL_NEAREST : GL_LINEAR);
                 if (snapshot) {
                     frozen = true;
                     return true;
@@ -135,6 +161,16 @@ final class MenuGlass implements AutoCloseable {
             glUseProgram(program);
             glBindVertexArray(vao);
             glUniform4f(rect, (float)left/sw, (float)bottom/sh, (float)pw/sw, (float)ph/sh);
+            if (hud) glUniform4f(sampleRect,(float)left/sw,(float)bottom/sh,(float)pw/sw,(float)ph/sh);
+            else glUniform4f(sampleRect,0,0,1,1);
+            var cfg=com.snowless.visual.SnowlessClient.CONFIG;
+            glUniform4f(optics,cfg.glassBlur,cfg.glassRefraction,cfg.glassLight,cfg.glassBorder*3);
+            glUniform1f(stopAt,cfg.glassGradient ? Math.clamp(cfg.glassStop,.05f,.95f) : -1f);
+            if (cfg.glassGradient) {
+                tone(leftTone,cfg.glassLeft);
+                tone(midTone,cfg.glassCenter);
+                tone(rightTone,cfg.glassRight);
+            }
             glUniform2f(size,pw,ph);
             glUniform2f(pointer,mx,1-my);
             glUniform1f(progress,phase);
@@ -180,6 +216,10 @@ final class MenuGlass implements AutoCloseable {
         }
     }
 
+    private static void tone(int location,int c) {
+        glUniform4f(location,(c>>16&255)/255f,(c>>8&255)/255f,(c&255)/255f,(c>>>24)/255f);
+    }
+
     private void init() {
         program = glCreateProgram();
         attach(GL_VERTEX_SHADER,VERT);
@@ -189,6 +229,12 @@ final class MenuGlass implements AutoCloseable {
         glBindAttribLocation(program,2,"spin");
         glLinkProgram(program);
         if (glGetProgrami(program,GL_LINK_STATUS) == 0) throw new IllegalStateException(glGetProgramInfoLog(program));
+        optics=glGetUniformLocation(program,"optics");
+        leftTone=glGetUniformLocation(program,"leftTone");
+        midTone=glGetUniformLocation(program,"midTone");
+        rightTone=glGetUniformLocation(program,"rightTone");
+        stopAt=glGetUniformLocation(program,"stopAt");
+        sampleRect = glGetUniformLocation(program,"sampleRect");
         rect = glGetUniformLocation(program,"rect");
         size = glGetUniformLocation(program,"size");
         pointer = glGetUniformLocation(program,"pointer");

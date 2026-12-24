@@ -49,7 +49,7 @@ public final class ZoomController {
     }
 
     public static double getFovMultiplier() {
-        return MathHelper.clamp(currentMultiplier, 0.08, 1.0);
+        return MathHelper.clamp(currentMultiplier, 0.05, 1.0);
     }
 
     public static double getSensitivityMultiplier() {
