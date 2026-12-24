@@ -1,7 +1,6 @@
 package com.snowless.visual.util;
 
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.util.math.Box;
@@ -86,8 +85,8 @@ public final class TargetTracker {
         LivingEntity closest = null;
         double closestDistSq = reach * reach;
 
-        for (Entity entity : client.world.getEntities()) {
-            if (!(entity instanceof LivingEntity living)) continue;
+        Box corridor = new Box(eye, end).expand(0.19);
+        for (LivingEntity living : client.world.getEntitiesByClass(LivingEntity.class, corridor, e -> true)) {
             if (living == client.player || !living.isAlive() || living instanceof ArmorStandEntity) continue;
             if (living.squaredDistanceTo(client.player) > (reach + 1.5) * (reach + 1.5)) continue;
 

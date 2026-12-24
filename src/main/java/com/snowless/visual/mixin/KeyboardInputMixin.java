@@ -2,8 +2,6 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
-import com.snowless.visual.util.ImpactModeController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.input.Input;
 import net.minecraft.client.input.KeyboardInput;
@@ -22,8 +20,6 @@ public abstract class KeyboardInputMixin extends Input {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) return;
 
-        FlexAuraController.setMoveFixBlocksSprint(false);
-
         PlayerInput cur = this.playerInput;
         boolean forward = cur.forward();
         boolean backward = cur.backward();
@@ -33,6 +29,12 @@ public abstract class KeyboardInputMixin extends Input {
         boolean sneak = cur.sneak();
         boolean sprint = cur.sprint();
         boolean modified = false;
+        if (client.currentScreen == null && com.snowless.visual.util.AutoBrewer.walking()) {
+            forward = true;
+            jump |= com.snowless.visual.util.AutoBrewer.jumping();
+            this.movementForward = 1f;
+            modified = true;
+        }
         if (client.currentScreen == null && com.snowless.visual.util.AutoWarden.walking()) {
             forward = true;
             sprint = com.snowless.visual.util.AutoWarden.sprinting();
@@ -41,22 +43,13 @@ public abstract class KeyboardInputMixin extends Input {
             modified = true;
         }
 
-        // 1. Авто-прыжок под КД (FlexAura)
-        if (FlexAuraController.shouldForceJump()) {
-            jump = true;
-            modified = true;
-        }
-
-        // 2. Синхронизация WASD под серверный угол поворота (MoveFix для FlexAura / CrushAura)
-        boolean useFlex = FlexAuraController.isMotionSyncActive();
-        boolean useCrush = !useFlex
-                && SnowlessClient.CONFIG != null
+        boolean useCrush = SnowlessClient.CONFIG != null
                 && SnowlessClient.CONFIG.crushAuraMoveFix
                 && CrushAuraController.hasActiveSilentYaw();
 
-        if ((useFlex || useCrush) && (this.movementForward != 0.0f || this.movementSideways != 0.0f)) {
+        if (useCrush && (this.movementForward != 0.0f || this.movementSideways != 0.0f)) {
             float realYaw = client.player.getYaw();
-            float targetYaw = useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw();
+            float targetYaw = CrushAuraController.getSilentYaw();
             if (Math.abs(MathHelper.wrapDegrees(targetYaw - realYaw)) >= 0.75f) {
                 float rawFwd = this.movementForward;
                 float rawSide = this.movementSideways;
@@ -99,26 +92,7 @@ public abstract class KeyboardInputMixin extends Input {
 
                 if (!forward) {
                     sprint = false;
-                    if (useFlex) {
-                        FlexAuraController.setMoveFixBlocksSprint(true);
-                    }
                 }
-                modified = true;
-            }
-        }
-
-        // 3. Легальный 1-тиковый W-tap для 1.21.4 (работает и для FlexAura, и для ImpactMode):
-        //    - пока игрок реально бежит -> отпускаем forward ровно на 1 тик (STOP_SPRINTING)
-        //    - когда спринт уже сброшен -> держим только sprint=false, не тормозя полёт вперёд
-        boolean dropSprint = FlexAuraController.shouldDropSprint() || ImpactModeController.shouldDropSprint();
-        if (dropSprint) {
-            if (client.player.isSprinting()) {
-                forward = false;
-                sprint = false;
-                this.movementForward = backward ? -1.0f : 0.0f;
-                modified = true;
-            } else if (sprint) {
-                sprint = false;
                 modified = true;
             }
         }

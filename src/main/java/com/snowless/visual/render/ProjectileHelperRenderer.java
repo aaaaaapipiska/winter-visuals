@@ -26,7 +26,6 @@ import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.Enchantments;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.PersistentProjectileEntity;
 import net.minecraft.item.BowItem;
 import net.minecraft.item.CrossbowItem;
@@ -62,8 +61,8 @@ public final class ProjectileHelperRenderer {
     }
 
     private static final List<SmokePuff> SMOKE_PUFFS = new ArrayList<>();
-    private static final Map<Integer, Vec3d> LAST_ARROW_POS = new HashMap<>();
-    private static final Map<Integer, Vec3d> SEEN = new HashMap<>();
+    private static Map<Integer, Vec3d> LAST_ARROW_POS = new HashMap<>();
+    private static Map<Integer, Vec3d> SEEN = new HashMap<>();
     private static Object lastWorldRef = null;
 
     private ProjectileHelperRenderer() {}
@@ -71,7 +70,11 @@ public final class ProjectileHelperRenderer {
     // ================================================================ дым
 
     public static void tick(MinecraftClient client) {
-        if (SnowlessClient.CONFIG == null || client.world == null || client.player == null) {
+        if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.arrowSmokeTrail
+                || client.world == null || client.player == null) {
+            if (lastWorldRef == null) return;
+            lastWorldRef = null;
+            SEEN.clear();
             SMOKE_PUFFS.clear();
             LAST_ARROW_POS.clear();
             return;
@@ -90,14 +93,8 @@ public final class ProjectileHelperRenderer {
             p.vx *= 0.90; p.vz *= 0.90; p.vy *= 0.96;
         }
 
-        if (!SnowlessClient.CONFIG.arrowSmokeTrail) {
-            LAST_ARROW_POS.clear();
-            return;
-        }
-
         SEEN.clear();
-        for (Entity entity : client.world.getEntities()) {
-            if (!(entity instanceof PersistentProjectileEntity proj)) continue;
+        for (PersistentProjectileEntity proj : com.snowless.visual.util.ClientProjectiles.arrows()) {
             Vec3d cur = proj.getPos();
             Vec3d prev = LAST_ARROW_POS.get(proj.getId());
             SEEN.put(proj.getId(), cur);
@@ -121,8 +118,9 @@ public final class ProjectileHelperRenderer {
                 SMOKE_PUFFS.add(puff);
             }
         }
-        LAST_ARROW_POS.clear();
-        LAST_ARROW_POS.putAll(SEEN);
+        var previous = LAST_ARROW_POS;
+        LAST_ARROW_POS = SEEN;
+        SEEN = previous;
 
         int over = SMOKE_PUFFS.size() - 420;
         if (over > 0) SMOKE_PUFFS.subList(0, over).clear();

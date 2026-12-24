@@ -17,6 +17,7 @@ public final class WardenScreen extends Screen {
             c.wardenDust, c.wardenDisorient, c.wardenTrap, c.wardenAura};
     private int x, y, w, col;
     private String error = "";
+    private boolean manual = !AutoWarden.running() || AutoWarden.manual();
 
     public WardenScreen(Screen parent) {
         super(Text.literal("Автоварден"));
@@ -61,9 +62,11 @@ public final class WardenScreen extends Screen {
         for (int i=0; i<labels.length; i++)
             button(d, (i%2)*(col+8), 71+(i/2)*18, col, (enabled[i] ? "✓ " : "") + labels[i], enabled[i]);
         label(d, "Ещё предметы по имени, через запятую", 0, 143);
-        label(d, error.isEmpty() ? AutoWarden.status() : error, 0, 177);
+        button(d, col+8, 125, col, manual ? "Режим · Подсказки" : "Режим · Авто", manual);
+        String hint=manual ? "Только HUD · управление вручную" : "FunTime запрещает автоход и автокоманды";
+        label(d, !error.isEmpty() ? error : AutoWarden.running() ? AutoWarden.status() : hint, 0, 177);
         button(d, 0, 195, col, "Сохранить и назад", false);
-        button(d, col+8, 195, col, AutoWarden.running() ? "Остановить" : "Старт на базе", true);
+        button(d, col+8, 195, col, AutoWarden.running() ? "Остановить" : manual ? "Включить HUD" : "Старт на базе", true);
         super.render(d, mx, my, delta);
     }
 
@@ -84,7 +87,7 @@ public final class WardenScreen extends Screen {
                 clearAndInit();
             } else {
                 store();
-                error = AutoWarden.start(client);
+                error = AutoWarden.start(client,manual);
                 if (error.isEmpty()) client.setScreen(null);
             }
             return true;
@@ -96,9 +99,10 @@ public final class WardenScreen extends Screen {
                 else c.wardenReserve=Math.clamp(c.wardenReserve+sign*5,10,120);
                 return true;
             }
-            if (dy>=71 && dy<141) {
+            if (dy>=71 && dy<141 && ((int)dy-71)%18<16) {
                 int i=((int)dy-71)/18*2+right;
                 if (i<enabled.length) enabled[i]=!enabled[i];
+                else { manual=!manual; error=""; }
                 return true;
             }
         }

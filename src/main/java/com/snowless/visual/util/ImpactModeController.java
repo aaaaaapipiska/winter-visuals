@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
 /**
  * ImpactModeController — Living-Hand Aim Assist + Reliable Auto-Crit & Recrit.
  * Tuned for FunTime (GrimAC + Polar/ML): critically damped exponential tracking (zero overshoot/spin),
- * organic body roaming, strafe-reversal reaction lag, exact vanilla GCD, and 1-tick legal W-tap crits.
+ * organic body roaming, strafe-reversal reaction lag and exact vanilla GCD.
  */
 public final class ImpactModeController {
     private enum Phase { IDLE, TRACKING, DECAYING }
@@ -68,7 +68,6 @@ public final class ImpactModeController {
     // Последнее подтверждённое сервером состояние (из ClientPlayerEntityMixin TAIL)
     private static float lastSentYaw = 0.0f;
     private static float lastSentPitch = 0.0f;
-    private static boolean lastSentSprinting = false;
     private static boolean hasLastSent = false;
 
     // Состояние «живой руки» (без инерционного маятника)
@@ -107,7 +106,6 @@ public final class ImpactModeController {
     private static long nextZoneShiftMs = 0L;
 
     // Боевой тайминг, автокрит и перекрит
-    private static boolean dropSprintForCrit = false;
     private static boolean managingCritThisTick = false;
     private static long lastAttackMs = 0L;
     private static float jitteredCdBonus = 0.0f;
@@ -135,14 +133,6 @@ public final class ImpactModeController {
         return applyingRotation;
     }
 
-    public static boolean shouldDropSprint() {
-        return enabled && dropSprintForCrit;
-    }
-
-    public static boolean shouldBlockAutoSprint(ClientPlayerEntity player) {
-        return enabled && dropSprintForCrit;
-    }
-
     public static boolean isManagingCrit() {
         return enabled && managingCritThisTick;
     }
@@ -158,11 +148,6 @@ public final class ImpactModeController {
     public static void toggle(MinecraftClient client) {
         enabled = !enabled;
         if (enabled) {
-            if (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.flexAura) {
-                SnowlessClient.CONFIG.flexAura = false;
-                SnowlessClient.CONFIG.save();
-                FlexAuraController.reset();
-            }
             if (CrushAuraController.isEnabled()) {
                 CrushAuraController.reset();
             }
@@ -184,7 +169,6 @@ public final class ImpactModeController {
         }
         activeTarget = null;
         trackedTargetId = -1;
-        dropSprintForCrit = false;
         managingCritThisTick = false;
         if (setOverrideCooldown) {
             overrideCooldownUntilMs = System.currentTimeMillis() + 340L;
@@ -201,7 +185,6 @@ public final class ImpactModeController {
         if (player != null) {
             lastSentYaw = player.getYaw();
             lastSentPitch = player.getPitch();
-            lastSentSprinting = player.isSprinting();
             hasLastSent = true;
             prevVelY = player.getVelocity().y;
             wasOnGround = player.isOnGround();
@@ -211,15 +194,8 @@ public final class ImpactModeController {
     }
 
     public static void onMovementPacketSent(float sentYaw, float sentPitch) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        boolean sprinting = mc != null && mc.player != null && mc.player.isSprinting();
-        onMovementPacketSent(sentYaw, sentPitch, sprinting);
-    }
-
-    public static void onMovementPacketSent(float sentYaw, float sentPitch, boolean sentSprinting) {
         lastSentYaw = sentYaw;
         lastSentPitch = sentPitch;
-        lastSentSprinting = sentSprinting;
         hasLastSent = true;
         tickYawApplied = 0.0f;
         tickPitchApplied = 0.0f;
@@ -232,7 +208,6 @@ public final class ImpactModeController {
             preferredTarget = target;
             lastManualAttackMs = now;
         }
-        dropSprintForCrit = false;
         recritArmed = false;
         selfJumpArmed = false;
         pickNextZone(now, false);
@@ -274,7 +249,6 @@ public final class ImpactModeController {
     // ==================== START_CLIENT_TICK (боевая логика и тайминг критов) ====================
 
     public static void onStartTick(MinecraftClient client) {
-        dropSprintForCrit = false;
         managingCritThisTick = false;
 
         if (!enabled || SnowlessClient.CONFIG == null) {
@@ -293,7 +267,6 @@ public final class ImpactModeController {
         if (!hasLastSent) {
             lastSentYaw = player.getYaw();
             lastSentPitch = player.getPitch();
-            lastSentSprinting = player.isSprinting();
             hasLastSent = true;
         }
 
@@ -606,7 +579,6 @@ public final class ImpactModeController {
         boolean airborne = !player.isOnGround() && canCritEnv;
         double velY = player.getVelocity().y;
         boolean falling = airborne && player.fallDistance > 0.035f && velY < -0.02;
-        boolean enteringFall = airborne && velY <= 0.08 && velY > -0.75;
 
         boolean wantRecrit = cfg.impactRecrit && recritArmed && airborne;
         boolean wantJumpCrit = cfg.impactAutoCrit && !wantRecrit && airborne;
@@ -620,18 +592,8 @@ public final class ImpactModeController {
 
         // Кулдаун оружия: на сервере крит требует > 90% КД
         float cd = player.getAttackCooldownProgress(0.5f);
-        float nextTickCd = player.getAttackCooldownProgress(1.5f);
         float baseCritCd = Math.max(0.905f, cfg.getImpactCritMinCd());
         float reqCritCd = offline ? baseCritCd : MathHelper.clamp(baseCritCd + jitteredCdBonus, 0.905f, 0.975f);
-
-        // 1. Точечный 1-тиковый W-tap: сбрасываем спринт строго на входе в падение перед готовым КД
-        //    (на следующем тике W уже не блокируется, держится только sprint=false до самого крита)
-        if (cfg.impactSprintReset && (wantRecrit || wantJumpCrit) && distToBox <= maxReach + 0.85) {
-            boolean readyNextTick = nextTickCd >= reqCritCd - 0.02f;
-            if ((falling || enteringFall) && readyNextTick && target.hurtTime <= 3) {
-                dropSprintForCrit = true;
-            }
-        }
 
         if (distToBox > maxReach) {
             return;
@@ -674,10 +636,6 @@ public final class ImpactModeController {
             if (!falling) {
                 return;
             }
-            if (cfg.impactSprintReset && (lastSentSprinting || player.isSprinting())) {
-                dropSprintForCrit = true;
-                return;
-            }
             executeAttack(client, player, target, now);
             return;
         }
@@ -685,10 +643,6 @@ public final class ImpactModeController {
         // ==================== ВЕТКА Б: АВТОКРИТ В ПРЫЖКЕ (любой чистый тик падения) ====================
         if (wantJumpCrit) {
             if (!falling) {
-                return;
-            }
-            if (cfg.impactSprintReset && (lastSentSprinting || player.isSprinting())) {
-                dropSprintForCrit = true;
                 return;
             }
             executeAttack(client, player, target, now);
@@ -720,7 +674,6 @@ public final class ImpactModeController {
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
         lastAttackMs = now;
-        dropSprintForCrit = false;
         recritArmed = false;
         selfJumpArmed = false;
         wristArcSign = RANDOM.nextBoolean() ? 1.0f : -1.0f;
@@ -1127,7 +1080,6 @@ public final class ImpactModeController {
         tickYawApplied = 0.0f;
         tickPitchApplied = 0.0f;
         userMoveAccum = 0.0;
-        dropSprintForCrit = false;
         managingCritThisTick = false;
         selfJumpArmed = false;
         recritArmed = false;

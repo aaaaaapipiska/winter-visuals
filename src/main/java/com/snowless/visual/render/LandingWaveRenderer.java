@@ -52,6 +52,7 @@ public final class LandingWaveRenderer {
     public static void tick(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
         if (player == null || client.world == null || SnowlessClient.CONFIG == null) {
+            lastWorldRef = null;
             WAVES.clear();
             wasOnGround = true;
             airTicks = 0;

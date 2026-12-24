@@ -105,7 +105,6 @@ public class ImpactOverlayScreen extends Screen {
         rows.add(Row.toggle("Автоудар (комбо)", "Auto-Attack (Combo)", () -> c.impactAutoAttack, v -> { c.impactAutoAttack = v; c.save(); }));
         rows.add(Row.toggle("Автокрит (посадка)", "Auto-Crit (Landing)", () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
         rows.add(Row.toggle("Перекрит (откид.)", "Recrit (Knockback)", () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
-        rows.add(Row.toggle("Сброс спринта (крит)", "Crit Sprint Reset", () -> c.impactSprintReset, v -> { c.impactSprintReset = v; c.save(); }));
         rows.add(Row.slider("Мин. КД крита", "Min Crit CD",
                 () -> (c.getImpactCritMinCd() - 0.90f) / 0.10f,
                 t -> c.impactCritMinCd = 0.90f + (float) t * 0.10f,

@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.enums.CameraSubmersionType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.gl.SimpleFramebuffer;
@@ -19,6 +21,7 @@ import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -105,6 +108,8 @@ final class WetFloorRenderer {
             uniform int uStepN;
             uniform vec4 uStepBox;
             uniform int uMode;
+            uniform vec4 uWater;
+            uniform vec3 uWaterTint;
             uniform float uGloss;
             uniform float uEnvDim;
 
@@ -133,29 +138,39 @@ final class WetFloorRenderer {
             // Отражение по экрану: шаги вдоль отражённого луча, уточнение пересечения делением пополам
             vec4 trace(vec3 o, vec3 r, int steps, float blur) {
                 float stepL = 0.12 + 0.02 * length(o);
+                // Keep roughly the same reach when fewer samples are available.
+                float growth = uMode != 1 ? 1.28 :
+                    (steps <= 6 ? 1.78 : steps <= 8 ? 1.53 : steps <= 12 ? 1.28 : 1.145);
                 // Сдвиг начала луча по шуму: вместо полос от редких шагов — незаметное зерно
                 float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
                 vec3 p = o + r * stepL * (0.3 + jit);
                 vec2 skyUV = vec2(-1.0);
                 for (int i = 0; i < 48; i++) {
                     if (i >= steps) break;
-                    p += r * stepL;
-                    stepL *= 1.28;
+                    vec3 previous = p;
+                    float stride = stepL;
+                    p += r * stride;
+                    stepL *= growth;
                     vec3 s = project(p);
                     if (s.z <= 0.0 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
                     float d = textureLod(uDepth, s.xy, 0.0).r;
                     if (d >= 0.99999) { skyUV = s.xy; continue; }
                     float sz = viewZ(s.xy, d);
                     if (p.z < sz) {
-                        if (sz - p.z > stepL * 2.5 + 0.6) break;
-                        vec3 a = p - r * stepL, b = p;
-                        for (int k = 0; k < 4; k++) {
+                        if (sz - p.z > stride * 3.2 + 0.6) break;
+                        vec3 a = previous, b = p;
+                        int refinements = uMode == 1 && steps <= 8 ? 2 : 4;
+                        for (int k = 0; k < refinements; k++) {
                             vec3 m = (a + b) * 0.5;
                             vec3 ms = project(m);
                             if (m.z < sceneViewZ(ms.xy)) b = m; else a = m;
                         }
                         vec3 hs = project(b);
-                        float conf = edgeFade(hs.xy) * (1.0 - float(i) / float(steps));
+                        // Distance, unlike sample index, stays stable when the budget changes.
+                        float attenuation = uMode == 1
+                            ? 1.0 - smoothstep(2.5, 12.0, length(b-o))
+                            : 1.0 - float(i) / float(steps);
+                        float conf = edgeFade(hs.xy) * attenuation;
                         // Отражения на воде вытянуты по вертикали — как огни на мокром асфальте
                         if (uMode == 1) return vec4(textureLod(uScene, hs.xy, 0.0).rgb, conf);
                         vec2 st = vec2(0.0, 0.0035 + blur);
@@ -212,15 +227,19 @@ final class WetFloorRenderer {
                 float fresnel = 0.32 + 0.64 * pow(grazing, 4.0);
                 float coat = uGloss * mix(0.65, 1.0, up);
                 vec3 refl = env;
-                float nearSSR = 1.0 - smoothstep(5.0, 22.0, dist);
-                if (uSteps <= 6 && Rv.z < -0.02) {
-                    // Single directional lookup instead of a ray march when the frame budget is tight.
+                float nearSSR = 1.0 - smoothstep(9.0, 28.0, dist);
+                float facing = 1.0 - smoothstep(0.12, 0.65, Rv.z);
+                // The same fallback covers screen edges and misses at every quality.
+                if (Rv.z < -0.02) {
                     vec2 st = project(Rv).xy;
-                    refl = mix(env, textureLod(uScene,clamp(st,0.0,1.0),0.0).rgb, edgeFade(st)*0.58);
-                } else if (uSteps > 6 && nearSSR > 0.0 && Rv.z < 0.25 && fade * coat > 0.035) {
-                    int steps = up < 0.5 ? uSteps / 2 : uSteps;
+                    float weight = edgeFade(st) * 0.38;
+                    if (weight > 0.0) refl = mix(env, textureLod(uScene,st,0.0).rgb,weight);
+                }
+                if (up < 0.5) nearSSR *= 1.0 - smoothstep(5.0, 12.0, dist);
+                if (nearSSR * facing * fade * coat > 0.01) {
+                    int steps = up < 0.5 || dist > 17.0 ? 6 : uSteps;
                     vec4 hit = trace(p + N * 0.025, Rv, steps, 0.0);
-                    refl = mix(env, hit.rgb, nearSSR * hit.a * (1.0 - smoothstep(-0.1, 0.25, Rv.z)));
+                    refl = mix(refl, hit.rgb, nearSSR * hit.a * facing);
                 }
                 refl += max(refl - 0.68, 0.0) * 0.52;
                 vec3 col = mix(base * (1.0 - coat * 0.09), refl, fresnel * coat);
@@ -276,7 +295,35 @@ final class WetFloorRenderer {
                 return vec4(snow, fade * coverage);
             }
 
+            // Analytic slopes in world space. Only the flat surface of exposed source water is drawn.
+            vec4 softWater() {
+                vec3 toEye=uCam-vWorld;
+                if (toEye.y<=0.0) discard;
+                vec3 v=normalize(toEye);
+                float dist=length(toEye.xz);
+                float detail=1.0-smoothstep(uRadius*0.42,uRadius,dist);
+                vec2 p=vWorld.xz+uWater.zw;
+                vec2 slope=vec2(0.0);
+                if (detail>0.0 && uWater.x>0.0) {
+                    vec2 a=vec2(0.785398,0.392699), b=vec2(-0.589049,1.178097);
+                    slope=a*cos(dot(p,a)+uTime)*0.63 + b*cos(dot(p,b)-uTime*1.3)*0.34;
+                    if (uSteps>1) slope+=vec2(0.24,-0.16)*cos(dot(p,vec2(2.159845,-1.374447))+uTime*1.8);
+                }
+                vec3 n=normalize(vec3(slope.x*uWater.x*detail,1.0,slope.y*uWater.x*detail));
+                vec3 r=reflect(-v,n);
+                float edge=1.0-max(0.0,dot(n,v));
+                float fresnel=(0.17+0.83*edge*edge*edge)*uWater.y;
+                vec3 env=mix(uHorizon,uSky,smoothstep(0.0,0.9,r.y));
+                float shine=pow(max(0.0,dot(r,uSunView)),92.0)*uWater.y;
+                vec3 base=uWaterTint*uEnvDim;
+                vec3 color=mix(base,env,fresnel)+uSunColor*shine*0.46;
+                float alpha=mix(uGloss,0.95,fresnel);
+                float border=smoothstep(uRadius-4.0,uRadius,dist);
+                return vec4(mix(color,base,border),mix(alpha,0.48,border));
+            }
+
             void main() {
+                if (uMode == 3) { fragColor=softWater(); return; }
                 if (uMode == 1) { fragColor = glassSurface(); return; }
                 vec2 xz = vWorld.xz;
                 float dist = length(xz - uCam.xz);
@@ -430,12 +477,19 @@ final class WetFloorRenderer {
             """;
 
     private static boolean initialized = false, failed = false;
-    private static int program, vao, vbo, vertexCount;
+    private static int program, vao, vbo, vertexCount, waterVertices, uWater, uWaterTint;
+    private static long waterLast;
+    private static double waterTime;
+    private static boolean meshWater, meshLand;
+    private static final Matrix4f waterView=new Matrix4f();
+    private static final float[][] WATER_TINT={{.13f,.34f,.49f},{.24f,.46f,.58f},{.08f,.48f,.49f}};
     private static int uMV, uProj, uOrigin, uInvProj, uScreen, uTime, uWet, uRain, uSky, uHorizon, uSunView, uSunColor,
             uFlash, uCam, uRadius, uSteps, uFootMap, uFootRect, uStep, uStepN, uStepBox, uScene, uDepth, uMask, uRipple, uMaskRect;
     private static int footTex, footX0, footZ0;
     private static long footBuiltMs = 0L, footSig = 0L;
     private static ByteBuffer footBuf;
+    private static FloatBuffer meshVertices;
+    private static ByteBuffer meshEdges;
     private static int rippleProgram, rippleTime, rippleDensity, rippleWind, rippleTex, rippleFbo, emptyVao;
     private static int edgeTex, edgeX0, edgeZ0, edgeSize, uEdge, uEdgeRect;
     private static int maskTex;
@@ -461,7 +515,96 @@ final class WetFloorRenderer {
         footSig = Long.MIN_VALUE;
         maskPixels = spareMask = null;
         maskX = Integer.MIN_VALUE;
-        vertexCount = 0;
+        vertexCount = waterVertices = 0;
+        waterLast=0;
+    }
+
+    // After opaque geometry and before vanilla translucency. A depth-tested surface just
+    // above the vanilla source plane prevents applying water opacity twice.
+    static void renderWater(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx,boolean needLand) {
+        var cfg=SnowlessClient.CONFIG;
+        if (cfg==null || !cfg.softWater || failed || ctx.camera().getSubmersionType()!=CameraSubmersionType.NONE) return;
+        var mc=MinecraftClient.getInstance();
+        if (mc.world==null || mc.player==null) return;
+        int quality=Math.floorMod(cfg.visualQuality,3);
+        boolean snow=cfg.weatherEnabled && cfg.getWeatherMode()==2;
+        int radius=snow ? 18+quality*8 : 16+quality*6;
+        Vec3d cam=ctx.camera().getPos();
+        long age=System.currentTimeMillis()-gridRefreshMs;
+        boolean cached=meshWorld==mc.world && meshRadius==radius && meshWater && meshLand==needLand &&
+                meshX!=Integer.MIN_VALUE && Math.abs(mc.player.getBlockX()-meshX)<2 &&
+                Math.abs(mc.player.getBlockZ()-meshZ)<2 && age<1500L;
+        if (cached && waterVertices==0) return;
+        if (!WorldTarget.active(mc.getFramebuffer()) || (!initialized && !init())) return;
+        if (!cached) {
+            int unit=GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            int tex=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            int buffer=GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+            try {
+                rebuildMeshIfNeeded(mc.world,mc.player.getBlockX(),mc.player.getBlockZ(),radius,needLand);
+            } finally {
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER,buffer);
+                GlStateManager._bindTexture(tex);
+                GlStateManager._activeTexture(unit);
+            }
+        }
+        if (waterVertices==0) return;
+        long now=System.nanoTime();
+        if (waterLast!=0 && !mc.isPaused())
+            waterTime+=Math.min(.1,(now-waterLast)*1e-9)*Math.clamp(cfg.waveSpeed,0f,1f)*2.5;
+        waterLast=now;
+        float tick=ctx.tickCounter().getTickDelta(false);
+        var palette=CustomSkyRenderer.palette(tick);
+        int sky=palette!=null ? palette.mid() : mc.world.getSkyColor(cam,tick);
+        int horizon=palette!=null ? palette.bot() : sky;
+        double angle=palette==null ? mc.world.getSkyAngle(tick)*Math.PI*2
+                : ShaderSky.lightAngle(cfg.getSkyMode(),mc.world.getSkyAngle(tick));
+        float day=Math.clamp(mc.world.getSkyBrightness(tick),.12f,1f);
+        float[] tint=WATER_TINT[cfg.getWaterStyle()];
+        int prev=GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM), prevVao=GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int src=GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB), dst=GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+        int srcA=GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA), dstA=GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+        boolean blend=GL11.glIsEnabled(GL11.GL_BLEND), cull=GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean depth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST), mask=GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        try (MemoryStack stack=MemoryStack.stackPush()) {
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(true);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA,GL11.GL_ONE,GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL20.glUseProgram(program);
+            GL30.glBindVertexArray(vao);
+            FloatBuffer matrix=stack.mallocFloat(16);
+            waterView.set(ctx.positionMatrix()).translate((float)(originX-cam.x),(float)(originY-cam.y),(float)(originZ-cam.z));
+            GL20.glUniformMatrix4fv(uMV,false,waterView.get(matrix));
+            GL20.glUniformMatrix4fv(uProj,false,ctx.projectionMatrix().get(matrix));
+            GL20.glUniform1i(uMode,3);
+            GL20.glUniform3f(uOrigin,0,0,0);
+            GL20.glUniform3f(uCam,(float)(cam.x-originX),(float)(cam.y-originY),(float)(cam.z-originZ));
+            GL20.glUniform3f(uSky,(sky>>16&255)/255f,(sky>>8&255)/255f,(sky&255)/255f);
+            GL20.glUniform3f(uHorizon,(horizon>>16&255)/255f,(horizon>>8&255)/255f,(horizon&255)/255f);
+            GL20.glUniform3f(uSunView,(float)-Math.sin(angle),(float)Math.cos(angle),0);
+            float glint=palette==null ? day : Math.min(1f,((sky>>16&255)+(sky>>8&255)+(sky&255))/420f);
+            GL20.glUniform3f(uSunColor,glint,glint*.94f,glint*.84f);
+            GL20.glUniform3f(uWaterTint,tint[0],tint[1],tint[2]);
+            GL20.glUniform1f(uRadius,radius);
+            GL20.glUniform1f(uTime,(float)waterTime);
+            GL20.glUniform1f(uEnvDim,day);
+            GL20.glUniform1f(uGloss,1f-Math.clamp(cfg.waterTransparency,0f,1f));
+            GL20.glUniform4f(uWater,.30f*Math.clamp(cfg.waveStrength,0f,1f),Math.clamp(cfg.waterReflection,0f,1f),
+                    originX&31,originZ&31);
+            GL20.glUniform1i(uSteps,quality>0 && SnowlessClient.perfScale()>.5f ? 3 : 1);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES,vertexCount,waterVertices);
+        } finally {
+            GL30.glBindVertexArray(prevVao);
+            GL20.glUseProgram(prev);
+            GL14.glBlendFuncSeparate(src,dst,srcA,dstA);
+            GL11.glDepthMask(mask);
+            if (!blend) GL11.glDisable(GL11.GL_BLEND);
+            if (!cull) GL11.glDisable(GL11.GL_CULL_FACE);
+            if (!depth) GL11.glDisable(GL11.GL_DEPTH_TEST);
+        }
     }
 
     // Для снега не нужны копирование кадра, рябь, отражения и маска луж.
@@ -475,7 +618,7 @@ final class WetFloorRenderer {
         int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            rebuildMeshIfNeeded(mc.world, px, pz, radius);
+            rebuildMeshIfNeeded(mc.world, px, pz, radius,true);
             if (vertexCount == 0) return;
             rebuildFootIfNeeded(px, pz, foot, count, true);
             RenderSystem.enableDepthTest();
@@ -537,7 +680,7 @@ final class WetFloorRenderer {
         int radius = quality == 0 ? 16 : quality == 1 ? 22 : 28;
         int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
         try {
-            rebuildMeshIfNeeded(mc.world, px, pz, radius);
+            rebuildMeshIfNeeded(mc.world, px, pz, radius,true);
             rebuildMaskIfNeeded(px, pz, radius);
             rebuildFootIfNeeded(px, pz, foot, footN, false);
         } catch (Throwable t) {
@@ -676,7 +819,7 @@ final class WetFloorRenderer {
                             Vector3f sunWorld, float sunStrength, Vector3f sunColor,
                             float skyR, float skyG, float skyB, float horR, float horG, float horB,
                             float envDim, float gloss, int quality) {
-        if (gloss <= 0.001f) return;
+        if (gloss <= 0.001f || !proj.isFinite() || !viewRot.isFinite()) return;
         if (failed || mc.world == null || mc.player == null) return;
         Framebuffer main = mc.getFramebuffer();
         if (main == null || main.getDepthAttachment() <= 0) return;
@@ -685,6 +828,13 @@ final class WetFloorRenderer {
         if (!initialized && !init()) return;
         var cfg = SnowlessClient.CONFIG;
         int radius = cfg.glassRadiusEnabled ? cfg.getGlassRadius() : 0;
+        int previousRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int previousTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+        int texture1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        int texture0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         try {
             if (copy == null) copy = new SimpleFramebuffer(w, h, true);
             else if (copy.textureWidth != w || copy.textureHeight != h) copy.resize(w, h);
@@ -719,8 +869,7 @@ final class WetFloorRenderer {
             GL20.glUniform3f(uSunColor, sunColor.x * sunStrength, sunColor.y * sunStrength, sunColor.z * sunStrength);
             GL20.glUniform3f(uCam, (float) cam.x, (float) cam.y, (float) cam.z);
             GL20.glUniform1f(uRadius, radius);
-            int steps = quality == 0 ? 8 : quality == 1 ? 12 : 18;
-            GL20.glUniform1i(uSteps, Math.clamp(Math.round(steps * SnowlessClient.perfScale()), 6, steps));
+            GL20.glUniform1i(uSteps, com.snowless.visual.util.FrameBudget.reflectionSteps(quality, SnowlessClient.perfScale()));
             GL20.glUniform1i(uScene, 0);
             GL20.glUniform1i(uDepth, 1);
             GlStateManager._activeTexture(GL13.GL_TEXTURE1);
@@ -735,13 +884,15 @@ final class WetFloorRenderer {
             LOG.error("Glass floor disabled", t);
         } finally {
             GlStateManager._glBindVertexArray(0);
-            GlStateManager._glUseProgram(0);
+            GlStateManager._glUseProgram(previousProgram);
             GlStateManager._activeTexture(GL13.GL_TEXTURE1);
-            GlStateManager._bindTexture(0);
+            GlStateManager._bindTexture(texture1);
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            GlStateManager._bindTexture(0);
+            GlStateManager._bindTexture(texture0);
+            GlStateManager._activeTexture(previousTexture);
             BufferRenderer.resetCurrentVertexBuffer();
             main.beginWrite(true);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,previousRead);
             RenderSystem.enableDepthTest();
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(true);
@@ -753,8 +904,14 @@ final class WetFloorRenderer {
     // ------------------------------------------------------------------ сетка пола
 
     /** Верхние грани открытых небу полных блоков; пересборка при сдвиге на 2 блока или раз в 1.5 с. */
-    private static void rebuildMeshIfNeeded(ClientWorld world, int px, int pz, int radius) {
+    private static void rebuildMeshIfNeeded(ClientWorld world, int px, int pz, int radius,boolean needLand) {
         long nowMs = System.currentTimeMillis();
+        boolean includeWater=SnowlessClient.CONFIG.softWater;
+        if (meshWater!=includeWater || meshLand!=needLand) {
+            meshWater=includeWater;
+            meshLand=needLand;
+            meshX=Integer.MIN_VALUE;
+        }
         if (meshWorld == world && meshRadius == radius && meshX != Integer.MIN_VALUE && Math.abs(px - meshX) < 2 && Math.abs(pz - meshZ) < 2
                 && nowMs - gridRefreshMs < 1500L) return;
         int shiftX = px - meshX, shiftZ = pz - meshZ;
@@ -790,12 +947,18 @@ final class WetFloorRenderer {
                 }
                 kind[j * g + i] = 0;
                 int bx = px - er - 1 + i, bz = pz - er - 1 + j;
+                if (!world.getChunkManager().isChunkLoaded(bx>>4,bz>>4)) {
+                    tops[j*g+i]=world.getBottomY();
+                    continue;
+                }
                 int top = world.getTopY(Heightmap.Type.MOTION_BLOCKING, bx, bz);
                 tops[j * g + i] = top;
                 if (top <= world.getBottomY()) continue;
                 mp.set(bx, top - 1, bz);
                 BlockState st = world.getBlockState(mp);
-                if (!st.getFluidState().isEmpty()) kind[j * g + i] = 2;
+                if (includeWater && st.isOf(Blocks.WATER) && st.getFluidState().isStill()) kind[j*g+i]=3;
+                else if (!needLand) continue;
+                else if (!st.getFluidState().isEmpty()) kind[j * g + i] = 2;
                 else if (!st.isAir() && !st.isIn(BlockTags.LEAVES) && st.isSideSolidFullSquare(world, mp, Direction.UP)) kind[j * g + i] = 1;
             }
         }
@@ -803,11 +966,17 @@ final class WetFloorRenderer {
         spareHeight = heightGrid; heightGrid = tops;
         spareSurface = surfaceGrid; surfaceGrid = kind;
         int maxQuads = (2 * radius + 1) * (2 * radius + 1);
-        FloatBuffer data = MemoryUtil.memAllocFloat(maxQuads * 18);
-        ByteBuffer edges = MemoryUtil.memAlloc(size * size * 4);
+        if (meshVertices == null || meshVertices.capacity() < maxQuads * 18) {
+            meshVertices = org.lwjgl.BufferUtils.createFloatBuffer(maxQuads * 18);
+        }
+        if (meshEdges == null || meshEdges.capacity() < size * size * 4) {
+            meshEdges = org.lwjgl.BufferUtils.createByteBuffer(size * size * 4);
+        }
+        FloatBuffer data = meshVertices.clear();
+        ByteBuffer edges = meshEdges.clear();
         try {
             int quads = 0;
-            for (int dz = -radius; dz <= radius; dz++) {
+            if (needLand) for (int dz = -radius; dz <= radius; dz++) {
                 for (int dx = -radius; dx <= radius; dx++) {
                     if (dx * dx + dz * dz > radius * radius) continue;
                     int k = (dz + er + 1) * g + (dx + er + 1);
@@ -818,11 +987,31 @@ final class WetFloorRenderer {
                     quads++;
                 }
             }
+            // A column is either land or water. Both ranges fit in the original allocation.
+            if (includeWater) {
+                for (int dz=-radius;dz<=radius;dz++) {
+                    int row=(dz+er+1)*g+er+1;
+                    for (int dx=-radius;dx<=radius;dx++) {
+                        int k=row+dx;
+                        if (kind[k]!=3 || dx*dx+dz*dz>radius*radius) continue;
+                        int end=dx;
+                        while (end<radius && kind[row+end+1]==3 && tops[row+end+1]==tops[k]
+                                && (end+1)*(end+1)+dz*dz<=radius*radius) end++;
+                        float x0=dx, x1=end+1, z0=dz, z1=dz+1, y=tops[k]-originY-.109f;
+                        data.put(x0).put(y).put(z0).put(x0).put(y).put(z1).put(x1).put(y).put(z1);
+                        data.put(x0).put(y).put(z0).put(x1).put(y).put(z1).put(x1).put(y).put(z0);
+                        dx=end;
+                    }
+                }
+            }
+            waterVertices=data.position()/3-quads*6;
+            if (!needLand && waterVertices==0) { vertexCount=0; return; }
             data.flip();
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vbo);
             GL15.glBufferData(GL15.GL_ARRAY_BUFFER, data, GL15.GL_DYNAMIC_DRAW);
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
             vertexCount = quads * 6;
+            if (!needLand) return;
 
             // Перепады: для каждой стороны блока — ниже (вода стекает), вровень или стенка (вода копится)
             int[][] nb = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}; // запад, восток, север, юг
@@ -834,7 +1023,7 @@ final class WetFloorRenderer {
                         int kn = k + d[1] * g + d[0];
                         int hn = tops[kn];
                         int code;
-                        if (kind[kn] == 2 || hn < h) code = 255;
+                        if (kind[kn] >= 2 || hn < h) code = 255;
                         else if (hn > h) code = 0;
                         else code = kind[kn] == 1 ? 128 : 255;
                         edges.put((byte) code);
@@ -844,18 +1033,20 @@ final class WetFloorRenderer {
             edges.flip();
             edgeX0 = px - er;
             edgeZ0 = pz - er;
-            edgeSize = size;
             GlStateManager._bindTexture(edgeTex);
             GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 1);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, edges);
+            if (edgeSize == size) {
+                GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, size, size, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, edges);
+            } else {
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, edges);
+                edgeSize = size;
+            }
+        } finally {
             GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
             GlStateManager._bindTexture(0);
-        } finally {
-            MemoryUtil.memFree(data);
-            MemoryUtil.memFree(edges);
         }
     }
 
@@ -1020,6 +1211,28 @@ final class WetFloorRenderer {
 
     // ------------------------------------------------------------------ инициализация
 
+    static void shutdown() {
+        invalidate();
+        if (copy != null) { copy.delete(); copy = null; }
+        if (footBuf != null) { MemoryUtil.memFree(footBuf); footBuf = null; }
+        meshVertices = null;
+        meshEdges = null;
+        heightGrid = spareHeight = null;
+        surfaceGrid = spareSurface = null;
+        if (rippleFbo != 0) GL30.glDeleteFramebuffers(rippleFbo);
+        for (int tex : new int[]{footTex, maskTex, edgeTex, rippleTex}) {
+            if (tex != 0) GlStateManager._deleteTexture(tex);
+        }
+        if (vao != 0) GL30.glDeleteVertexArrays(vao);
+        if (emptyVao != 0) GL30.glDeleteVertexArrays(emptyVao);
+        if (vbo != 0) GL15.glDeleteBuffers(vbo);
+        if (program != 0) GL20.glDeleteProgram(program);
+        if (rippleProgram != 0) GL20.glDeleteProgram(rippleProgram);
+        rippleFbo = footTex = maskTex = edgeTex = rippleTex = edgeSize = 0;
+        vao = emptyVao = vbo = program = rippleProgram = 0;
+        initialized = false;
+    }
+
     private static boolean init() {
         initialized = true;
         try {
@@ -1034,6 +1247,7 @@ final class WetFloorRenderer {
             uStepBox = loc("uStepBox");
             uScene = loc("uScene"); uDepth = loc("uDepth"); uMask = loc("uMask"); uRipple = loc("uRipple");
             uMaskRect = loc("uMaskRect");
+            uWater = loc("uWater"); uWaterTint=loc("uWaterTint");
             uMode = loc("uMode"); uGloss = loc("uGloss"); uEnvDim = loc("uEnvDim");
             rippleTime = GL20.glGetUniformLocation(rippleProgram, "uTime");
             rippleDensity = GL20.glGetUniformLocation(rippleProgram, "uDensity");
@@ -1097,6 +1311,8 @@ final class WetFloorRenderer {
             LOG.error("Wet floor init failed", t);
             failed = true;
             return false;
+        } finally {
+            if (failed) shutdown();
         }
     }
 
@@ -1107,7 +1323,11 @@ final class WetFloorRenderer {
     private static int link(String vsSrc, String fsSrc, boolean floorAttrib) {
         int vs = compile(GL20.GL_VERTEX_SHADER, vsSrc);
         int fs = compile(GL20.GL_FRAGMENT_SHADER, fsSrc);
-        if (vs == 0 || fs == 0) return 0;
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GL20.glDeleteShader(vs);
+            if (fs != 0) GL20.glDeleteShader(fs);
+            return 0;
+        }
         int p = GL20.glCreateProgram();
         GL20.glAttachShader(p, vs);
         GL20.glAttachShader(p, fs);

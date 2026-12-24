@@ -29,7 +29,7 @@ public class BackgroundRendererMixin {
         if (XRayController.isEnabled() || SnowlessClient.CONFIG == null) return;
         if (camera.getSubmersionType() != CameraSubmersionType.NONE) return;
 
-        if (CustomSkyRenderer.hasPanorama() || snowless$impairedVision(camera)) return;
+        if (snowless$impairedVision(camera)) return;
         int rgb;
         if (!SnowlessClient.CONFIG.localMist && CustomSkyRenderer.weatherSky() != 0 && SnowlessClient.CONFIG.getWeatherHaze() > 0) {
             rgb = CustomSkyRenderer.palette(tickDelta).bot();
@@ -95,7 +95,7 @@ public class BackgroundRendererMixin {
             }
             return;
         }
-        if (CustomSkyRenderer.hasPanorama() || !SnowlessClient.CONFIG.customFog) return;
+        if (!SnowlessClient.CONFIG.customFog) return;
         int rgb = SnowlessClient.CONFIG.getFogColor();
         float r = ((rgb >> 16) & 0xFF) / 255.0f;
         float g = ((rgb >> 8) & 0xFF) / 255.0f;

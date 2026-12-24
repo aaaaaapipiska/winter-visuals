@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
+import static com.snowless.visual.render.AmbientShape.*;
 
 /**
  * Фоновые частицы в мире.
@@ -31,16 +32,9 @@ import java.util.Random;
  * Всё движение — формулы от реального времени, поэтому плавно при любом FPS. Вблизи частицы
  * детальные, вдали упрощаются; позади камеры и в тумане не рисуются.
  *
- *  0 Медузы     — полупрозрачные светящиеся купола плывут вверх толчками: купол сжимается
- *                 и толкает медузу, щупальца тянутся следом волной.
- *  1 Духи       — огоньки летают по плавным петлям и тянут длинный сужающийся шлейф.
- *  2 Созвездия  — в воздухе зажигаются звёзды-искры, между ними по очереди прочерчиваются
- *                 линии созвездия, потом всё медленно растворяется.
- *  3 Пух        — семена одуванчика: зонтик тонких волосков вращается и плывёт по ветру.
  */
 public final class CrystalParticleRenderer {
     private static final Random RANDOM = new Random();
-    private static final int JELLY = 0, WISP = 1, STARS = 2, FLUFF = 3;
 
     private static final class Mote {
         double x0, y0, z0;
@@ -68,6 +62,7 @@ public final class CrystalParticleRenderer {
     public static void tick(MinecraftClient client) {
         if (!enabled() || client.player == null || client.world == null) {
             MOTES.clear();
+            lastWorld=null;
             return;
         }
         int style = SnowlessClient.CONFIG.getParticleStyle();
@@ -79,11 +74,12 @@ public final class CrystalParticleRenderer {
         float now = AnimTime.sec();
         double px = client.player.getX(), py = client.player.getY(), pz = client.player.getZ();
         int base = Math.round(SnowlessClient.CONFIG.getAmbientParticleCount() * SnowlessClient.perfScale());
+        if (base==0) { MOTES.clear(); return; }
         int target = switch (style) {
-            case JELLY -> MathHelper.clamp(base / 6, 2, 9);
-            case WISP -> MathHelper.clamp(base / 4, 3, 12);
-            case STARS -> MathHelper.clamp(base / 9, 2, 6);
-            default -> MathHelper.clamp(base, 8, 80);
+            case HEARTS -> MathHelper.clamp(base/2,1,32);
+            case STARS -> MathHelper.clamp(base/9,2,6);
+            case FLUFF -> MathHelper.clamp(base,8,80);
+            default -> Math.min(base,80);
         };
 
         Iterator<Mote> it = MOTES.iterator();
@@ -94,17 +90,12 @@ public final class CrystalParticleRenderer {
             double dx = m.x0 + m.vx * t - px, dz = m.z0 + m.vz * t - pz, dy = m.y0 + m.vy * t - py;
             if (dx * dx + dz * dz > 24 * 24 || Math.abs(dy) > 16) it.remove();
         }
-        // Крупные рождаются по одной и вразнобой, пух — понемногу каждый тик
-        if (MOTES.size() < target) {
-            if (style == FLUFF) {
-                for (int i = 0; i < Math.min(3, target - MOTES.size()); i++) MOTES.add(newFluff(client, now));
-            } else if (RANDOM.nextFloat() < 0.12f) {
-                MOTES.add(switch (style) {
-                    case JELLY -> newJelly(client, now);
-                    case WISP -> newWisp(client, now);
-                    default -> newConstellation(client, now);
-                });
-            }
+        if (style==STARS) {
+            if (MOTES.size()<target && RANDOM.nextFloat()<.12f) MOTES.add(newConstellation(client,now));
+        } else {
+            int spawn=Math.min(style==HEARTS ? 1 : 3,target-MOTES.size());
+            for(int i=0;i<spawn;i++)
+                MOTES.add(style==FLUFF ? newFluff(client,now) : newDrifter(client,now,style));
         }
         while (MOTES.size() > target + 4) MOTES.remove(0);
     }
@@ -126,31 +117,16 @@ public final class CrystalParticleRenderer {
         return m;
     }
 
-    private static Mote newJelly(MinecraftClient c, float now) {
-        Mote m = around(c, now, 3.0, 12.0, 0.2, 3.2);
-        m.vx = (RANDOM.nextFloat() - 0.5f) * 0.12f;
-        m.vz = (RANDOM.nextFloat() - 0.5f) * 0.12f;
-        m.vy = 0.10f + RANDOM.nextFloat() * 0.07f;
-        m.life = 18f + RANDOM.nextFloat() * 8f;
-        m.size = 0.20f + RANDOM.nextFloat() * 0.14f;
-        m.f1 = 2.2f + RANDOM.nextFloat() * 0.9f;  // период толчка, с
-        m.f2 = 0.15f + RANDOM.nextFloat() * 0.15f;
-        m.f3 = 0.12f + RANDOM.nextFloat() * 0.15f;
-        m.amp = 0.4f + RANDOM.nextFloat() * 0.5f;
-        return m;
-    }
-
-    private static Mote newWisp(MinecraftClient c, float now) {
-        Mote m = around(c, now, 2.5, 11.0, 0.4, 3.4);
-        m.vx = (RANDOM.nextFloat() - 0.5f) * 0.3f;
-        m.vz = (RANDOM.nextFloat() - 0.5f) * 0.3f;
-        m.vy = (RANDOM.nextFloat() - 0.5f) * 0.05f;
-        m.life = 9f + RANDOM.nextFloat() * 6f;
-        m.size = 0.035f + RANDOM.nextFloat() * 0.02f;
-        m.f1 = 0.35f + RANDOM.nextFloat() * 0.40f;
-        m.f2 = 0.30f + RANDOM.nextFloat() * 0.35f;
-        m.f3 = 0.35f + RANDOM.nextFloat() * 0.40f;
-        m.amp = 1.0f + RANDOM.nextFloat() * 0.8f;
+    private static Mote newDrifter(MinecraftClient client,float now,int style) {
+        boolean rising=style==HEARTS;
+        Mote m=around(client,now,1.8,rising ? 8 : 11,rising ? .18 : 2.3,rising ? 1.6 : 5.6);
+        m.life=6f+RANDOM.nextFloat()*4f;
+        m.vx=.08f+RANDOM.nextFloat()*.14f;
+        m.vz=(RANDOM.nextFloat()-.5f)*.18f;
+        m.vy=rising ? .22f+RANDOM.nextFloat()*.17f : -(float)(m.y0-client.player.getY()+.1)/m.life;
+        m.size=(style==SNOW ? .065f : .082f)+RANDOM.nextFloat()*.061f;
+        m.f1=.65f+RANDOM.nextFloat()*.65f;
+        m.amp=.14f+RANDOM.nextFloat()*.27f;
         return m;
     }
 
@@ -226,7 +202,7 @@ public final class CrystalParticleRenderer {
     // ================================================================ кадр
 
     public static void render(WorldRenderContext context) {
-        if (!enabled() || MOTES.isEmpty()) return;
+        if (!enabled() || MOTES.isEmpty() || lastStyle!=SnowlessClient.CONFIG.getParticleStyle()) return;
         MatrixStack matrices = context.matrixStack();
         if (matrices == null) return;
         var cfg = SnowlessClient.CONFIG;
@@ -260,7 +236,7 @@ public final class CrystalParticleRenderer {
         RenderSystem.enableBlend();
         RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
         try {
-            if (style == FLUFF) RenderSystem.defaultBlendFunc();
+            if (style != STARS) RenderSystem.defaultBlendFunc();
             else RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
             BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
             c.buf = buf;
@@ -269,10 +245,9 @@ public final class CrystalParticleRenderer {
                 float t = age(now, p.born);
                 if (t >= p.life) continue;
                 any |= switch (style) {
-                    case JELLY -> drawJelly(c, p, t);
-                    case WISP -> drawWisp(c, p, t);
-                    case STARS -> drawConstellation(c, p, t);
-                    default -> drawFluff(c, p, t);
+                    case STARS -> drawConstellation(c,p,t);
+                    case FLUFF -> drawFluff(c,p,t);
+                    default -> drawDrifter(c,p,t,style);
                 };
             }
             BuiltBuffer built = buf.endNullable();
@@ -308,173 +283,39 @@ public final class CrystalParticleRenderer {
         return (float) Math.sqrt(d2);
     }
 
-    // ---------------------------------------------------------------- медуза
-
-    private static boolean drawJelly(Ctx c, Mote p, float t) {
-        float w = (float) (Math.PI * 2.0) / p.f1;
-        // Толчок: скорость всплытия максимальна в момент сжатия купола
-        float rise = p.vy * (t + 0.9f / w * MathHelper.sin(w * t));
-        float cx = (float) (p.x0 + p.vx * t + p.amp * MathHelper.sin(p.f2 * t + p.ph1) - c.cam.x);
-        float cy = (float) (p.y0 + rise - c.cam.y);
-        float cz = (float) (p.z0 + p.vz * t + p.amp * MathHelper.sin(p.f3 * t + p.ph2) - c.cam.z);
-        float dist = visible(c, cx, cy, cz, 1.2f);
-        if (dist < 0f) return false;
-        float glow = smooth(0f, 1.8f, t) * (1f - smooth(p.life - 2.2f, p.life, t))
-                * smooth(0.8f, 2.0f, dist) * (1f - smooth(16f, 22f, dist)) * c.opacity;
-        if (glow <= 0.01f) return false;
-
-        float contr = (float) Math.pow(0.5f + 0.5f * MathHelper.cos(w * t + 0.6f), 3.0);
-        float R = p.size * (1f - 0.2f * contr), H = p.size * (0.7f + 0.3f * contr);
-        // Скорость — щупальца тянутся за медузой
-        float velX = p.vx + p.amp * p.f2 * MathHelper.cos(p.f2 * t + p.ph1);
-        float velZ = p.vz + p.amp * p.f3 * MathHelper.cos(p.f3 * t + p.ph2);
-        float velY = p.vy * (1f + 0.9f * MathHelper.cos(w * t));
-
-        int r = c.r, g = c.g, b = c.b;
-        int lr = lighten(r, 0.55f), lg = lighten(g, 0.55f), lb = lighten(b, 0.55f);
-        boolean far = dist > 11f;
-        int segs = far ? 10 : 14, rings = far ? 3 : 4;
-        float spin = t * 0.35f + p.ph3;
-
-        // Купол: края по отношению к взгляду ярче середины — как у стекла
-        float[] rr = new float[rings + 1], yy = new float[rings + 1], th = new float[rings + 1];
-        for (int i = 0; i <= rings; i++) {
-            th[i] = (float) (i / (double) rings * Math.PI * 0.5 * 1.08);
-            rr[i] = R * MathHelper.sin(th[i]) * (1f + 0.10f * (float) Math.pow(i / (float) rings, 4));
-            yy[i] = H * MathHelper.cos(th[i]);
+    private static boolean drawDrifter(Ctx c,Mote p,float t,int style) {
+        float sway=t*p.f1+p.ph1;
+        float x=(float)(p.x0+p.vx*t+p.amp*MathHelper.sin(sway)-c.cam.x);
+        float y=(float)(p.y0+p.vy*t+.07f*MathHelper.sin(t*1.6f+p.ph2)-c.cam.y);
+        float z=(float)(p.z0+p.vz*t+.22f*MathHelper.cos(sway*.78f+p.ph3)-c.cam.z);
+        float dist=visible(c,x,y,z,.3f);
+        if (dist<=.95f || dist>=19) return false;
+        float fade=smooth(0,.9f,t)*smooth(0,1.35f,p.life-t)*smooth(.95f,2.4f,dist)
+                *(1-smooth(12,19,dist))*c.opacity;
+        if (fade<.02f) return false;
+        float angle=style==HEARTS ? .18f*MathHelper.sin(sway)
+                : style==PETALS ? p.ph2+t*.72f+.47f*MathHelper.sin(sway) : p.ph2+t*.39f;
+        float size=p.size*(style==HEARTS ? 1+.08f*MathHelper.sin(3*t+p.twinkle) : 1);
+        float fold=style==PETALS ? .25f+.75f*Math.abs(MathHelper.cos(sway)) : 1;
+        float ca=MathHelper.cos(angle)*size, sa=MathHelper.sin(angle)*size;
+        int color=AmbientShape.tint(style,(c.r<<16)|(c.g<<8)|c.b,p.ph3*.15915f);
+        int r=color>>16&255,g=color>>8&255,b=color&255;
+        int alpha=(int)(fade*208);
+        if (size<dist*pxSize*2.7f) {
+            disc(c,x,y,z,size,r,g,b,alpha,6);
+            return true;
         }
-        for (int i = 0; i < rings; i++) {
-            for (int k = 0; k < segs; k++) {
-                float a0 = (float) (Math.PI * 2 * k / segs) + spin, a1 = (float) (Math.PI * 2 * (k + 1) / segs) + spin;
-                domeV(c, cx, cy, cz, rr[i], yy[i], th[i], a0, R, H, r, g, b, glow);
-                domeV(c, cx, cy, cz, rr[i + 1], yy[i + 1], th[i + 1], a0, R, H, r, g, b, glow);
-                domeV(c, cx, cy, cz, rr[i + 1], yy[i + 1], th[i + 1], a1, R, H, r, g, b, glow);
-                domeV(c, cx, cy, cz, rr[i], yy[i], th[i], a0, R, H, r, g, b, glow);
-                domeV(c, cx, cy, cz, rr[i + 1], yy[i + 1], th[i + 1], a1, R, H, r, g, b, glow);
-                domeV(c, cx, cy, cz, rr[i], yy[i], th[i], a1, R, H, r, g, b, glow);
-            }
-        }
-        // Светящаяся кромка купола
-        float rimR = rr[rings], rimY = yy[rings];
-        float[] rim = new float[(segs + 1) * 3];
-        for (int k = 0; k <= segs; k++) {
-            float a = (float) (Math.PI * 2 * k / segs) + spin;
-            rim[k * 3] = cx + MathHelper.cos(a) * rimR;
-            rim[k * 3 + 1] = cy + rimY;
-            rim[k * 3 + 2] = cz + MathHelper.sin(a) * rimR;
-        }
-        ribbon(c, rim, segs + 1, 0.016f, 0.016f, 0.75f * glow, 0.75f * glow, lr, lg, lb);
-        // Внутреннее свечение и четыре «гонады» крестом
-        disc(c, cx, cy + H * 0.45f, cz, R * 1.1f, r, g, b, Math.round(46 * glow), 12);
-        if (!far) {
-            for (int k = 0; k < 4; k++) {
-                float a = spin + k * 1.5708f;
-                disc(c, cx + MathHelper.cos(a) * R * 0.33f, cy + H * 0.5f, cz + MathHelper.sin(a) * R * 0.33f,
-                        R * 0.17f, lr, lg, lb, Math.round(150 * glow), 8);
-            }
-        }
-
-        // Щупальца: волна бежит от купола к концам, концы отстают от движения
-        int tent = far ? 5 : 8, pts = far ? 6 : 10;
-        float[] line = new float[pts * 3];
-        for (int k = 0; k < tent; k++) {
-            float a = (float) (Math.PI * 2 * k / tent) + spin + 0.2f;
-            float ca = MathHelper.cos(a), sa = MathHelper.sin(a);
-            float L = p.size * 3.4f * (0.85f + 0.3f * fract(k * 0.618f + p.ph1));
-            for (int j = 0; j < pts; j++) {
-                float s = j / (float) (pts - 1);
-                float sway = p.size * 0.55f * (float) Math.pow(s, 1.3) * MathHelper.sin(2.2f * t - 4.5f * s + k * 1.7f);
-                float swayR = p.size * 0.30f * (float) Math.pow(s, 1.3) * MathHelper.sin(1.7f * t - 3.5f * s + k);
-                float rad = rimR * (1f - 0.3f * s) + swayR;
-                float lag = s * L * 0.9f;
-                line[j * 3] = cx + ca * rad - sa * sway - velX * lag;
-                line[j * 3 + 1] = cy + rimY - s * L * (1f - 0.22f * contr) - velY * lag * 0.5f;
-                line[j * 3 + 2] = cz + sa * rad + ca * sway - velZ * lag;
-            }
-            ribbon(c, line, pts, 0.011f, 0.003f, 0.55f * glow, 0f, r, g, b);
-        }
-        // Ротовые лопасти в центре — короче, шире и волнистее
-        if (!far) {
-            for (int k = 0; k < 3; k++) {
-                float a = spin * 0.5f + k * 2.094f;
-                float ca = MathHelper.cos(a), sa = MathHelper.sin(a);
-                float L = p.size * 1.7f;
-                for (int j = 0; j < pts; j++) {
-                    float s = j / (float) (pts - 1);
-                    float wv = p.size * 0.25f * s * MathHelper.sin(3.0f * t - 6f * s + k * 2f);
-                    float lag = s * L * 0.9f;
-                    line[j * 3] = cx + ca * R * 0.12f + (ca * wv) - velX * lag;
-                    line[j * 3 + 1] = cy + H * 0.25f - s * L - velY * lag * 0.5f;
-                    line[j * 3 + 2] = cz + sa * R * 0.12f + (sa * wv) - velZ * lag;
-                }
-                ribbon(c, line, pts, 0.03f, 0.008f, 0.42f * glow, 0.05f * glow, lr, lg, lb);
-            }
+        float[] shape=AmbientShape.mesh(style);
+        for(int i=0;i<shape.length;i+=2) {
+            float u=shape[i]*fold,v=shape[i+1];
+            float dx=u*ca-v*sa, dy=u*sa+v*ca;
+            float shine=.14f+.27f*v+.12f*u;
+            shine=Math.max(0,shine);
+            c.buf.vertex(c.m,x+c.right.x*dx+c.up.x*dy,y+c.right.y*dx+c.up.y*dy,z+c.right.z*dx+c.up.z*dy)
+                    .color(lighten(r,shine),lighten(g,shine),lighten(b,shine),alpha);
         }
         return true;
     }
-
-    private static void domeV(Ctx c, float cx, float cy, float cz, float rad, float y, float th, float a,
-                              float R, float H, int r, int g, int b, float glow) {
-        float ca = MathHelper.cos(a), sa = MathHelper.sin(a);
-        float x = cx + ca * rad, yy = cy + y, z = cz + sa * rad;
-        // Нормаль купола и взгляд: френелевская прозрачность
-        float nx = MathHelper.sin(th) * ca / R, ny = MathHelper.cos(th) / H, nz = MathHelper.sin(th) * sa / R;
-        float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-        float vl = (float) Math.sqrt(x * x + yy * yy + z * z);
-        float ndv = Math.abs((nx * x + ny * yy + nz * z) / (nl * vl + 1e-6f));
-        float fres = 1f - ndv;
-        int a8 = Math.round(255f * glow * (0.07f + 0.5f * fres * fres));
-        c.buf.vertex(c.m, x, yy, z).color(r, g, b, a8);
-    }
-
-    // ---------------------------------------------------------------- дух
-
-    private static void wispPos(Mote p, float t, float[] out, int o) {
-        out[o] = (float) (p.x0 + p.vx * t) + p.amp * (MathHelper.sin(p.f1 * t + p.ph1) + 0.5f * MathHelper.sin(2.3f * p.f1 * t + p.ph2));
-        out[o + 1] = (float) (p.y0 + p.vy * t) + p.amp * 0.45f * (MathHelper.sin(p.f2 * t + p.ph3) + 0.4f * MathHelper.sin(1.7f * p.f2 * t + p.ph1));
-        out[o + 2] = (float) (p.z0 + p.vz * t) + p.amp * (MathHelper.sin(p.f3 * t + p.ph2 + 1.3f) + 0.5f * MathHelper.sin(1.9f * p.f3 * t + p.ph3));
-    }
-
-    private static boolean drawWisp(Ctx c, Mote p, float t) {
-        float[] head = new float[3];
-        wispPos(p, t, head, 0);
-        float hx = (float) (head[0] - c.cam.x), hy = (float) (head[1] - c.cam.y), hz = (float) (head[2] - c.cam.z);
-        float dist = visible(c, hx, hy, hz, 2.0f);
-        if (dist < 0f) return false;
-        float glow = smooth(0f, 1.2f, t) * (1f - smooth(p.life - 1.6f, p.life, t))
-                * smooth(0.6f, 1.6f, dist) * (1f - smooth(16f, 22f, dist)) * c.opacity;
-        if (glow <= 0.01f) return false;
-
-        int n = dist > 11f ? 14 : 26;
-        float span = 1.3f;
-        float[] tail = new float[n * 3];
-        for (int k = 0; k < n; k++) {
-            float tt = Math.max(0f, t - span * k / (n - 1));
-            wispPos(p, tt, tail, k * 3);
-            tail[k * 3] -= (float) c.cam.x; tail[k * 3 + 1] -= (float) c.cam.y; tail[k * 3 + 2] -= (float) c.cam.z;
-        }
-        float tw = 0.8f + 0.2f * MathHelper.sin(t * 5.1f + p.twinkle);
-        int lr = lighten(c.r, 0.6f), lg = lighten(c.g, 0.6f), lb = lighten(c.b, 0.6f);
-        // Шлейф: широкий цветной и тонкий светлый внутри
-        ribbon(c, tail, n, p.size * 2.2f, 0.0f, 0.55f * glow * tw, 0f, c.r, c.g, c.b);
-        ribbon(c, tail, n, p.size * 0.7f, 0.0f, 0.9f * glow * tw, 0f, lr, lg, lb);
-        // Голова: ореол и раскалённое ядро
-        disc(c, hx, hy, hz, p.size * 6f, c.r, c.g, c.b, Math.round(40 * glow * tw), 10);
-        disc(c, hx, hy, hz, p.size * 2.2f, c.r, c.g, c.b, Math.round(130 * glow * tw), 10);
-        disc(c, hx, hy, hz, p.size, lighten(c.r, 0.85f), lighten(c.g, 0.85f), lighten(c.b, 0.85f), Math.round(255 * glow), 8);
-        // Угольки, отрывающиеся от шлейфа
-        if (dist < 11f) {
-            for (int k = 5; k < n; k += 6) {
-                float fl = Math.max(0f, MathHelper.sin(t * 7f + k * 1.9f + p.twinkle));
-                float off = 0.05f * MathHelper.sin(t * 3f + k);
-                disc(c, tail[k * 3] + off, tail[k * 3 + 1] + off * 0.5f, tail[k * 3 + 2] - off,
-                        p.size * 0.45f, lr, lg, lb, Math.round(200 * glow * fl * (1f - k / (float) n)), 6);
-            }
-        }
-        return true;
-    }
-
-    // ---------------------------------------------------------------- созвездие
 
     private static boolean drawConstellation(Ctx c, Mote p, float t) {
         float ox = (float) (p.x0 - c.cam.x), oy = (float) (p.y0 + p.vy * t - c.cam.y), oz = (float) (p.z0 - c.cam.z);

@@ -32,6 +32,8 @@ public final class VideoPostProcessor {
             uniform float uBrightness;
             uniform int uPreset;
             uniform int uVignette;
+            uniform vec2 uTurn;
+            uniform int uGrade;
 
             in vec2 vUv;
             out vec4 fragColor;
@@ -39,7 +41,18 @@ public final class VideoPostProcessor {
             void main() {
                 vec4 src = texture(uTex, vUv);
                 vec3 c = src.rgb;
+                if (dot(uTurn,uTurn) > 0.0) {
+                    // Symmetric taps keep the image centred. Preserve the reticle area.
+                    vec2 offset = uTurn * smoothstep(0.10, 0.55, length(vUv - 0.5));
+                    c = (c * 4.0 + 2.0 * (texture(uTex,vUv + offset).rgb
+                            + texture(uTex,vUv - offset).rgb) + texture(uTex,vUv + 2.0*offset).rgb
+                            + texture(uTex,vUv - 2.0*offset).rgb) * 0.1;
+                }
 
+                if (uGrade == 0) {
+                    fragColor = vec4(c,src.a);
+                    return;
+                }
                 // Встроенные цветовые шейдер-пресеты
                 if (uPreset == 1) {
                     // Яркий PvP: сочный микроконтраст + чистый свет
@@ -80,7 +93,7 @@ public final class VideoPostProcessor {
                 // Мягкая виньетка по краям экрана
                 if (uVignette == 1) {
                     vec2 d = vUv - 0.5;
-                    float vig = smoothstep(0.82, 0.30, length(d));
+                    float vig = 1.0 - smoothstep(0.30, 0.82, length(d));
                     c *= mix(0.70, 1.0, vig);
                 }
 
@@ -101,7 +114,7 @@ public final class VideoPostProcessor {
     private static int uConLoc = -1;
     private static int uBriLoc = -1;
     private static int uPreLoc = -1;
-    private static int uVigLoc = -1;
+    private static int uVigLoc = -1, uTurnLoc = -1, uGradeLoc = -1;
 
     private VideoPostProcessor() {}
 
@@ -116,11 +129,12 @@ public final class VideoPostProcessor {
         boolean vig = cfg.videoVignette;
 
         // 0% нагрузки на GPU, когда всё на стандарте
-        if (Math.abs(sat - 1.0f) < 0.01f
+        boolean neutral = Math.abs(sat - 1.0f) < 0.01f
                 && Math.abs(con - 1.0f) < 0.01f
                 && Math.abs(bri - 1.0f) < 0.01f
                 && preset == 0
-                && !vig) {
+                && !vig;
+        if (neutral && FirstPersonMotion.blurX == 0 && FirstPersonMotion.blurY == 0) {
             return;
         }
 
@@ -129,10 +143,13 @@ public final class VideoPostProcessor {
         Framebuffer fb = mc.getFramebuffer();
         int w = fb.textureWidth;
         int h = fb.textureHeight;
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0 || fb.getColorAttachment()<=0 || !WorldTarget.active(fb)) return;
 
         if (!initialized && !init()) return;
 
+        int readFbo=GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        boolean depth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST), blend=GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean cull=GL11.glIsEnabled(GL11.GL_CULL_FACE), mask=GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
@@ -140,7 +157,7 @@ public final class VideoPostProcessor {
         int prevTex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 
         try {
-            fb.beginWrite(false);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,fb.fbo);
 
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, copyTex);
             if (w != copyW || h != copyH) {
@@ -159,11 +176,13 @@ public final class VideoPostProcessor {
 
             GL20.glUseProgram(programId);
             GL20.glUniform1i(uTexLoc, 0);
+            GL20.glUniform1i(uGradeLoc,neutral ? 0 : 1);
             GL20.glUniform1f(uSatLoc, sat);
             GL20.glUniform1f(uConLoc, con);
             GL20.glUniform1f(uBriLoc, bri);
             GL20.glUniform1i(uPreLoc, preset);
             GL20.glUniform1i(uVigLoc, vig ? 1 : 0);
+            GL20.glUniform2f(uTurnLoc, FirstPersonMotion.blurX * h / w, FirstPersonMotion.blurY);
 
             GL30.glBindVertexArray(emptyVao);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
@@ -176,10 +195,20 @@ public final class VideoPostProcessor {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex2D);
             GL13.glActiveTexture(prevActiveTex);
 
-            RenderSystem.depthMask(true);
-            RenderSystem.enableDepthTest();
-            RenderSystem.enableCull();
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,readFbo);
+            RenderSystem.depthMask(mask);
+            if (depth) RenderSystem.enableDepthTest();
+            if (cull) RenderSystem.enableCull();
+            if (blend) RenderSystem.enableBlend();
         }
+    }
+
+    public static void shutdown() {
+        if (programId != 0) GL20.glDeleteProgram(programId);
+        if (emptyVao != 0) GL30.glDeleteVertexArrays(emptyVao);
+        if (copyTex != 0) GL11.glDeleteTextures(copyTex);
+        programId = emptyVao = copyTex = copyW = copyH = 0;
+        initialized = false;
     }
 
     private static boolean init() {
@@ -188,6 +217,8 @@ public final class VideoPostProcessor {
             int vs = compileShader(GL20.GL_VERTEX_SHADER, VERT_SRC);
             int fs = compileShader(GL20.GL_FRAGMENT_SHADER, FRAG_SRC);
             if (vs == 0 || fs == 0) {
+                if (vs != 0) GL20.glDeleteShader(vs);
+                if (fs != 0) GL20.glDeleteShader(fs);
                 failed = true;
                 return false;
             }
@@ -211,6 +242,8 @@ public final class VideoPostProcessor {
             uBriLoc = GL20.glGetUniformLocation(programId, "uBrightness");
             uPreLoc = GL20.glGetUniformLocation(programId, "uPreset");
             uVigLoc = GL20.glGetUniformLocation(programId, "uVignette");
+            uTurnLoc = GL20.glGetUniformLocation(programId, "uTurn");
+            uGradeLoc = GL20.glGetUniformLocation(programId, "uGrade");
 
             emptyVao = GL30.glGenVertexArrays();
             copyTex = GL11.glGenTextures();
@@ -225,6 +258,8 @@ public final class VideoPostProcessor {
         } catch (Throwable t) {
             failed = true;
             return false;
+        } finally {
+            if (failed) shutdown();
         }
     }
 

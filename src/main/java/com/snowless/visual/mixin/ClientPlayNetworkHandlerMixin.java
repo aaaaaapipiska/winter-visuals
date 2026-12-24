@@ -1,7 +1,6 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.OffhandSwapManager;
 import net.minecraft.client.MinecraftClient;
@@ -26,6 +25,7 @@ public class ClientPlayNetworkHandlerMixin {
     @Inject(method = "onInventory", at = @At("TAIL"))
     private void snowless$contents(net.minecraft.network.packet.s2c.play.InventoryS2CPacket packet, CallbackInfo ci) {
         com.snowless.visual.util.AutoWarden.inventory(packet.getSyncId());
+        com.snowless.visual.util.AutoBrewer.contents(packet.getSyncId());
     }
 
     @Inject(method = "onScreenHandlerSlotUpdate", at = @At("TAIL"))
@@ -55,7 +55,6 @@ public class ClientPlayNetworkHandlerMixin {
         com.snowless.visual.util.AutoWarden.teleported();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && mc.player != null) {
-            FlexAuraController.onServerTeleport(mc.player);
             CrushAuraController.onServerTeleport(mc.player);
             ImpactModeController.onServerTeleport(mc.player);
         }

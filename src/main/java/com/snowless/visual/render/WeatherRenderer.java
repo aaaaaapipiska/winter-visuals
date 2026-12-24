@@ -466,6 +466,7 @@ public final class WeatherRenderer {
     // ---------------------------------------------------------------- пол
 
     private static float glassEnv = 1f;
+    private static long lastGlassFrame;
 
     /** Пол: стеклянный слой (если включён) или мокрый пол с лужами в дождь. Вызывается до частиц. */
     public static void renderGlass(WorldRenderContext context) {
@@ -474,6 +475,9 @@ public final class WeatherRenderer {
 
     public static void renderFloors(WorldRenderContext context) {
         renderFloorPass(context, false);
+        var cfg=SnowlessClient.CONFIG;
+        if (cfg!=null && cfg.softWater) WetFloorRenderer.renderWater(context,
+                wetness>0.005f || (cfg.weatherEnabled && cfg.getWeatherMode()==2));
     }
 
     private static void renderFloorPass(WorldRenderContext context, boolean terrainPass) {
@@ -483,11 +487,12 @@ public final class WeatherRenderer {
         int mode = cfg.weatherEnabled ? cfg.getWeatherMode() : 0;
         boolean glass = cfg.glassFloor && cfg.getGlassFloorStrength() > 0.001f;
         if (terrainPass ? !glass : mode != 2 && wetness <= 0.005f) return;
+        if (!WorldTarget.active(mc.getFramebuffer())) return;
         Vec3d cam = context.camera().getPos();
         float td = context.tickCounter().getTickDelta(false);
         Fog prevFog = RenderSystem.getShaderFog();
         try {
-            renderFloorShader(mc, cfg, context.positionMatrix(), cam, td, now(), prevFog, mode, terrainPass);
+            renderFloorShader(mc, cfg, context.positionMatrix(), context.projectionMatrix(), cam, td, now(), prevFog, mode, terrainPass);
         } finally {
             RenderSystem.setShaderFog(prevFog);
             RenderSystem.depthMask(true);
@@ -498,10 +503,9 @@ public final class WeatherRenderer {
     }
 
     /** Собирает для шейдера пола небо, туман, светило, отпечатки и шаги — и рисует пол. */
-    private static void renderFloorShader(MinecraftClient mc, SnowlessConfig cfg, Matrix4f viewRot, Vec3d cam, float td, float now,
+    private static void renderFloorShader(MinecraftClient mc, SnowlessConfig cfg, Matrix4f viewRot, Matrix4f proj, Vec3d cam, float td, float now,
                                           Fog fog, int mode, boolean glass) {
         ClientWorld world = mc.world;
-        Matrix4f proj = RenderSystem.getProjectionMatrix();
         if (!glass && mode == 2) {
             int count = 0;
             for (int i = FOOTPRINTS.size() - 1; i >= 0 && count < WetFloorRenderer.MAX_FOOT; i--) {
@@ -539,7 +543,11 @@ public final class WeatherRenderer {
             // Под землёй неба не видно: отражение окружения и блик солнца гаснут по небесному свету у камеры
             int skyLight = world.getLightLevel(LightType.SKY, BlockPos.ofFloored(cam));
             float target = Math.max(0.12f, skyLight / 15f);
-            glassEnv += (target - glassEnv) * 0.08f;
+            long frame = System.nanoTime();
+            float dt = (frame-lastGlassFrame)*1e-9f;
+            glassEnv = lastGlassFrame==0 || dt>.5f ? target
+                    : glassEnv + (target-glassEnv)*(float)-Math.expm1(-5*dt);
+            lastGlassFrame = frame;
             WetFloorRenderer.renderGlass(mc, viewRot, proj, cam, now,
                     new Vector3f((float) light.x, (float) light.y, (float) light.z), strength * glassEnv, lightCol,
                     sr, sg, sb, hr, hg, hb, glassEnv, cfg.getGlassFloorStrength(), Math.floorMod(cfg.visualQuality, 3));
@@ -880,7 +888,13 @@ public final class WeatherRenderer {
         return t * t * (3f - 2f * t);
     }
 
-    private static void clearAll() {
+    public static void shutdown() {
+        clearAll();
+        WetFloorRenderer.shutdown();
+    }
+
+    public static void clearAll() {
+        lastGlassFrame=0;
         DROPS.clear();
         FOOTPRINTS.clear();
         BOLTS.clear();

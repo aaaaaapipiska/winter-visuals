@@ -42,6 +42,7 @@ public final class EnderPearlRenderer {
     public static void tick(MinecraftClient client) {
         if (SnowlessClient.CONFIG == null || !SnowlessClient.CONFIG.pearlTrails
                 || client.world == null || client.player == null) {
+            lastWorldRef = null;
             OTHER_PEARLS.clear();
             return;
         }
@@ -52,7 +53,7 @@ public final class EnderPearlRenderer {
         }
 
         long now = System.currentTimeMillis();
-        for (Entity entity : client.world.getEntities()) {
+        for (Entity entity : com.snowless.visual.util.ClientProjectiles.thrown()) {
             if (entity instanceof EnderPearlEntity pearl) {
                 Entity owner = pearl.getOwner();
                 if (owner != null && owner.equals(client.player)) continue;

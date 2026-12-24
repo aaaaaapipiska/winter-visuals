@@ -12,6 +12,7 @@ final class WardenSignals {
     static int seconds(String line) {
         Matcher m = TIME.matcher(line);
         if (!m.find()) return -1;
+        if (m.group(2)!=null && Integer.parseInt(m.group(2))>=60) return -1;
         return m.group(1) == null ? Integer.parseInt(m.group(3))
                 : Integer.parseInt(m.group(1))*60 + Integer.parseInt(m.group(2));
     }
@@ -31,7 +32,22 @@ final class WardenSignals {
 
     static boolean ready(int age,int sinceTimer,int remaining,boolean hadTimer,boolean near) {
         if (age<10 || sinceTimer<8) return false;
-        return (near && sinceTimer>=15) || (hadTimer && remaining<=0);
+        return hadTimer ? remaining<=0 : near && age>=15 && sinceTimer>=15;
+    }
+
+    static int combatDeadline(int now,int current,int seconds) {
+        int delay=seconds<0 ? 32 : Math.min(300,seconds)+1;
+        return Math.max(current,now+20*delay);
+    }
+
+    static String advice(int hp,int room,int invisible,int reserve,boolean fighting) {
+        if (hp<=4) return "Опасно · мало HP";
+        if (fighting) return "PvP · не телепортируйся";
+        if (room==0) return "Разгрузи инвентарь";
+        if (invisible<=0) return "Нет невидимости";
+        if (invisible<=reserve*20) return "Пора на базу";
+        if (room<=2) return "Мало места";
+        return "Следи за таймером";
     }
 
     private WardenSignals() {}

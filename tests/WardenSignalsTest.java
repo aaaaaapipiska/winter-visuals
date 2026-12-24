@@ -15,7 +15,17 @@ public final class WardenSignalsTest {
         assert !WardenSignals.ready(30,1000,0,false,false);
         assert WardenSignals.ready(30,1000,0,false,true);
         assert !WardenSignals.ready(30,5,50,true,true);
-        assert WardenSignals.ready(30,20,1,true,true);
+        assert !WardenSignals.ready(30,20,1,true,true);
+        assert !WardenSignals.ready(30,20,4000,true,true);
+        assert !WardenSignals.ready(11,1000,0,false,true);
+        assert WardenSignals.seconds("03:75")==-1;
+        assert WardenSignals.combatDeadline(100,740,2)==740;
+        assert WardenSignals.combatDeadline(100,0,-1)==740;
+        assert WardenSignals.combatDeadline(100,200,30)==720;
+        assert WardenSignals.advice(4,0,0,50,true).contains("HP");
+        assert WardenSignals.advice(20,0,0,50,true).contains("PvP");
+        assert WardenSignals.advice(20,3,1000,50,false).contains("базу");
+        assert WardenSignals.advice(20,3,1001,50,false).contains("таймер");
         assert WardenSignals.ready(90,40,0,true,false);
         for (int rows : new int[]{3,6}) {
             for (int reserved=0; reserved<9; reserved++) {

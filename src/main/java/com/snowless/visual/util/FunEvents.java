@@ -23,7 +23,7 @@ public final class FunEvents {
         pending = "";
         local.clear();
     }
-    private static int sidebar(MinecraftClient mc) {
+    static int sidebar(MinecraftClient mc) {
         if (mc.world == null) return 0;
         var title = mc.world.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
         return title == null ? 0 : FunEvent.number(title.getDisplayName().getString());

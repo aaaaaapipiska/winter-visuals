@@ -42,6 +42,7 @@ public abstract class CameraMixin {
 
     @Inject(method = "update", at = @At("TAIL"))
     private void snowless$inspectCamera(BlockView area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickDelta, CallbackInfo ci) {
+        com.snowless.visual.render.FirstPersonMotion.sample((Camera)(Object)this, focusedEntity, thirdPerson);
         if (!InspectCamera.isRendering()) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (!(focusedEntity instanceof ClientPlayerEntity player) || player != client.player) return;

@@ -119,6 +119,7 @@ public final class TargetIntelTracker {
 
     public static void tick(MinecraftClient client) {
         if (client == null || client.world == null || client.player == null) {
+            lastWorldRef = null;
             INTEL_MAP.clear();
             SEEN_PROJECTILES.clear();
             lastTrackedTarget = null;
@@ -202,8 +203,7 @@ public final class TargetIntelTracker {
         }
 
         // 2. Детект брошенных снарядов (пёрл, взрывное зелье, снежок / снежок-заморозка)
-        for (Entity e : client.world.getEntities()) {
-            if (!(e instanceof ThrownItemEntity thrown)) continue;
+        for (ThrownItemEntity thrown : ClientProjectiles.thrown()) {
             if (thrown.age > 3 || !SEEN_PROJECTILES.add(thrown.getId())) continue;
 
             PlayerEntity thrower = resolveThrower(client, thrown);

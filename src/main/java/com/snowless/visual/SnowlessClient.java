@@ -2,6 +2,7 @@ package com.snowless.visual;
 
 import com.snowless.visual.util.FunEvents;
 import com.snowless.visual.render.FunTimeRenderer;
+import com.snowless.visual.util.ClientProjectiles;
 
 import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.BlockOverlayRenderer;
@@ -27,13 +28,13 @@ import com.snowless.visual.ui.TargetInventoryScreen;
 import com.snowless.visual.util.AutoCritHelper;
 import com.snowless.visual.util.CombatAdvisor;
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.HitColorTracker;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.OffhandSwapManager;
 import com.snowless.visual.util.ShulkerPreviewUtil;
 import com.snowless.visual.util.StructureTracker;
+import com.snowless.visual.util.FrameBudget;
 import com.snowless.visual.util.TargetIntelTracker;
 import com.snowless.visual.util.TargetTracker;
 import com.snowless.visual.util.XRayController;
@@ -64,7 +65,6 @@ public class SnowlessClient implements ClientModInitializer {
     private static KeyBinding swapKey;
     private static KeyBinding zoomKey;
     private static KeyBinding crushAuraKey;
-    private static KeyBinding flexAuraKey;
     private static KeyBinding targetCdKey;
     private static KeyBinding targetInvKey;
     private static KeyBinding advisorKey;
@@ -74,12 +74,15 @@ public class SnowlessClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CONFIG = SnowlessConfig.load();
+        ClientProjectiles.register();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CustomSkyRenderer.preload());
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> KillEffectRenderer.preload());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> KillEffectRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CustomSkyRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HandOutlineRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> LocalMistRenderer.shutdown());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> WeatherRenderer.shutdown());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> com.snowless.visual.render.VideoPostProcessor.shutdown());
         registerKeybinds();
         registerTickEvents();
         registerCombatEvents();
@@ -94,7 +97,6 @@ public class SnowlessClient implements ClientModInitializer {
         swapKey = registerKey("key.snowless.swap", CONFIG.keySwap);
         zoomKey = registerKey("key.snowless.zoom", CONFIG.keyZoom);
         crushAuraKey = registerKey("key.snowless.crush_aura", CONFIG.keyCrushAura);
-        flexAuraKey = registerKey("key.snowless.flex_aura", CONFIG.keyFlexAura);
         targetCdKey = registerKey("key.snowless.target_cd", CONFIG.keyTargetCd);
         targetInvKey = registerKey("key.snowless.target_inv", CONFIG.keyTargetInv);
         advisorKey = registerKey("key.snowless.advisor", CONFIG.keyAdvisor);
@@ -116,12 +118,19 @@ public class SnowlessClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
                 (text, overlay) -> { if (!overlay) FunEvents.message(text.getString()); });
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
-                (handler, client) -> FunEvents.reset());
+                (handler, client) -> {
+                    FunEvents.reset();
+                    ClientProjectiles.switchWorld(null);
+                    TrailRenderer.resetWorld();
+                    StructureTracker.reset();
+                    WeatherRenderer.clearAll();
+                    FrameBudget.reset();
+                });
         ClientTickEvents.END_CLIENT_TICK.register(FunEvents::tick);
         ClientTickEvents.END_CLIENT_TICK.register(FunTimeRenderer::tick);
         ClientTickEvents.END_CLIENT_TICK.register(com.snowless.visual.util.AutoWarden::tick);
+        com.snowless.visual.util.AutoBrewer.register();
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
-            FlexAuraController.onStartTick(client);
             ImpactModeController.onStartTick(client);
             CrushAuraController.onStartTick(client);
         });
@@ -139,6 +148,7 @@ public class SnowlessClient implements ClientModInitializer {
             boolean zoomHeld = client.currentScreen == null && client.player != null && zoomKey != null && zoomKey.isPressed();
             ZoomController.setActive(zoomHeld);
 
+            ClientProjectiles.switchWorld(client.world);
             TargetTracker.tick(client);
             StructureTracker.tick(client);
             TargetIntelTracker.tick(client);
@@ -175,9 +185,6 @@ public class SnowlessClient implements ClientModInitializer {
         while (crushAuraKey.wasPressed()) {
             if (client.currentScreen == null && client.player != null) CrushAuraController.toggle(client);
         }
-        while (flexAuraKey.wasPressed()) {
-            if (client.currentScreen == null && client.player != null) FlexAuraController.toggle(client);
-        }
         while (targetCdKey.wasPressed()) {
             if (client.currentScreen == null && client.player != null) {
                 CONFIG.hudTargetCooldowns = !CONFIG.hudTargetCooldowns;
@@ -209,8 +216,6 @@ public class SnowlessClient implements ClientModInitializer {
 
     private static void handleAutoSprint(MinecraftClient client) {
         if (!CONFIG.autoSprint || client.player == null || client.currentScreen != null) return;
-        if (FlexAuraController.shouldBlockAutoSprint(client.player)
-                || ImpactModeController.shouldBlockAutoSprint(client.player)) return;
         if (client.options.forwardKey.isPressed()
                 && !client.player.isSneaking()
                 && !client.player.horizontalCollision
@@ -236,6 +241,10 @@ public class SnowlessClient implements ClientModInitializer {
 
     private static void registerRenderEvents() {
         WorldRenderEvents.START.register(context -> {
+            MinecraftClient mc=MinecraftClient.getInstance();
+            if (CONFIG!=null && !mc.isPaused())
+                FrameBudget.frame(System.nanoTime(),mc.getCurrentFps(),CONFIG.frameMonitor,CONFIG.autoPerformance);
+            else FrameBudget.reset();
             ZoomController.updateFrame();
             ImpactModeController.onRenderFrame(context.tickCounter().getTickDelta(false));
         });
@@ -279,13 +288,7 @@ public class SnowlessClient implements ClientModInitializer {
      * частицы и брызги сокращаются, чтобы вернуть плавность.
      */
     public static float perfScale() {
-        if (CONFIG == null || !CONFIG.autoPerformance) return 1.0f;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.player == null) return 1.0f;
-        int fps = mc.getCurrentFps();
-        if (fps >= 50) return 1.0f;
-        if (fps >= 35) return 0.55f;
-        return 0.30f;
+        return CONFIG==null || !CONFIG.autoPerformance ? 1f : FrameBudget.scale();
     }
     public static boolean matchesGuiKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyGui == keyCode) || (guiKey != null && guiKey.matchesKey(keyCode, scanCode));
@@ -298,9 +301,6 @@ public class SnowlessClient implements ClientModInitializer {
     }
     public static boolean matchesCrushAuraKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyCrushAura == keyCode) || (crushAuraKey != null && crushAuraKey.matchesKey(keyCode, scanCode));
-    }
-    public static boolean matchesFlexAuraKey(int keyCode, int scanCode) {
-        return (CONFIG != null && CONFIG.keyFlexAura == keyCode) || (flexAuraKey != null && flexAuraKey.matchesKey(keyCode, scanCode));
     }
     public static boolean matchesTargetInvKey(int keyCode, int scanCode) {
         return (CONFIG != null && CONFIG.keyTargetInv == keyCode) || (targetInvKey != null && targetInvKey.matchesKey(keyCode, scanCode));
@@ -318,7 +318,6 @@ public class SnowlessClient implements ClientModInitializer {
         setKey(swapKey, CONFIG.keySwap);
         setKey(zoomKey, CONFIG.keyZoom);
         setKey(crushAuraKey, CONFIG.keyCrushAura);
-        setKey(flexAuraKey, CONFIG.keyFlexAura);
         setKey(targetCdKey, CONFIG.keyTargetCd);
         setKey(targetInvKey, CONFIG.keyTargetInv);
         setKey(advisorKey, CONFIG.keyAdvisor);

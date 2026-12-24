@@ -2,7 +2,6 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,19 +21,17 @@ public abstract class LivingEntityMixin {
     @Inject(method = "jump", at = @At("HEAD"))
     private void snowless$syncJumpYawHead(CallbackInfo ci) {
         this.snowless$fixedJumpYaw = false;
-        boolean useFlex = FlexAuraController.isMotionSyncActive();
-        boolean useCrush = !useFlex
-                && SnowlessClient.CONFIG != null
+        boolean useCrush = SnowlessClient.CONFIG != null
                 && SnowlessClient.CONFIG.crushAuraMoveFix
                 && CrushAuraController.hasActiveSilentYaw();
-        if (!useFlex && !useCrush) return;
+        if (!useCrush) return;
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || (Object) this != client.player) return;
 
         LivingEntity self = (LivingEntity) (Object) this;
         this.snowless$savedJumpYaw = self.getYaw();
-        self.setYaw(useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw());
+        self.setYaw(CrushAuraController.getSilentYaw());
         this.snowless$fixedJumpYaw = true;
     }
 

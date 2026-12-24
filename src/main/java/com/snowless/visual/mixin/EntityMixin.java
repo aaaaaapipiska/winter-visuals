@@ -2,7 +2,6 @@ package com.snowless.visual.mixin;
 
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.ZoomController;
@@ -62,18 +61,16 @@ public abstract class EntityMixin {
     @Inject(method = "updateVelocity", at = @At("HEAD"))
     private void snowless$syncVelocityYaw(float speed, Vec3d movementInput, CallbackInfo ci) {
         this.snowless$swappedVelYaw = false;
-        boolean useFlex = FlexAuraController.isMotionSyncActive();
-        boolean useCrush = !useFlex
-                && SnowlessClient.CONFIG != null
+        boolean useCrush = SnowlessClient.CONFIG != null
                 && SnowlessClient.CONFIG.crushAuraMoveFix
                 && CrushAuraController.hasActiveSilentYaw();
-        if (!useFlex && !useCrush) return;
+        if (!useCrush) return;
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || (Object) this != client.player) return;
 
         this.snowless$savedVelYaw = this.getYaw();
-        this.setYaw(useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw());
+        this.setYaw(CrushAuraController.getSilentYaw());
         this.snowless$swappedVelYaw = true;
     }
 

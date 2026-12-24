@@ -29,15 +29,17 @@ public final class CrowdCulling {
 
     public static void tick(MinecraftClient mc) {
         HIDDEN.clear();
+        SORTED.clear();
         SnowlessConfig c = SnowlessClient.CONFIG;
         if (c == null || mc.world == null || mc.player == null) return;
         if (!c.crowdMode && !c.hideStacked) return;
 
         LivingEntity target = TargetTracker.getTarget(), esp = TargetTracker.getEspTarget();
-        SORTED.clear();
+        double r2 = (double)c.crowdRadius*c.crowdRadius;
         for (AbstractClientPlayerEntity p : mc.world.getPlayers()) {
             if (p == mc.player || p == target || p == esp || p.isRemoved()) continue;
-            SORTED.add(p);
+            if (c.crowdMode && p.squaredDistanceTo(mc.player)>r2) HIDDEN.add(p.getId());
+            else SORTED.add(p);
         }
         if (SORTED.isEmpty()) return;
         double px = mc.player.getX(), py = mc.player.getY(), pz = mc.player.getZ();
@@ -55,14 +57,14 @@ public final class CrowdCulling {
 
         // 2. Только ближайшие N в радиусе
         if (c.crowdMode) {
-            double r2 = (double) c.crowdRadius * c.crowdRadius;
             int shown = 0;
             for (PlayerEntity p : SORTED) {
                 if (HIDDEN.contains(p.getId())) continue;
-                if (shown >= c.crowdMaxPlayers || p.squaredDistanceTo(px, py, pz) > r2) HIDDEN.add(p.getId());
+                if (shown >= c.crowdMaxPlayers) HIDDEN.add(p.getId());
                 else shown++;
             }
         }
+        SORTED.clear();
     }
 
     private static long cellKey(Entity e) {

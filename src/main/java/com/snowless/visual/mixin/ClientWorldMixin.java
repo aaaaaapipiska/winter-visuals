@@ -7,7 +7,6 @@ import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.client.world.ClientWorld;
-import net.minecraft.client.render.DimensionEffects;
 import net.minecraft.util.math.Vec3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -37,17 +36,12 @@ public class ClientWorldMixin {
         if (weather == 3) light *= 0.42f + 0.38f * com.snowless.visual.render.WeatherRenderer.getLightningFlash();
         else if (weather != 0) light *= weather == 1 ? 0.78f : 0.86f;
         if (cfg.stormMood) light = Math.max(0.22f, light * 0.56f);
-        if (cfg.canEditSky() && cfg.getSkyLightScale() != 1f
-                && ((ClientWorld) (Object) this).getDimensionEffects().getSkyType() == DimensionEffects.SkyType.NORMAL) {
-            light = Math.min(1f, light * cfg.getSkyLightScale());
-        }
         if (light != cir.getReturnValue()) cir.setReturnValue(light);
     }
 
     // Ванильное небо (и всё, что берёт от него цвет) получает ту же палитру, что и купол
     @Inject(method = "getSkyColor", at = @At("RETURN"), cancellable = true, require = 0)
     private void snowless$customSkyColor(Vec3d cameraPos, float tickDelta, CallbackInfoReturnable<Integer> cir) {
-        if (CustomSkyRenderer.hasPanorama()) return;
         CustomSkyRenderer.Palette sky = CustomSkyRenderer.palette(tickDelta);
         if (sky != null) cir.setReturnValue(sky.mid());
     }

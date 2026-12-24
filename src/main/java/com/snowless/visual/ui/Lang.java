@@ -31,8 +31,8 @@ public final class Lang {
     public static final String[] TRAIL_MODE_EN = {"Ribbon", "Holograms", "Particles", "Wind"};
     public static final String[] TRAIL_PARTICLE_EN = {"Snowflakes", "Stars", "Flowers"};
     public static final String[] HIT_EFFECT_EN = {"Sparks", "Shockwave", "Swarm", "Frost", "Blood"};
-    public static final String[] PARTICLE_STYLE_EN = {"Jellyfish", "Wisps", "Constellations", "Dandelion"};
-    public static final String[] OPT_PRESET_EN = {"Potato", "Low", "Medium", "Ultra"};
+    public static final String[] PARTICLE_STYLE_EN = {"Snowflakes", "Sunset Petals", "Constellations", "Dandelion", "Hearts"};
+    public static final String[] OPT_PRESET_EN = {"Performance", "Balanced", "Quality", "Ultra", "Custom"};
     public static final String[] IMPACT_PRESET_EN = {"Balanced", "Legit", "Aggressive", "Offline"};
     public static final String[] VANILLA_PARTICLES_EN = {"Off", "Minimal", "All"};
     public static final String[] VISUAL_QUALITY_EN = {"Low", "Medium", "High"};
@@ -40,6 +40,6 @@ public final class Lang {
     public static final String[] SHADER_PRESET_EN = {"Off", "Vibrant PvP", "Warm Sunset", "Frost Ice", "Cinema"};
     public static final String[] HIT_SOUND_EN = {"Off", "Relax Mix", "Relax 1", "Relax 2", "Relax 3", "Relax 4", "Relax 5"};
     public static final String[] WEATHER_MODE_EN = {"Clear", "Rain", "Snow", "Thunder"};
-    public static final String[] SKY_MODE_EN = {"Weather", "Custom", "Northern Lights", "Black Hole",
-            "Arctic Tundra", "Mirror Horizon", "Monochrome Storm", "Azure Day"};
+    public static final String[] SKY_MODE_EN = {"Dynamic", "Alpine", "Silk Sunset", "Starlight"};
+    public static final String[] WATER_EN = {"Soft", "Glacier", "Lagoon"};
 }

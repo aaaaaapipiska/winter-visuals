@@ -56,7 +56,7 @@ final class WardenArea {
                 if (pos.getSquaredDistance(origin)<=100) base.add(pos);
             } else if (pos.getSquaredDistance(origin)<=RADIUS*RADIUS && Math.abs(pos.getY()-origin.getY())<=22) {
                 Chest c=map.computeIfAbsent(pos,k->new Chest(now));
-                if (now-c.seen>40) c.first=now;
+                if (now-c.seen>40) { c.first=now; c.lastTimer=-1000; c.until=0; }
                 c.seen=now;
             }
         }
@@ -86,14 +86,15 @@ final class WardenArea {
                     && w.getChunkManager().isChunkLoaded(pos.getX()>>4,pos.getZ()>>4)
                     && w.getBlockEntity(pos) instanceof ChestBlockEntity) loaded.add(pos);
         }
-        if (!loaded.isEmpty()) for(var e:w.getEntities()) {
+        if (!loaded.isEmpty()) for(var e:w.getOtherEntities(p,p.getBoundingBox().expand(100),
+                entity -> entity instanceof DisplayEntity.TextDisplayEntity || entity.hasCustomName())) {
             if (p.squaredDistanceTo(e)>100*100) continue;
             String name;
             if (e instanceof DisplayEntity.TextDisplayEntity display)
                 name=((WardenDisplayText)(Object)display).snowless$text().getString();
             else if (e.hasCustomName()) name=e.getName().getString();
             else continue;
-            if (name.indexOf(':')<0 && !name.contains("сек")) continue;
+            if (name.isEmpty()) continue;
             int seconds=WardenSignals.seconds(WardenSignals.clean(name));
             if (seconds<0 || seconds>3600) continue;
             // Direct coordinate lookup, independent of the number of remembered chests.
@@ -133,6 +134,7 @@ final class WardenArea {
         }
         BlockPos best=null;
         double score=Double.MAX_VALUE;
+        boolean bestReady=false;
         for (BlockPos pos:loaded) {
             if (blocked.containsKey(pos)) continue;
             Chest c=map.get(pos);
@@ -143,7 +145,9 @@ final class WardenArea {
             if (wait>travel+20) continue;
             // Prefer a confirmed target to an unverified distant chest.
             double cost=Math.max(travel,wait)+(known?0:wait>0?4:45)+Math.abs(pos.getY()-p.getY())*4;
-            if (cost<score) { score=cost;best=pos; }
+            if ((known && !bestReady) || (known==bestReady && cost<score)) {
+                score=cost; best=pos; bestReady=known;
+            }
         }
         return best;
     }
@@ -155,7 +159,7 @@ final class WardenArea {
     }
 
     int ready() { return ready; }
-    int total() { return map.size(); }
+    int total() { return loaded.size(); }
     int next(int now) { return Math.max(0,(soon-now+19)/20); }
 
     // One small cached top-down map. Positive Z points down.

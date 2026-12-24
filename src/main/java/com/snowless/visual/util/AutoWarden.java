@@ -50,7 +50,7 @@ public final class AutoWarden {
     private int transferIndex;
     private ClientWorld currentWorld;
     private String note="";
-    private boolean speed, skipSpeed, sawBar;
+    private boolean speed, skipSpeed, manual;
     private int missing, reserved=-1, lastDrink=-100, supplyAttempts, lastSync=-1, lastUpdate=-100;
     private int trips, deaths, totalLooted, lastEscape, pathAttempts, lastProgress;
     private int lastHandSwap=-100, repeatedSwap, goalSince;
@@ -61,7 +61,7 @@ public final class AutoWarden {
     public static boolean sprinting() { return walking() && run.path.sprint; }
     public static boolean clearVision() {
         return (SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.antiDarkness)
-                || (running() && run.cfg.wardenClear);
+                || (running() && !run.manual && run.cfg.wardenClear);
     }
     public static List<Vec3d> route() {
         return run!=null && run.cfg.wardenRoute && run.path!=null && run.mc.currentScreen==null
@@ -80,6 +80,7 @@ public final class AutoWarden {
 
     public static void death() {
         if (run==null || run.phase==Phase.DEAD) return;
+        if (run.manual) { stop("Смерть · проверь инвентарь"); return; }
         run.change(Phase.DEAD);
         run.deaths++;
         run.retries=0;
@@ -126,14 +127,23 @@ public final class AutoWarden {
     public static boolean walking() { return run!=null && run.path!=null && run.path.forward; }
     public static boolean jumping() { return walking() && run.path.jump; }
     public static String status() {
-        return run==null ? last : run.phase.label+" · "+run.count+"/"+run.cfg.wardenChests+" "+run.note;
+        return run==null ? last : run.manual ? "Подсказки · End — стоп" : run.phase.label+" · "+run.count+"/"+run.cfg.wardenChests+" "+run.note;
     }
 
-    public static String start(MinecraftClient mc) {
+    public static boolean manual() { return run!=null && run.manual; }
+
+    public static String start(MinecraftClient mc,boolean manual) {
+        if (AutoBrewer.running()) return "Сначала останови зельеварку";
         if (running()) return "Уже запущено";
-        if (mc.player==null || mc.world==null || !mc.player.isAlive()) return "Войди на сервер";
+        if (mc.player==null || mc.world==null || mc.getNetworkHandler()==null || !mc.player.isAlive()) return "Войди на сервер";
         AutoWarden bot=new AutoWarden(mc);
         var c=bot.cfg;
+        if (manual) {
+            if (!c.widgetWarden.enabled) return "Включи HUD Автовардена";
+            bot.manual=true;
+            run=bot;
+            return "";
+        }
         if (!WardenSignals.command(c.wardenEvent) || !WardenSignals.command(c.wardenBase)
                 || c.wardenEvent.equalsIgnoreCase(c.wardenBase)) return "Укажи две разные команды с /";
         if (!bot.loot.configured()) return "Выбери добычу";
@@ -173,6 +183,11 @@ public final class AutoWarden {
             return;
         }
         AutoWarden bot=run;
+        if (bot.manual) {
+            if (!mc.player.isAlive()) { death(); return; }
+            if (++bot.now%5==1) bot.guide(mc.player);
+            return;
+        }
         if (bot.using && !mc.player.isUsingItem()) {
             mc.options.useKey.setPressed(false);
             bot.lastDrink=bot.now;
@@ -181,13 +196,29 @@ public final class AutoWarden {
         if (run==bot && bot.now%5==1 && bot.cfg.widgetWarden.enabled) bot.updateHud(mc.player);
     }
 
+    // Passive HUD only. No path, chest search, input, inventory clicks or commands.
+    private void guide(ClientPlayerEntity p) {
+        readCombatBar();
+        int room=0;
+        for (int i=0;i<36;i++) if (p.getInventory().getStack(i).isEmpty()) room++;
+        int invisible=remaining(p);
+        int hp=(int)Math.ceil(p.getHealth());
+        rows=new String[]{
+                WardenSignals.advice(hp,room,invisible,cfg.wardenReserve,now<pvpUntil),
+                "HP  "+hp+"   Свободно  "+room,
+                "Инвиз  "+(invisible==Integer.MAX_VALUE?"∞":clock(invisible))+"   Запас  "+cfg.wardenReserve+" с",
+                "Скорость  "+clock(speedTicks(p)),
+                now<pvpUntil ? "PvP ≈ "+clock(pvpUntil-now+19) : "Нет сигнала PvP",
+                "Управление вручную"};
+    }
+
     public static void message(String text) {
         if (run==null) return;
         String s=WardenSignals.clean(text);
         if (WardenSignals.pvp(s)) {
             int sec=WardenSignals.seconds(s);
             run.pvpUntil=WardenSignals.ended(s) ? run.now :
-                    run.now+20*(sec>0 ? Math.min(300,sec)+1 : 32);
+                    WardenSignals.combatDeadline(run.now,run.pvpUntil,sec);
         }
         if (run.mc.world!=null && run.phase==Phase.LOOT && run.requested>=0 && run.sync<0 &&
                 (s.contains("сундук") || s.contains("открыть")) && WardenSignals.seconds(s)>0) {
@@ -202,13 +233,8 @@ public final class AutoWarden {
             String name=WardenSignals.clean(bar.getName().getString());
             if (!WardenSignals.pvp(name) || WardenSignals.ended(name)) continue;
             int seconds=WardenSignals.seconds(name);
-            pvpUntil=now+Math.clamp(seconds,1,300)*20+5;
-            sawBar=true;
-            return;
-        }
-        if (sawBar) {
-            sawBar=false;
-            pvpUntil=Math.min(now+8,pvpUntil);
+            // A temporarily hidden boss bar must never shorten the last known deadline.
+            pvpUntil=WardenSignals.combatDeadline(now,pvpUntil,seconds);
         }
     }
 
@@ -329,7 +355,6 @@ public final class AutoWarden {
         if (phase==Phase.DEAD) {
             if (now<since+10) return;
             if (mc.currentScreen instanceof DeathScreen) mc.setScreen(null);
-            sawBar=false;
             pvpUntil=0;
             readyAt=now+25;
             center=null;
@@ -349,7 +374,7 @@ public final class AutoWarden {
             return;
         }
         if (now%5==0) readCombatBar();
-        if (phase==Phase.LOOT || (phase==Phase.RETURN && center!=null)) area.observe(w,p,now);
+        if (phase==Phase.LOOT && requested<0) area.observe(w,p,now);
         if (now<readyAt) return;
         if (phase==Phase.LOOT && atBase(p)) {
             center=null;
@@ -389,6 +414,11 @@ public final class AutoWarden {
         if (phase!=Phase.LOOT && !atBase(p)) { stop("Вне базы"); return; }
         if (phase==Phase.LOOT && (remaining(p)<=cfg.wardenReserve*20 || count>=cfg.wardenChests
                 || free(p)<0 || p.getHealth()<=4 || now-lastProgress>2400)) {
+            if (p.currentScreenHandler instanceof GenericContainerScreenHandler h
+                    && ((sync>=0 && h.syncId!=sync) || !h.getCursorStack().isEmpty())) {
+                stop("Проверь открытый контейнер");
+                return;
+            }
             if (sync>=0 && now<nextClick) return;
             if (sync>=0 && !transfer.isEmpty() && p.currentScreenHandler.syncId==sync
                     && !ItemStack.areEqual(transfer,p.currentScreenHandler.getSlot(transferIndex).getStack())) took=true;
@@ -406,6 +436,7 @@ public final class AutoWarden {
             return;
         }
         if (mc.currentScreen!=null || p.currentScreenHandler!=p.playerScreenHandler) return;
+        if (!p.currentScreenHandler.getCursorStack().isEmpty()) { stop("Убери предмет с курсора"); return; }
         if (phase!=Phase.DRINK && !emptyHand(p)) return;
         if (phase==Phase.STORE && !loot.needsStorage(p.getInventory())) {
             loot.snapshot(p.getInventory());
@@ -435,8 +466,9 @@ public final class AutoWarden {
         }
         if (phase==Phase.SUPPLY) {
             boolean wantSpeed=remaining(p)>cfg.wardenReserve*20 && cfg.wardenSpeed && !skipSpeed;
-            if (speed!=wantSpeed) { speed=wantSpeed; resetTarget(); area.clear(); }
+            if (speed!=wantSpeed) { speed=wantSpeed; resetTarget(); area.clear(); since=now; }
             if (buffReady(p)) {
+                if (p.getHealth()<=4) { note="Восстанови здоровье"; return; }
                 if (free(p)<0) { stop("Освободи место в инвентаре"); return; }
                 p.setPitch(p.getPitch()+MathHelper.clamp(6f-p.getPitch(),-12f,12f));
                 if (Math.abs(p.getPitch()-6f)<2) send(false);
@@ -477,9 +509,9 @@ public final class AutoWarden {
         boolean home=phase!=Phase.LOOT;
         if (!home && target!=null && area.delayed(target,now,p.getBlockPos())) resetTarget();
         if (target!=null && path==null) resetTarget();
-        if (now>=nextScan) {
+        if (now>=nextScan && !(home && target!=null)) {
             nextScan=now+(home?12:5);
-            BlockPos candidate=home && target!=null?target:area.nearest(w,p,home?base:center,home,now);
+            BlockPos candidate=area.nearest(w,p,home?base:center,home,now);
             boolean closer=!home && target!=null && candidate!=null && !candidate.equals(target)
                     && now-goalSince>15 && area.available(candidate,p.getBlockPos(),now)
                     && candidate.getSquaredDistance(p.getBlockPos())+25<target.getSquaredDistance(p.getBlockPos())*.6;

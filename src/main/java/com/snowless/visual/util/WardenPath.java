@@ -75,6 +75,10 @@ final class WardenPath {
 
     BlockHitResult sight(Vec3d eye) {
         Vec3d center=goal.toCenterPos();
+        if (world.getBlockState(goal).isOf(Blocks.LEVER)) {
+            center=world.getBlockState(goal).getOutlineShape(world,goal).getBoundingBox().getCenter()
+                    .add(goal.getX(),goal.getY(),goal.getZ());
+        }
         if (eye.squaredDistanceTo(center)>16) return null;
         var hit=world.raycast(new RaycastContext(eye,center,RaycastContext.ShapeType.OUTLINE,
                 RaycastContext.FluidHandling.NONE,player));

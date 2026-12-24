@@ -7,7 +7,6 @@ import com.snowless.visual.config.SnowlessConfig.HudWidgetConfig;
 import com.snowless.visual.util.CombatAdvisor;
 import com.snowless.visual.util.CombatAdvisor.Suggestion;
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.StructureTracker;
@@ -108,7 +107,13 @@ public final class HudRenderer {
         lastNanos = now;
 
         SnowlessConfig cfg = SnowlessClient.CONFIG;
+        if (cfg.frameMonitor && client.currentScreen==null) {
+            String metrics=com.snowless.visual.util.FrameBudget.label();
+            if (!metrics.isEmpty()) context.drawTextWithShadow(client.textRenderer,metrics,
+                    Math.max(2,context.getScaledWindowWidth()-client.textRenderer.getWidth(metrics)-5),5,0xffeeeeee);
+        }
         if (!cfg.hud) return;
+        if (cfg.practiceAim) com.snowless.visual.render.FirstPersonMotion.practice(context, client);
 
         int sw = context.getScaledWindowWidth();
         int sh = context.getScaledWindowHeight();
@@ -301,8 +306,16 @@ public final class HudRenderer {
 
     private static void renderWarden(DrawContext ctx,TextRenderer tr,int accent,float op,boolean preview) {
         drawGlassBox(ctx,0,0,166,80,5.5f,accent,op);
-        GlassUi.drawText(ctx,tr,"Auto Warden",6,5,0xFFF6F6FC,.69f);
+        GlassUi.drawText(ctx,tr,AutoWarden.manual()?"Warden · HUD":"Auto Warden",6,5,0xFFF6F6FC,.69f);
         GlassUi.drawText(ctx,tr,"End · стоп",123,5,0xFFD3D5DC,.57f);
+        if (AutoWarden.manual() && !preview) {
+            float lineY=17;
+            for (String line:AutoWarden.rows()) {
+                GlassUi.drawText(ctx,tr,tr.trimToWidth(line,244),6,lineY,0xFFE1E3ED,.62f);
+                lineY+=10;
+            }
+            return;
+        }
         GlassUi.drawRoundedRect(ctx,109,18,51,51,5,0x66000000);
         for (var dot:AutoWarden.dots()) {
             int x=134+dot.x(), y=43+dot.y();
@@ -447,13 +460,11 @@ public final class HudRenderer {
     private static List<String[]> collectHotkeys(SnowlessConfig cfg, boolean preview) {
         List<String[]> list = new ArrayList<>();
         if (XRayController.isEnabled()) list.add(new String[]{"X-Ray", SnowlessClient.getKeyDisplayName(cfg.keyXray)});
-        if (FlexAuraController.isEnabled()) list.add(new String[]{"FlexAura", SnowlessClient.getKeyDisplayName(cfg.keyFlexAura)});
         if (ImpactModeController.isEnabled()) list.add(new String[]{"Impact Mode", SnowlessClient.getKeyDisplayName(cfg.keyImpact)});
         if (CrushAuraController.isEnabled()) list.add(new String[]{"Crush Aura", SnowlessClient.getKeyDisplayName(cfg.keyCrushAura)});
         if (InspectCamera.isActive()) list.add(new String[]{"Inspect", SnowlessClient.getKeyDisplayName(cfg.keyInspect)});
         if (ZoomController.isActive()) list.add(new String[]{"Zoom", SnowlessClient.getKeyDisplayName(cfg.keyZoom)});
         if (list.isEmpty() && preview) {
-            list.add(new String[]{"FlexAura", SnowlessClient.getKeyDisplayName(cfg.keyFlexAura)});
             list.add(new String[]{"Zoom", SnowlessClient.getKeyDisplayName(cfg.keyZoom)});
         }
         return list;

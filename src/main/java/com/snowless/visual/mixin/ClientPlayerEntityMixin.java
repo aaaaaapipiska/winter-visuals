@@ -1,7 +1,6 @@
 package com.snowless.visual.mixin;
 
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import net.minecraft.client.network.ClientPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,11 +28,9 @@ public class ClientPlayerEntityMixin {
         ClientPlayerEntity self = (ClientPlayerEntity) (Object) this;
         this.snowless$applied = false;
 
-        boolean useFlex = FlexAuraController.hasActiveFocus();
-        boolean useCrush = !useFlex && CrushAuraController.shouldApplySilentRotation();
+        boolean useCrush = CrushAuraController.shouldApplySilentRotation();
 
-        if (!useFlex && !useCrush) {
-            FlexAuraController.alignCameraOnExitIfNeeded(self);
+        if (!useCrush) {
             CrushAuraController.alignCameraOnExitIfNeeded(self);
             this.snowless$sentYaw = self.getYaw();
             this.snowless$sentPitch = self.getPitch();
@@ -42,8 +39,8 @@ public class ClientPlayerEntityMixin {
 
         this.snowless$savedYaw = self.getYaw();
         this.snowless$savedPitch = self.getPitch();
-        this.snowless$sentYaw = useFlex ? FlexAuraController.getFocusYaw() : CrushAuraController.getSilentYaw();
-        this.snowless$sentPitch = useFlex ? FlexAuraController.getFocusPitch() : CrushAuraController.getSilentPitch();
+        this.snowless$sentYaw = CrushAuraController.getSilentYaw();
+        this.snowless$sentPitch = CrushAuraController.getSilentPitch();
 
         self.setYaw(this.snowless$sentYaw);
         self.setPitch(this.snowless$sentPitch);
@@ -58,8 +55,7 @@ public class ClientPlayerEntityMixin {
             self.setPitch(this.snowless$savedPitch);
             this.snowless$applied = false;
         }
-        FlexAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch, self.isSprinting());
         CrushAuraController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
-        ImpactModeController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch, self.isSprinting());
+        ImpactModeController.onMovementPacketSent(this.snowless$sentYaw, this.snowless$sentPitch);
     }
 }

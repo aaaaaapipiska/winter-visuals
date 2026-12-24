@@ -20,14 +20,18 @@ public final class CustomSkyRenderer {
     private static final Palette RAIN = new Palette(0xFF4A5570, 0xFF69799C, 0xFF3B4761);
     private static final Palette SNOW = new Palette(0xFF576586, 0xFF56627A, 0xFF3B4458);
 
+    private static final Palette ALPINE = new Palette(0xFFD8E5EC,0xFF81B1CF,0xFF345985);
+    private static final Palette DUSK = new Palette(0xFFF9B48C,0xFFA07293,0xFF28264C);
+    private static final Palette STARS = new Palette(0xFF485476,0xFF152443,0xFF060B1B);
+
     private CustomSkyRenderer() {}
 
-    public static void preload() { PanoramaSky.load(); }
-    public static void shutdown() { PanoramaSky.close(); }
+    public static void preload() { ShaderSky.load(); }
+    public static void shutdown() { ShaderSky.close(); }
 
     public static boolean isActive() {
         SnowlessConfig cfg = SnowlessClient.CONFIG;
-        if (cfg == null || !cfg.customSky || !PanoramaSky.isReady(cfg.getSkyMode())) return false;
+        if (cfg == null || !cfg.customSky || !ShaderSky.isReady()) return false;
         ClientWorld world = MinecraftClient.getInstance().world;
         return world != null && world.getDimensionEffects().getSkyType() == DimensionEffects.SkyType.NORMAL;
     }
@@ -37,23 +41,17 @@ public final class CustomSkyRenderer {
         return isActive() && cfg.getSkyMode() == SnowlessConfig.SKY_WEATHER && cfg.weatherEnabled ? cfg.getWeatherMode() : 0;
     }
 
-    public static boolean hasPanorama() {
-        return isActive() && SnowlessClient.CONFIG.getSkyMode() >= SnowlessConfig.SKY_AURORA;
-    }
-
-    public static boolean replacesVanillaLayers() {
-        return isActive() && !SnowlessClient.CONFIG.canEditSky();
-    }
+    public static boolean replacesVanillaLayers() { return isActive(); }
 
     public static Palette palette(float tickDelta) {
         if (!isActive()) return null;
         SnowlessConfig cfg = SnowlessClient.CONFIG;
-        if (cfg.getSkyMode() == SnowlessConfig.SKY_WEATHER)
-            return weatherPalette(cfg, MinecraftClient.getInstance().world, tickDelta);
-        if (!cfg.canEditSky()) return null;
-        Palette raw = cfg.skyGradient
-                ? new Palette(cfg.skyGradColor1, cfg.skyGradColor2, cfg.skyGradColor3)
-                : new Palette(cfg.skySolidColor, cfg.skySolidColor, cfg.skySolidColor);
+        Palette raw = switch (cfg.getSkyMode()) {
+            case SnowlessConfig.SKY_ALPINE -> ALPINE;
+            case SnowlessConfig.SKY_DUSK -> DUSK;
+            case SnowlessConfig.SKY_NIGHT -> STARS;
+            default -> weatherPalette(cfg, MinecraftClient.getInstance().world, tickDelta);
+        };
         float light = cfg.getSkyBrightness();
         if (light == 1f) return raw;
         return new Palette(opaque(GlassUi.darken(raw.bot(), light)), opaque(GlassUi.darken(raw.mid(), light)),
@@ -104,10 +102,9 @@ public final class CustomSkyRenderer {
         MinecraftClient client = MinecraftClient.getInstance();
         SnowlessConfig cfg = SnowlessClient.CONFIG;
         int mode = cfg.getSkyMode();
-        Palette colors = mode >= SnowlessConfig.SKY_AURORA ? null
-                : palette(client.getRenderTickCounter().getTickDelta(false));
-        PanoramaSky.draw(mode, colors, weatherSky(), cfg.getWeatherWind(), client.isPaused() ? 0 : cfg.getSkyMotion());
-        return true;
+        float tickDelta=client.getRenderTickCounter().getTickDelta(false);
+        Palette colors=palette(tickDelta);
+        return ShaderSky.draw(mode, colors, weatherSky(), cfg, client.isPaused(), client.world.getSkyAngle(tickDelta));
     }
 
     private static final Logger LOG = LoggerFactory.getLogger("snowless-sky");

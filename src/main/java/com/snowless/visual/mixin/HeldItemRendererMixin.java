@@ -62,6 +62,7 @@ public abstract class HeldItemRendererMixin {
             VertexConsumerProvider consumers, int light, CallbackInfo ci) {
         Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
         snowless$position(matrices, arm, !item.isEmpty());
+        com.snowless.visual.render.FirstPersonMotion.apply(matrices);
     }
 
     @Unique

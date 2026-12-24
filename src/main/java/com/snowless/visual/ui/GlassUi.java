@@ -24,7 +24,7 @@ public final class GlassUi {
     public static final Identifier MENU_FONT_XL = Identifier.of("snowless", "menu_xl");
 
     private static Identifier font = UI_FONT;
-    private static boolean dense = false;
+    private static boolean inMenu;
 
     private GlassUi() {}
 
@@ -32,20 +32,28 @@ public final class GlassUi {
         return UI_FONT.equals(id) || MENU_FONT_S.equals(id) || MENU_FONT_L.equals(id) || MENU_FONT_XL.equals(id);
     }
 
-    /** Меню: подбирает растр под размер буквы на экране и включает плотное начертание. */
+    /** Меню: подбирает растр под размер буквы на экране. */
     public static void beginMenu(float pixelsPerUnit) {
         float em = 9.5f * 0.56f * pixelsPerUnit; // высота буквы типичной подписи меню в пикселях экрана
         font = em < 12.5f ? MENU_FONT_S : em < 21f ? MENU_FONT_L : MENU_FONT_XL;
-        dense = true;
+        inMenu = true;
     }
 
     public static void endMenu() {
         font = UI_FONT;
-        dense = false;
+        inMenu = false;
+    }
+
+    private static Identifier textFont() {
+        if (inMenu) return font;
+        var cfg = com.snowless.visual.SnowlessClient.CONFIG;
+        if (cfg == null || cfg.getHudGlobalScale() >= .75f) return UI_FONT;
+        double pixels = cfg.getHudGlobalScale() * net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaleFactor();
+        return pixels < 1.85 ? MENU_FONT_S : pixels < 2.8 ? MENU_FONT_L : UI_FONT;
     }
 
     public static Text styled(String text) {
-        return Text.literal(text).setStyle(Style.EMPTY.withFont(font));
+        return Text.literal(text).setStyle(Style.EMPTY.withFont(textFont()));
     }
 
     public static void drawText(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale) {
@@ -72,14 +80,6 @@ public final class GlassUi {
         context.getMatrices().scale(scale, scale, 1f);
         context.drawText(tr, styledText, 0, 0, color, shadow);
         context.getMatrices().pop();
-        if (dense && !shadow) {
-            // Плотнее: вторая копия на полпикселя правее — штрихи толще, буквы не тонут в фоне
-            context.getMatrices().push();
-            context.getMatrices().translate(x + pixelX(context) * 0.5f, y, 0f);
-            context.getMatrices().scale(scale, scale, 1f);
-            context.drawText(tr, styledText, 0, 0, color, false);
-            context.getMatrices().pop();
-        }
     }
 
     /** Один физический пиксель экрана в текущих локальных единицах по X (для жирного начертания). */
@@ -95,7 +95,7 @@ public final class GlassUi {
 
     public static float getTextWidth(TextRenderer tr, String text, float scale) {
         if (tr != widthsOwner) { WIDTHS.clear(); widthsOwner = tr; }
-        java.util.HashMap<String, Integer> map = WIDTHS.computeIfAbsent(font, k -> new java.util.HashMap<>());
+        java.util.HashMap<String, Integer> map = WIDTHS.computeIfAbsent(textFont(), k -> new java.util.HashMap<>());
         if (map.size() > 4096) map.clear();
         Integer w = map.get(text);
         if (w == null) { w = tr.getWidth(styled(text)); map.put(text, w); }

@@ -7,7 +7,6 @@ import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
 import com.snowless.visual.render.HitEffectRenderer;
 import com.snowless.visual.util.CrushAuraController;
-import com.snowless.visual.util.FlexAuraController;
 import com.snowless.visual.util.ImpactModeController;
 import com.snowless.visual.util.InspectCamera;
 import com.snowless.visual.util.XRayController;
@@ -39,7 +38,7 @@ import java.util.function.Supplier;
 
 /** Monochrome ClickGUI. Modules stay in a stable two-column order. */
 public class ClickGuiScreen extends Screen {
-    private static Category lastCategory = Category.HUD;
+    private static Category lastCategory = Category.ALL;
     // Раскрытые карточки и посещённые разделы переживают повторное открытие меню
     private static final Set<String> OPEN_CARDS = new HashSet<>();
     private final MenuGlass glass = new MenuGlass();
@@ -49,10 +48,11 @@ public class ClickGuiScreen extends Screen {
     /** Группы, у которых главный переключатель вынесен в шапку карточки. */
     private static final Set<String> MASTER_GROUPS = Set.of(
             "Target ESP", "On Kill", "Trail", "Landing", "Footsteps", "Animation", "View Model", "Outline",
-            "Fog", "Particles", "X-Ray", "Weather", "Local Mist", "Sky", "FlexAura", "Impact Mode", "Crush Aura");
+            "Fog", "Particles", "X-Ray", "Weather", "Local Mist", "Sky", "Water", "Impact Mode", "Crush Aura");
 
     /** Порядок пунктов = порядок в боковой панели; с {@link #STYLE} начинается раздел «Client». */
     private enum Category {
+        ALL("Все", "All", "grid", false),
         HUD("Интерфейс", "HUD", "hud", false),
         COMBAT("Бой", "Combat", "swords", false),
         PLAYER("Игрок", "Player", "user", false),
@@ -170,6 +170,7 @@ public class ClickGuiScreen extends Screen {
         final String ru, en;
         final Category cat;
         final String key;
+        Item shortcut;
         final List<Item> items = new ArrayList<>();
         /** Главный переключатель модуля — рисуется в шапке карточки, в теле не повторяется. */
         Item master;
@@ -221,7 +222,7 @@ public class ClickGuiScreen extends Screen {
     private record View(Group group, List<Item> items) {}
     private record Pal(int accent, int bright, int dark) {}
 
-    private enum HitKind { HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, ACCESSORY, MODEL, BACK }
+    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, ACCESSORY, MODEL, BACK }
 
     /** Кликабельная зона последнего кадра: клики проверяются по тому, что реально было нарисовано. */
     private record Hit(HitKind kind, float x, float y, float w, float h, Group group, Item item, int arg,
@@ -234,8 +235,8 @@ public class ClickGuiScreen extends Screen {
     private static final float HEAD_H = MenuLayout.HEADER;
     private static final float COL_GAP = MenuLayout.GAP;
     private static final float CARD_GAP = MenuLayout.GAP;
-    private static final float CARD_HEAD = 36f;
-    private static final float CARD_R = 7f;
+    private static final float CARD_HEAD = 24f;
+    private static final float CARD_R = 5f;
     private static final float BODY_TOP = 4f;
     private static final float BODY_PAD = 6f;
     private static final float ROW_H = 20f;
@@ -295,7 +296,7 @@ public class ClickGuiScreen extends Screen {
         buildItems();
         buildCosmetics();
         for (Group g : groups) {
-            if (MASTER_GROUPS.contains(g.en)) {
+            if (MASTER_GROUPS.contains(g.en) || g.items.size()==1) {
                 for (Item it : g.items) {
                     if (it.boolGet != null) { g.master = it; break; }
                 }
@@ -309,8 +310,24 @@ public class ClickGuiScreen extends Screen {
             catalog.get(g.cat).add(new View(g, g.items));
             totals[g.cat.ordinal()]++;
         }
+        for (Category category : Category.values()) {
+            if (category != Category.ALL) catalog.get(Category.ALL).addAll(catalog.get(category));
+        }
+        totals[Category.ALL.ordinal()] = catalog.get(Category.ALL).size();
         totals[Category.COSMETICS.ordinal()] = cosmetics.size();
-        for (Group g : groups) g.anim = isOpen(g) ? 1f : 0f;
+        for (Group g : groups) {
+            g.anim = isOpen(g) ? 1f : 0f;
+            if (g.cat == Category.BINDS) continue;
+            for (View keys : catalog.get(Category.BINDS)) {
+                for (Item bind : keys.items()) {
+                    if (bind.kind == Kind.BIND && (bind.en.equals(g.en)
+                            || g.en.equals("X-Ray") && bind.en.startsWith("X-Ray (")
+                            || g.en.equals("Menu") && bind.en.equals("Open Menu"))) {
+                        g.shortcut = bind;
+                    }
+                }
+            }
+        }
     }
 
     private void group(String ru, String en, Category cat) {
@@ -484,6 +501,11 @@ public class ClickGuiScreen extends Screen {
         group("Положение рук", "View Model", Category.HANDS);
         add(Item.toggle("ViewModel (Руки)", "ViewModel (Hands)", Category.HANDS,
                 () -> c.viewModel, v -> { c.viewModel = v; c.save(); }));
+        add(Item.slider("Инерция рук", "Hand Inertia", Category.HANDS,
+                () -> c.handInertia / 100.0, t -> c.handInertia = (int)Math.round(t * 100),
+                () -> c.handInertia + "%"));
+        add(Item.toggle("Тренировка прицела (одиночная)", "Aim practice (singleplayer)", Category.HANDS,
+                () -> c.practiceAim, v -> { c.practiceAim = v; c.save(); }));
         add(Item.action("Позиции рук и предметов", "Hand & Item Positions", Category.HANDS,
                 () -> Lang.tr("Изменить", "Edit"),
                 () -> MinecraftClient.getInstance().setScreen(new HandLayoutScreen(this))));
@@ -625,34 +647,38 @@ public class ClickGuiScreen extends Screen {
         add(Item.slider("Густота тумана", "Mist Density", Category.SKY, c::getMistDensity,
                 t -> c.mistDensity = (float) t, () -> Math.round(c.getMistDensity() * 100) + "%"));
         group("Небо", "Sky", Category.SKY);
-        add(Item.expand("Своё небо", "Custom Sky", Category.SKY,
+        add(Item.expand("Шейдер неба", "Sky Shader", Category.SKY,
                 () -> c.customSky, v -> { c.customSky = v; c.save(); },
                 d -> { c.skyMode = Math.floorMod(c.skyMode + d, SnowlessConfig.SKY_MODE_NAMES.length); c.save(); },
                 c::getSkyModeName, null, null));
-        add(Item.toggle("Градиент неба", "Sky Gradient", Category.SKY,
-                () -> c.skyGradient, v -> { c.skyGradient = v; c.save(); }).when(c::canEditSky));
-        add(Item.expand("Цвет неба", "Sky Color", Category.SKY, null, null, null, null,
-                () -> c.skySolidColor, v -> { c.skySolidColor = v; c.save(); })
-                .when(() -> c.canEditSky() && !c.skyGradient));
-        BooleanSupplier gradient = () -> c.canEditSky() && c.skyGradient;
-        add(Item.expand("Горизонт", "Horizon", Category.SKY, null, null, null, null,
-                () -> c.skyGradColor1, v -> { c.skyGradColor1 = v; c.save(); }).when(gradient));
-        add(Item.expand("Середина", "Middle", Category.SKY, null, null, null, null,
-                () -> c.skyGradColor2, v -> { c.skyGradColor2 = v; c.save(); }).when(gradient));
-        add(Item.expand("Зенит", "Zenith", Category.SKY, null, null, null, null,
-                () -> c.skyGradColor3, v -> { c.skyGradColor3 = v; c.save(); }).when(gradient));
         add(Item.slider("Яркость неба", "Sky Brightness", Category.SKY,
                 () -> (c.getSkyBrightness() - 0.20f) / 1.60f,
                 t -> c.skyBrightness = 0.20f + (float) t * 1.60f,
-                () -> Math.round(c.getSkyBrightness() * 100f) + "%").when(c::canEditSky));
+                () -> Math.round(c.getSkyBrightness() * 100f) + "%").when(() -> c.customSky));
         add(Item.slider("Движение неба", "Sky Motion", Category.SKY,
                 () -> c.getSkyMotion() / 100.0,
                 t -> c.skyMotion = (int) Math.round(t * 100),
-                () -> c.getSkyMotion() + "%").when(() -> c.customSky && !c.canEditSky()));
-        add(Item.slider("Дневной свет", "Skylight", Category.SKY,
-                () -> (c.getSkyLightScale() - 0.20f) / 1.60f,
-                t -> c.skyLightScale = 0.20f + (float) t * 1.60f,
-                () -> Math.round(c.getSkyLightScale() * 100f) + "%").when(c::canEditSky));
+                () -> c.getSkyMotion() + "%").when(() -> c.customSky));
+        add(Item.slider("Облачность", "Cloud Cover", Category.SKY,
+                () -> c.skyClouds, t -> c.skyClouds=(float)t,
+                () -> Math.round(c.skyClouds*100)+"%").when(() -> c.customSky));
+        group("Вода", "Water", Category.SKY);
+        add(Item.expand("Мягкая вода", "Soft Water", Category.SKY,
+                () -> c.softWater, v -> { c.softWater=v; c.save(); },
+                d -> { c.waterStyle=Math.floorMod(c.waterStyle+d,SnowlessConfig.WATER_NAMES.length); c.save(); },
+                c::getWaterName, null, null));
+        add(Item.slider("Прозрачность воды", "Water Transparency", Category.SKY,
+                () -> c.waterTransparency, t -> c.waterTransparency=(float)t,
+                () -> Math.round(c.waterTransparency*100)+"%").when(() -> c.softWater));
+        add(Item.slider("Отражение неба", "Sky Reflection", Category.SKY,
+                () -> c.waterReflection, t -> c.waterReflection=(float)t,
+                () -> Math.round(c.waterReflection*100)+"%").when(() -> c.softWater));
+        add(Item.slider("Скорость волн", "Wave Speed", Category.SKY,
+                () -> c.waveSpeed, t -> c.waveSpeed=(float)t,
+                () -> Math.round(c.waveSpeed*100)+"%").when(() -> c.softWater));
+        add(Item.slider("Сила волн", "Wave Strength", Category.SKY,
+                () -> c.waveStrength, t -> c.waveStrength=(float)t,
+                () -> Math.round(c.waveStrength*100)+"%").when(() -> c.softWater));
         group("Время и свет", "Time & Light", Category.SKY);
         add(Item.expand("Время суток", "Time of Day", Category.SKY, null, null,
                 d -> { c.timeMode = Math.floorMod(c.timeMode + d, SnowlessConfig.TIME_MODE_NAMES.length); c.save(); },
@@ -696,6 +722,9 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Встроенные шейдеры", "Built-in Shaders", Category.GRAPHICS, null, null,
                 d -> { c.videoShaderPreset = Math.floorMod(c.videoShaderPreset + d, SnowlessConfig.SHADER_PRESET_NAMES.length); c.save(); },
                 c::getVideoShaderPresetName, null, null));
+        add(Item.slider("Размытие поворотов", "Turn Blur", Category.GRAPHICS,
+                () -> c.turnBlur / 100.0, t -> c.turnBlur = (int)Math.round(t * 100),
+                () -> c.turnBlur + "%"));
         add(Item.toggle("Виньетка", "Vignette", Category.GRAPHICS, () -> c.videoVignette, v -> { c.videoVignette = v; c.save(); }));
         group("Экран и качество", "Display & Quality", Category.GRAPHICS);
         add(Item.expand("Формат экрана", "Aspect Ratio", Category.GRAPHICS, null, null,
@@ -708,6 +737,12 @@ public class ClickGuiScreen extends Screen {
         group("Производительность", "Performance", Category.GRAPHICS);
         add(Item.expand("Оптимизация FPS", "FPS Preset", Category.GRAPHICS, null, null,
                 d -> c.applyOptimizationPreset(c.optPreset + d), c::getOptPresetName, null, null));
+        add(Item.action("Сохранить свой профиль", "Save custom preset", Category.GRAPHICS,
+                c::getOptPresetName, c::saveCustomPerformance));
+        add(Item.toggle("Автонастройка эффектов", "Adaptive Effects", Category.GRAPHICS,
+                () -> c.autoPerformance, v -> { c.autoPerformance=v; c.save(); }));
+        add(Item.toggle("Время кадра", "Frame Times", Category.GRAPHICS,
+                () -> c.frameMonitor, v -> { c.frameMonitor=v; c.save(); }));
         add(Item.toggle("Скрыть за стенами", "Occlusion Culling", Category.GRAPHICS, () -> c.occlusionCulling, v -> { c.occlusionCulling = v; c.save(); }));
         group("Игроки в толпе", "Crowd (Spawn)", Category.GRAPHICS);
         add(Item.toggle("Только ближайшие игроки", "Nearest Players Only", Category.GRAPHICS, () -> c.crowdMode, v -> { c.crowdMode = v; c.save(); }));
@@ -781,6 +816,10 @@ public class ClickGuiScreen extends Screen {
                 () -> Math.round(c.getAutoTotemHealth()) + " HP"));
         add(Item.toggle("Автобег", "Auto-Sprint", Category.UTILITIES, () -> c.autoSprint, v -> { c.autoSprint = v; c.save(); }));
 
+        group("Автозельеварка", "Auto Alchemist", Category.FUNTIME);
+        add(Item.action("Сила и скорость", "Potion workshop", Category.FUNTIME,
+                () -> com.snowless.visual.util.AutoBrewer.running() ? "Работает" : "Настроить",
+                () -> MinecraftClient.getInstance().setScreen(new BrewerScreen(this))));
         group("Автоварден", "Auto Warden", Category.FUNTIME);
         add(Item.action("Маршрут и добыча", "Route and loot", Category.FUNTIME,
                 () -> com.snowless.visual.util.AutoWarden.running() ? "Работает" : "Настроить",
@@ -796,40 +835,6 @@ public class ClickGuiScreen extends Screen {
                 () -> c.widgetWarden.enabled, v -> { c.widgetWarden.enabled=v; c.save(); }));
 
         // ===== PROGRAMS =====
-        group("FlexAura", "FlexAura", Category.PROGRAMS);
-        add(Item.toggle("FlexAura", "FlexAura", Category.PROGRAMS, FlexAuraController::isEnabled,
-                v -> { if (v != FlexAuraController.isEnabled()) FlexAuraController.toggle(MinecraftClient.getInstance()); }));
-        add(Item.slider("FlexAura: дистанция", "FlexAura: Action Reach", Category.PROGRAMS,
-                () -> (c.getFlexRange() - 2.50f) / 0.50f, t -> c.flexRange = 2.50f + (float) t * 0.50f,
-                () -> String.format(Locale.US, "%.2f", c.getFlexRange())));
-        add(Item.slider("FlexAura: радиус захвата", "FlexAura: Scan Radius", Category.PROGRAMS,
-                () -> (c.getFlexScanRange() - 3.0f) / 3.0f, t -> c.flexScanRange = 3.0f + (float) t * 3.0f,
-                () -> String.format(Locale.US, "%.1f", c.getFlexScanRange())));
-        add(Item.slider("FlexAura: сектор", "FlexAura: Sector FOV", Category.PROGRAMS,
-                () -> (c.getFlexFov() - 30f) / 330f, t -> c.flexFov = 30f + (float) t * 330f,
-                () -> Math.round(c.getFlexFov()) + "°"));
-        add(Item.slider("FlexAura: плавность", "FlexAura: Smoothness", Category.PROGRAMS,
-                () -> (c.getFlexSmooth() - 0.20f) / 0.80f, t -> c.flexSmooth = 0.20f + (float) t * 0.80f,
-                () -> Math.round(c.getFlexSmooth() * 100f) + "%"));
-        add(Item.toggle("FlexAura: умные криты", "FlexAura: Smart Crits", Category.PROGRAMS,
-                () -> c.flexSmartTiming, v -> { c.flexSmartTiming = v; c.save(); }));
-        add(Item.toggle("FlexAura: перекрит (откид.)", "FlexAura: Recrit (Knockback)", Category.PROGRAMS,
-                () -> c.flexRecrit, v -> { c.flexRecrit = v; c.save(); }));
-        add(Item.toggle("FlexAura: сброс спринта (W-tap)", "FlexAura: Sprint Reset (W-tap)", Category.PROGRAMS,
-                () -> c.flexSprintReset, v -> { c.flexSprintReset = v; c.save(); }));
-        add(Item.toggle("FlexAura: авто-прыжок под КД", "FlexAura: Auto-Jump (CD)", Category.PROGRAMS,
-                () -> c.flexAutoJump, v -> { c.flexAutoJump = v; c.save(); }));
-        add(Item.toggle("FlexAura: синхр. движения", "FlexAura: Motion Sync", Category.PROGRAMS,
-                () -> c.flexMotionSync, v -> { c.flexMotionSync = v; c.save(); }));
-        add(Item.toggle("FlexAura: проверка линии", "FlexAura: Line Check", Category.PROGRAMS,
-                () -> c.flexLineCheck, v -> { c.flexLineCheck = v; c.save(); }));
-        add(Item.toggle("FlexAura: фильтр целей", "FlexAura: Entity Filter", Category.PROGRAMS,
-                () -> c.flexEntityFilter, v -> { c.flexEntityFilter = v; c.save(); }));
-        add(Item.toggle("FlexAura: пауза при действии", "FlexAura: Pause on Use", Category.PROGRAMS,
-                () -> c.flexPauseOnUse, v -> { c.flexPauseOnUse = v; c.save(); }));
-        add(Item.toggle("FlexAura: включать мобов", "FlexAura: Include Mobs", Category.PROGRAMS,
-                () -> c.flexTargetMobs, v -> { c.flexTargetMobs = v; c.save(); }));
-
         group("Impact Mode", "Impact Mode", Category.PROGRAMS);
         add(Item.toggle("Impact Mode", "Impact Mode", Category.PROGRAMS, ImpactModeController::isEnabled,
                 v -> { if (v != ImpactModeController.isEnabled()) ImpactModeController.toggle(MinecraftClient.getInstance()); }));
@@ -844,8 +849,6 @@ public class ClickGuiScreen extends Screen {
                 () -> c.impactAutoCrit, v -> { c.impactAutoCrit = v; c.save(); }));
         add(Item.toggle("Impact: перекрит (откид.)", "Impact: Recrit (Knockback)", Category.PROGRAMS,
                 () -> c.impactRecrit, v -> { c.impactRecrit = v; c.save(); }));
-        add(Item.toggle("Impact: сброс спринта (крит)", "Impact: Crit Sprint Reset", Category.PROGRAMS,
-                () -> c.impactSprintReset, v -> { c.impactSprintReset = v; c.save(); }));
         add(Item.slider("Impact: мин. КД крита", "Impact: Min Crit CD", Category.PROGRAMS,
                 () -> (c.getImpactCritMinCd() - 0.90f) / 0.10f,
                 t -> c.impactCritMinCd = 0.90f + (float) t * 0.10f,
@@ -906,7 +909,6 @@ public class ClickGuiScreen extends Screen {
         add(Item.bind("Советник (HUD)", "Advisor (HUD)", Category.BINDS, () -> c.keyAdvisor, k -> { c.keyAdvisor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
 
         group("Программы", "Programs", Category.BINDS);
-        add(Item.bind("FlexAura", "FlexAura", Category.BINDS, () -> c.keyFlexAura, k -> { c.keyFlexAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         add(Item.bind("Impact Mode", "Impact Mode", Category.BINDS, () -> c.keyImpact, k -> { c.keyImpact = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         add(Item.bind("Панель Impact", "Impact Panel", Category.BINDS, () -> c.keyCursor, k -> { c.keyCursor = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
         add(Item.bind("Crush Aura", "Crush Aura", Category.BINDS, () -> c.keyCrushAura, k -> { c.keyCrushAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
@@ -988,12 +990,12 @@ public class ClickGuiScreen extends Screen {
         MinecraftClient mc = MinecraftClient.getInstance();
         MenuLayout layout = MenuLayout.fit(width, height, mc.getWindow().getScaleFactor(),
                 SnowlessClient.CONFIG.menuCamera && mc.world != null && mc.player != null);
-        uiS = layout.scale();
+        uiS = expandedMenu ? Math.min(width*.96f/MenuLayout.WIDTH,height*.94f/MenuLayout.HEIGHT) : layout.scale();
         vw = width / uiS;
         vh = height / uiS;
-        sideLayout = layout.preview();
-        px = sideX = layout.left();
-        py = sideY = layout.top();
+        sideLayout = !expandedMenu && layout.preview();
+        px = sideX = expandedMenu ? (vw-MenuLayout.WIDTH)/2 : layout.left();
+        py = sideY = expandedMenu ? (vh-MenuLayout.HEIGHT)/2 : layout.top();
         pw = MenuLayout.WIDTH;
         ph = sideH = MenuLayout.HEIGHT;
         cx = px + SIDE_W + MenuLayout.INSET;
@@ -1003,10 +1005,19 @@ public class ClickGuiScreen extends Screen {
     }
 
     private float[] searchRect() {
-        return new float[]{cx, py + 6f, cw - 104f, 20f};
+        return new float[]{cx + cw*.34f, py + 7f, cw*.32f, 18f};
     }
 
+    private boolean favoritesOnly;
+    private List<View> favorites;
+    private static final String[] TOOLS = {"sparkle","key","palette","camera","window"};
+
     private List<View> viewsOf(Category cat) {
+        if (favoritesOnly && cat == Category.ALL) {
+            if (favorites == null) favorites = catalog.get(cat).stream()
+                    .filter(v -> SnowlessClient.CONFIG.menuFavorites.contains(v.group().key)).toList();
+            return favorites;
+        }
         return catalog.get(cat);
     }
 
@@ -1051,6 +1062,11 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void selectCategory(Category cat) {
+        if (favoritesOnly) {
+            favoritesOnly = false;
+            scrollY = targetScrollY = 0;
+            hits.clear();
+        }
         if (cat == selected && search.isEmpty()) {
             if (cat == Category.COSMETICS && accessory != null) {
                 browse(null);
@@ -1189,11 +1205,8 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawText(ctx, this.textRenderer, s, x, y, color, scale);
     }
 
-    /** Полужирный: та же строка второй раз со сдвигом на долю пикселя. */
     private void textB(DrawContext ctx, String s, float x, float y, int color, float scale) {
-        GlassUi.drawText(ctx, this.textRenderer, s, x, y, color, scale);
-        // Вторая копия ровно на физический пиксель правее — жирно и без мыла
-        GlassUi.drawText(ctx, this.textRenderer, s, x + GlassUi.pixelX(ctx), y, color, scale);
+        GlassUi.drawText(ctx, textRenderer, s, x, y, color, scale);
     }
 
     private void textC(DrawContext ctx, String s, float centerX, float y, int color, float scale) {
@@ -1393,13 +1406,13 @@ public class ClickGuiScreen extends Screen {
 
     private void renderSidebar(DrawContext ctx, int mx, int my, float ease, float dt, Pal pal, boolean inter) {
         float x = sideX + 8f, w = SIDE_W - 16f, h = MenuLayout.NAV_HEIGHT;
-        GlassUi.drawRoundedHorizontalGradient(ctx,sideX+1,sideY+1,SIDE_W-1,sideH-2,WIN_R,
-                a(0x57000000,ease),a(0x17000000,ease));
-        GlassUi.drawRoundedRect(ctx,sideX+SIDE_W,sideY+1,.55f,sideH-2,0,a(0x21FFFFFF,ease));
+        GlassUi.drawRoundedGradient(ctx,sideX+6,sideY+6,SIDE_W-6,sideH-12,8,
+                a(0x86090909,ease),a(0x67050505,ease));
+        GlassUi.drawRoundedOutline(ctx,sideX+6,sideY+6,SIDE_W-6,sideH-12,8,.55f,a(0x31FFFFFF,ease));
         Icons.glyph(ctx,"snow",x+11,sideY+16,5.5f,a(0xFFFFFFFF,ease),frameTime);
-        textB(ctx,"SNOWLESS",x+22,sideY+11.7f,a(TXT_MAIN,ease),.86f);
-        sectionLabel(ctx, x, sideY + MenuLayout.navTop(0) - 18, w, "grid", "Modules", ease);
-        sectionLabel(ctx, x, sideY + MenuLayout.navTop(FIRST_CLIENT) - 18, w, "gear", "Client", ease);
+        textB(ctx,"Snowless",x+22,sideY+11.7f,a(TXT_MAIN,ease),.86f);
+        sectionLabel(ctx, x, sideY + MenuLayout.navTop(0) - 18, w, Lang.tr("Категории","Categories"), ease);
+        sectionLabel(ctx, x, sideY + MenuLayout.navTop(FIRST_CLIENT) - 18, w, Lang.tr("Настройки","Settings"), ease);
 
         float target = MenuLayout.navTop(selected.ordinal());
         pillY = pillY < 0 ? target : approach(pillY,target,21f,dt);
@@ -1421,24 +1434,33 @@ public class ClickGuiScreen extends Screen {
                 GlassUi.drawRoundedRect(ctx,x,y,w,h,4f,a(0x18FFFFFF,hover*ease));
             int ink = a(GlassUi.lerpColor(0xFFC5C5C5,0xFFFFFFFF,selectedHere ? 1 : hover), ease);
             Icons.glyph(ctx,cat.icon,x+12f,mid,3.35f,ink,frameTime);
-            String count = Integer.toString(totals[i]);
-            float badge = Math.max(10,tw(count,.53f)+5f);
-            float right = x+w-5;
-            text(ctx,fit(cat.title(),.68f,w-badge-27f),x+20,mid-3.3f,ink,.68f);
-            GlassUi.drawRoundedRect(ctx,right-badge,mid-4.5f,badge,9f,3f,a(0x40000000,ease));
-            textC(ctx,count,right-badge*.5f,mid-2.6f,a(selectedHere?TXT_MAIN:TXT_DIM,ease),.53f);
+            float badge=i==0?22:0;
+            text(ctx,fit(cat.title(),.76f,w-badge-22),x+20,mid-3.7f,ink,.76f);
+            if (i==0) {
+                GlassUi.drawRoundedRect(ctx,x+w-21,mid-4,19,8,4,a(0xEFFFFFFF,ease));
+                textC(ctx,Integer.toString(totals[i]),x+w-11,mid-3,a(0xFF171717,ease),.62f);
+            }
         }
+        float bottom=sideY+sideH-20;
+        GlassUi.drawCircle(ctx,x+12,bottom,7,a(0xEEF4F4F4,ease));
+        Icons.glyph(ctx,"user",x+12,bottom,4,a(0xFF202020,ease),0);
+        textB(ctx,fit(username(),.73f,w-26),x+24,bottom-8,a(TXT_MAIN,ease),.73f);
+        text(ctx,"Fabric  1.21.4",x+24,bottom+1,a(TXT_SUB,ease),.62f);
     }
 
-    private void sectionLabel(DrawContext ctx,float x,float y,float w,String icon,String title,float alpha) {
-        GlassUi.drawRoundedHorizontalGradient(ctx,x,y,w,14,4,a(0x19FFFFFF,alpha),a(0x02FFFFFF,alpha));
-        Icons.glyph(ctx,icon,x+7,y+7,3.4f,a(TXT_MAIN,alpha),0);
-        textB(ctx,title,x+15,y+3.4f,a(TXT_MAIN,alpha),.69f);
+    private void sectionLabel(DrawContext ctx,float x,float y,float w,String title,float alpha) {
+        text(ctx,title,x+7,y+6,a(TXT_DIM,alpha),.65f);
     }
+
+    private static boolean expandedMenu;
+    private float toolX(int i) { return cx+cw-21-(TOOLS.length-1-i)*23; }
 
     private void renderHeader(DrawContext ctx, float ease, Pal pal) {
-        GlassUi.drawRoundedHorizontalGradient(ctx, px+1, py+HEAD_H, pw-2, .55f, 0,
-                a(0x16FFFFFF,ease), a(0x30FFFFFF,ease));
+        GlassUi.drawRoundedRect(ctx,cx,py+6,cw,20,6,a(0x69050505,ease));
+        GlassUi.drawRoundedOutline(ctx,cx,py+6,cw,20,6,.5f,a(0x43FFFFFF,ease));
+        Icons.glyph(ctx,selected.icon,cx+11,py+16,4,a(TXT_MAIN,ease),frameTime);
+        String title = !search.isEmpty()?Lang.tr("Поиск","Search"):favoritesOnly?Lang.tr("Избранное","Favorites"):selected.title();
+        textB(ctx,title,cx+22,py+12,a(TXT_MAIN,ease),.78f);
         float[] s = searchRect();
         float x = s[0], y = s[1], w = s[2], h = s[3];
         GlassUi.drawRoundedGradient(ctx,x,y,w,h,6f,a(0x59000000,ease),a(0x21000000,ease));
@@ -1449,16 +1471,26 @@ public class ClickGuiScreen extends Screen {
         String query = empty ? Lang.tr("Поиск...", "Search...") : search + (cursor ? "|" : "");
         text(ctx,fit(query,.68f,w-25f),x+19,y+6.6f,a(empty ? TXT_DIM : TXT_MAIN,ease),.68f);
 
-        float right = px+pw-MenuLayout.INSET;
-        String nick = username();
-        float tx = right-26f;
-        String name = fit(nick,.68f,tx-x-w-5f);
-        textB(ctx,name,tx-tw(name,.68f),y+2.6f,a(TXT_MAIN,ease),.68f);
-        String version = "Fabric  1.21.4";
-        text(ctx,version,tx-tw(version,.51f),y+11.7f,a(TXT_DIM,ease),.51f);
-        GlassUi.drawRoundedGradient(ctx,right-20,y,20,20,8f,a(0x55FFFFFF,ease),a(0x0CFFFFFF,ease));
-        GlassUi.drawRoundedOutline(ctx,right-20,y,20,20,8f,.55f,a(0x66FFFFFF,ease));
-        textBC(ctx,nick.substring(0,1).toUpperCase(Locale.ROOT),right-10,y+5.9f,a(TXT_MAIN,ease),.81f);
+        if (empty) text(ctx,"Tab",x+w-19,y+6,a(TXT_DIM,ease),.6f);
+        if (client.player!=null && client.getNetworkHandler()!=null) {
+            var entry=client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+            if (entry!=null) {
+                String ping=entry.getLatency()+" ms";
+                text(ctx,ping,toolX(0)-7-tw(ping,.62f),py+13,a(TXT_SUB,ease),.62f);
+            }
+        }
+        for (int i=0;i<TOOLS.length;i++) {
+            float left=toolX(i);
+            boolean on=switch(i) {
+                case 0 -> favoritesOnly;
+                case 1 -> selected==Category.BINDS;
+                case 2 -> selected==Category.STYLE;
+                case 3 -> sideLayout;
+                default -> expandedMenu;
+            };
+            GlassUi.drawRoundedRect(ctx,left,py+8,19,16,5,a(on?0x3DFFFFFF:0x10FFFFFF,ease));
+            Icons.glyph(ctx,TOOLS[i],left+9.5f,py+16,3.8f,a(on?TXT_MAIN:TXT_SUB,ease),frameTime);
+        }
     }
 
     private float renderContent(DrawContext ctx, Category cat, boolean searching, float x, float y, float w,
@@ -1473,14 +1505,19 @@ public class ClickGuiScreen extends Screen {
         return h;
     }
 
-    // ---------- Карточки модулей в две колонки ----------
+    // ---------- Карточки модулей в три колонки ----------
 
     private float renderCards(DrawContext ctx, List<View> views, boolean searching, float x, float y0, float w,
                               int mx, int my, boolean inter, float alpha, float dt, boolean upd, Pal pal) {
         float width = MenuLayout.columnWidth(w);
-        float[] heights = {0,0};
+        if (views.isEmpty()) {
+            textC(ctx,Lang.tr("Добавьте карточки в избранное","Mark cards as favorites"),x+w/2,y0+30,a(TXT_SUB,alpha),.8f);
+            return 42;
+        }
+        float[] heights = {0,0,0};
         for (int i=0; i<views.size(); i++) {
-            int col = i & 1;
+            int col = heights[1] < heights[0] ? 1 : 0;
+            if (heights[2] < heights[col]) col = 2;
             float left = x + col*(width+COL_GAP);
             float top = y0 + heights[col];
             View view = views.get(i);
@@ -1492,7 +1529,7 @@ public class ClickGuiScreen extends Screen {
             float gap = body > 0 ? 2f*progress : 0f;
             heights[col] += CARD_HEAD + gap + visible + CARD_GAP;
             if (!onScreen(top,CARD_HEAD + gap + visible)) continue;
-            float appear = upd ? smoothstep(tabAnim*1.6f - Math.min(5,i/2)*.085f) : 1f;
+            float appear = upd ? smoothstep(tabAnim*1.6f - Math.min(5,i/3)*.085f) : 1f;
             float al = alpha*appear;
             drawCard(ctx, view, left, top, width, body > 0, progress, searching,
                     mx, my, inter, al, dt, upd, pal);
@@ -1510,62 +1547,7 @@ public class ClickGuiScreen extends Screen {
                 ctx.disableScissor();
             }
         }
-        return Math.max(0, Math.max(heights[0],heights[1])-CARD_GAP);
-    }
-
-    private static String summary(Group g) {
-        return switch (g.en) {
-            case "General" -> "Layout, widgets and HUD scale";
-            case "Combat HUD" -> "Target gear, cooldowns and tips";
-            case "Health & Hunger" -> "Hearts, hunger and saturation";
-            case "Crosshair & Inventory" -> "Aim marker and inventory layout";
-            case "Target ESP" -> "Highlight style and glow";
-            case "On Kill" -> "Death effects and fragments";
-            case "On Hit" -> "Impact color and intensity";
-            case "Hit Audio" -> "Hit samples and volume";
-            case "Trail" -> "Motion trails and holograms";
-            case "Landing" -> "Ground wave and radius";
-            case "Footsteps" -> "Snow sounds and volume";
-            case "Animation" -> "First-person swing style";
-            case "View Model" -> "Hand position and item scale";
-            case "Hand Material" -> "First-person hand surface";
-            case "Outline" -> "Contour width and gradient";
-            case "Compact Items" -> "Shield and totem size";
-            case "Item Physics" -> "Tumble and settle on the ground";
-            case "Visibility" -> "Caves, water and fire overlays";
-            case "Blocks" -> "Block outlines and spawners";
-            case "Fog" -> "Distance, falloff and color";
-            case "Particles" -> "Particle style and density";
-            case "X-Ray" -> "Ore and dungeon filters";
-            case "Weather" -> "Precipitation, haze and wind";
-            case "Local Mist" -> "Ground-level mist density";
-            case "Sky" -> "Sky presets and gradients";
-            case "Time & Light" -> "Daylight and storm lighting";
-            case "Puddles & Footprints" -> "Wet ground, rain and snow tracks";
-            case "Floor" -> "Gloss, reflections and radius";
-            case "Color Grading" -> "Contrast, exposure and saturation";
-            case "Display & Quality" -> "Aspect ratio, detail and shadows";
-            case "Performance" -> "FPS presets and culling";
-            case "Crowd (Spawn)" -> "Player count and render distance";
-            case "Preset Palettes" -> "Color themes for game effects";
-            case "Menu" -> "Glass tone, clicks and camera";
-            case "Camera" -> "Zoom and character inspection";
-            case "Inventory" -> "Quick move and shulker preview";
-            case "Projectiles" -> "Arrows, potions and pearls";
-            case "Placement" -> "Placement previews and grid";
-            case "Events" -> "Timers, filters and waypoint";
-            case "Fast XP" -> "Look down and hold use";
-            case "Hit Range" -> "Green when a player is in reach";
-            case "Automation" -> "Totem and sprint settings";
-            case "Auto Warden" -> "Route, supplies and overlays";
-            case "FlexAura" -> "Reach, radius and field of view";
-            case "Impact Mode" -> "Presets and quick panel";
-            case "Crush Aura" -> "Field of view and key options";
-            case "Menu & Utilities" -> "Menu, zoom and swap shortcuts";
-            case "Target" -> "Cooldown and inventory keys";
-            case "Programs" -> "Program shortcuts";
-            default -> g.cat.title();
-        };
+        return Math.max(0, Math.max(heights[2],Math.max(heights[0],heights[1]))-CARD_GAP);
     }
 
     private void drawCard(DrawContext ctx, View v, float x, float y, float w, boolean hasBody, float e,
@@ -1583,21 +1565,32 @@ public class ClickGuiScreen extends Screen {
             float u = Math.max(0f,Math.min(1f,(mx-x)/w));
             GlassUi.drawTopHighlight(ctx,x+u*(w-52f),y,52f,5f,a(0x5CFFFFFF,alpha*g.hover));
         }
-        float titleW = w - (g.master == null ? 28 : 38);
-        textB(ctx,fit(g.title(),.73f,titleW),x+8,y+7,a(GlassUi.lerpColor(0xFFE2E2E2,TXT_MAIN,light),alpha),.73f);
-        String detail = searching ? g.cat.title() + "  /  " + (v.items().isEmpty() ? g.title() : v.items().getFirst().label()) : summary(g);
-        text(ctx,fit(detail,.60f,w-28),x+8,y+21,a(GlassUi.lerpColor(TXT_DIM,0xFFE8E8E8,light),alpha),.60f);
-        if (g.master != null) {
-            drawSwitch(ctx,x+w-25,y+6,g.switchAnim,alpha,pal,g.master.shineT);
+        int ink=a(GlassUi.lerpColor(0xFFBBBBBB,TXT_MAIN,light),alpha);
+        Icons.glyph(ctx,g.cat.icon,x+10,y+12,3.8f,ink,frameTime);
+        float star=x+w-32;
+        boolean pinned=SnowlessClient.CONFIG.menuFavorites.contains(g.key);
+        boolean overStar=inter && isInside(mx,my,star-6,y,12,CARD_HEAD);
+        Icons.glyph(ctx,"sparkle",star,y+12,3.6f,a(pinned||overStar?TXT_MAIN:TXT_DIM,alpha),frameTime);
+        float right=star-7;
+        Item item = g.shortcut;
+        if (item != null && item.shown()) {
+            String key=listenBind==item?"...":SnowlessClient.getKeyDisplayName(item.keyGet.getAsInt());
+            float badge=Math.min(36,tw(key,.62f)+9);
+            right-=badge;
+            GlassUi.drawRoundedRect(ctx,right,y+6.5f,badge,11,3,a(0x22FFFFFF,alpha));
+            textC(ctx,fit(key,.62f,badge-4),right+badge/2,y+9,a(TXT_SUB,alpha),.62f);
         }
-        if (hasBody) {
-            drawChevron(ctx,x+w-12,y+(g.master==null?11f:25f),2.35f,e,a(TXT_SUB,alpha));
-        }
+        textB(ctx,fit(g.title(),.81f,right-x-19),x+17,y+8,ink,.81f);
+        if (g.master!=null) drawSwitch(ctx,x+w-23,y+7.5f,g.switchAnim,alpha,pal,g.master.shineT);
+        else if (hasBody) drawChevron(ctx,x+w-14,y+12,2.7f,e,a(TXT_SUB,alpha));
         float clipB = listY0 + viewH;
         if (hasBody || g.master != null)
             addHit(HitKind.HEADER,x,y,w,CARD_HEAD,g,g.master,hasBody ? 1 : 0,0,0,listY0,clipB);
         if (g.master != null)
-            addHit(HitKind.MASTER,x+w-31,y,31f,hasBody ? 20f : CARD_HEAD,g,g.master,0,0,0,listY0,clipB);
+            addHit(HitKind.MASTER,x+w-26,y,26f,CARD_HEAD,g,g.master,0,0,0,listY0,clipB);
+        addHit(HitKind.FAVORITE,star-6,y,12,CARD_HEAD,g,null,0,0,0,listY0,clipB);
+        if (right < star-7)
+            addHit(HitKind.BIND,right,y,star-7-right,CARD_HEAD,g,item,0,0,0,listY0,clipB);
     }
 
     /** Стрелка-индикатор: «›» у свёрнутой карточки плавно сменяется на «⌄» у раскрытой. */
@@ -1936,7 +1929,7 @@ public class ClickGuiScreen extends Screen {
 
         Cosm c = accessory;
         float offset = upd ? scrollY : 0f;
-        y += offset; // Keep the navigation and model list above the scrolling gallery.
+        y += offset; // Keep the back button above the scrolling gallery.
         boolean backHot = inter && isInside(mx,my,x,y,54,20);
         surface(ctx,x,y,54,20,false,backHot ? 1f : 0f,al);
         Icons.glyph(ctx,"chev-l",x+9,y+10,3f,a(TXT_MAIN,al),0);
@@ -1953,26 +1946,7 @@ public class ClickGuiScreen extends Screen {
         }
 
         int active = Math.floorMod(c.get.getAsInt(),n);
-        float leftY = y+26;
-        int perRow = n <= 5 ? n : 4;
-        for (int i=0;i<n;i++) {
-            int columns = Math.min(perRow,n-(i/perRow)*perRow);
-            float width = (w-(columns-1)*TILE_GAP)/columns;
-            float left = x+i%perRow*(width+TILE_GAP), top = leftY+i/perRow*(20+TILE_GAP);
-            if (!onScreen(top,20)) continue;
-            boolean hot = inter && isInside(mx,my,left,top,width,20);
-            surface(ctx,left,top,width,20,i==active,hot ? 1f : c.cellHover[i],al);
-            textC(ctx,fit(c.names[i],.64f,width-8),left+width*.5f,top+6.8f,
-                    a(i==active || hot ? TXT_MAIN : TXT_SUB,al),.64f);
-            galleryHit(HitKind.MODEL,i,left,top,width,20);
-        }
-        float titleY = leftY + ((n+perRow-1)/perRow)*(20+TILE_GAP);
-        String model = Lang.tr("Модель","Model");
-        text(ctx,model,x+2,titleY+5,a(TXT_DIM,al),.58f);
-        String name = fit(c.names[active],.62f,w-54);
-        text(ctx,name,x+w-2-tw(name,.62f),titleY+5,a(TXT_MAIN,al),.62f);
-
-        float clipTop = titleY+16, clipBottom = listY0 + viewH;
+        float clipTop = y+26, clipBottom = listY0 + viewH;
         float gridY = clipTop-offset;
         float width = (w-TILE_GAP*2)/3;
         float height = n > 6 ? 49f : 61f;
@@ -2172,6 +2146,30 @@ public class ClickGuiScreen extends Screen {
         }
         searchFocus = false;
 
+        if (button==0) for (int i=0;i<TOOLS.length;i++) {
+            if (!isInside(mx,my,toolX(i),py+8,19,16)) continue;
+            listenBind=null;
+            switch(i) {
+                case 0 -> {
+                    boolean show=!favoritesOnly;
+                    selectCategory(Category.ALL);
+                    favoritesOnly=show;
+                    scrollY=targetScrollY=0;
+                }
+                case 1 -> selectCategory(Category.BINDS);
+                case 2 -> selectCategory(Category.STYLE);
+                case 3 -> {
+                    var cfg=SnowlessClient.CONFIG;
+                    cfg.menuCamera=expandedMenu || !cfg.menuCamera;
+                    expandedMenu=false;
+                    cfg.save();
+                }
+                case 4 -> expandedMenu=!expandedMenu;
+            }
+            hits.clear();
+            return true;
+        }
+
         Category[] cats = Category.values();
         float navX = sideX + 8f, navW = SIDE_W - 16f;
         if (button == 0) {
@@ -2204,6 +2202,13 @@ public class ClickGuiScreen extends Screen {
             case MODEL -> {
                 if (button != 0 || accessory == null || h.arg() >= accessory.names.length) return;
                 if (h.arg() != accessory.get.getAsInt()) accessory.set.accept(h.arg());
+            }
+            case FAVORITE -> {
+                var cfg = SnowlessClient.CONFIG;
+                favorites=null;
+                if (!cfg.menuFavorites.remove(h.group().key)) cfg.menuFavorites.add(h.group().key);
+                cfg.save();
+                hits.clear();
             }
             case HEADER -> {
                 if (h.arg() == 1) toggleCard(h.group());
@@ -2336,6 +2341,10 @@ public class ClickGuiScreen extends Screen {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) listenBind = null;
             else if (keyCode == GLFW.GLFW_KEY_BACKSPACE || keyCode == GLFW.GLFW_KEY_DELETE) { listenBind.keySet.accept(0); listenBind = null; }
             else { listenBind.keySet.accept(keyCode); listenBind = null; }
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_TAB) {
+            searchFocus=!searchFocus;
             return true;
         }
         if (searchFocus) {

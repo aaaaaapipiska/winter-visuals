@@ -532,6 +532,11 @@ public final class TrailRenderer {
         }
     }
 
+    public static void resetWorld() {
+        lastWorldRef = null;
+        clearAll();
+    }
+
     private static void clearAll() {
         RIBBON.clear();
         WIND_NODES.clear();

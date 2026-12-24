@@ -1,5 +1,7 @@
 package com.snowless.visual.ui;
 
+import com.snowless.visual.render.AmbientShape;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.gui.DrawContext;
@@ -714,42 +716,17 @@ public final class Icons {
                                        float t, float alpha) {
         if (alpha <= 0.01f) return;
         Pen p = new Pen(ctx, cx, cy, s, main, alpha);
-        if (style == 0) { // Медузы: купол пульсирует, щупальца колышутся
-            float c = (float) Math.pow(0.5 + 0.5 * Math.cos(t * 2.4f), 3);
-            float bob = (float) Math.sin(t * 2.4f) * 0.05f;
-            float rx = 0.46f * (1f - 0.15f * c), ry = 0.36f * (0.8f + 0.2f * c), jy = -0.18f + bob;
-            p.color(GlassUi.applyAlpha(main, 0.22f)); p.ellipse(0f, jy, rx * 1.25f, ry * 1.25f, 0f);
-            p.color(GlassUi.applyAlpha(main, 0.55f));
-            int seg = 14;
-            float[] dome = new float[(seg + 1) * 2];
-            for (int i = 0; i <= seg; i++) {
-                double a = Math.PI + Math.PI * i / seg;
-                dome[i * 2] = (float) Math.cos(a) * rx; dome[i * 2 + 1] = jy + (float) Math.sin(a) * ry;
+        if (style==AmbientShape.SNOW || style==AmbientShape.PETALS || style==AmbientShape.HEARTS) {
+            float[] shape=AmbientShape.mesh(style);
+            float angle=style==AmbientShape.HEARTS ? .18f*(float)Math.sin(t) : t*.45f;
+            float scale=style==AmbientShape.HEARTS ? .63f+.05f*(float)Math.sin(t*3) : .74f;
+            float cs=scale*(float)Math.cos(angle),sn=scale*(float)Math.sin(angle);
+            int tint=AmbientShape.tint(style,main,.46f);
+            for (int i=0;i<shape.length;i+=6) {
+                float a=shape[i], b=shape[i+1], d=shape[i+2], e=shape[i+3], f=shape[i+4], g=shape[i+5];
+                p.color(GlassUi.lerpColor(tint,0xffffffff,.2f+.17f*g));
+                p.tri(a*cs-b*sn,-a*sn-b*cs,d*cs-e*sn,-d*sn-e*cs,f*cs-g*sn,-f*sn-g*cs);
             }
-            p.polyline(0.07f, false, dome);
-            p.color(GlassUi.applyAlpha(light, 0.9f)); p.line(-rx, jy, rx, jy, 0.06f);
-            for (int k = 0; k < 5; k++) {
-                float x0 = -rx * 0.8f + k * rx * 0.4f;
-                float[] tl = new float[14];
-                for (int j = 0; j < 7; j++) {
-                    float s2 = j / 6f;
-                    tl[j * 2] = x0 + (float) Math.sin(t * 2.2f - s2 * 4.5f + k * 1.7f) * 0.09f * s2;
-                    tl[j * 2 + 1] = jy + s2 * (0.85f - 0.15f * c);
-                }
-                p.color(GlassUi.applyAlpha(main, 0.8f)); p.taper(tl, 0.05f, 0.01f, 1f, 0f);
-            }
-        } else if (style == 1) { // Духи: огонёк по петле со шлейфом
-            int n = 18;
-            float[] tr = new float[n * 2];
-            for (int k = 0; k < n; k++) {
-                float tt = t * 1.4f - k * 0.09f;
-                tr[k * 2] = (float) (Math.sin(tt) * 0.62f);
-                tr[k * 2 + 1] = (float) (Math.sin(tt * 2f) * 0.38f);
-            }
-            p.color(GlassUi.applyAlpha(main, 0.75f)); p.taper(tr, 0.16f, 0f, 1f, 0f);
-            p.color(GlassUi.applyAlpha(light, 0.9f)); p.taper(tr, 0.06f, 0f, 1f, 0f);
-            p.color(GlassUi.applyAlpha(main, 0.25f)); p.disc(tr[0], tr[1], 0.26f);
-            p.color(GlassUi.applyAlpha(0xFFFFFFFF, 1f)); p.disc(tr[0], tr[1], 0.07f);
         } else if (style == 2) { // Созвездия: линии прочерчиваются между звёздами
             float[][] st = {{-0.62f, 0.35f}, {-0.25f, -0.05f}, {0.12f, 0.12f}, {0.42f, -0.38f}, {0.66f, 0.05f}, {0.05f, 0.58f}};
             int[][] ln = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {2, 5}};

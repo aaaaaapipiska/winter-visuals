@@ -147,6 +147,7 @@ public final class LocalMistRenderer {
                 (e.hasStatusEffect(StatusEffects.BLINDNESS) || e.hasStatusEffect(StatusEffects.DARKNESS))) return;
         var mc = MinecraftClient.getInstance();
         var fb = mc.getFramebuffer();
+        if (!WorldTarget.active(fb)) return;
         if (fb.textureWidth <= 0 || fb.textureHeight <= 0 || fb.getDepthAttachment() <= 0) return;
         long now = System.nanoTime();
         if (last != 0 && !mc.isPaused()) drift += Math.min(0.1, (now-last)*1e-9) * cfg.getWeatherWind() * 1.4;

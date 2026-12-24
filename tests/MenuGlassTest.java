@@ -23,7 +23,9 @@ public class MenuGlassTest {
                 }
             }
         }
-        check(MenuLayout.navTop(12)+MenuLayout.NAV_HEIGHT <= MenuLayout.HEIGHT-8,"last category");
+        check(MenuLayout.navTop(13)+MenuLayout.NAV_HEIGHT <= MenuLayout.HEIGHT-30,"profile clearance");
+        float content=MenuLayout.WIDTH-MenuLayout.SIDEBAR-2*MenuLayout.INSET;
+        check(Math.abs(3*MenuLayout.columnWidth(content)+2*MenuLayout.GAP-content)<.001f,"three columns");
         float[] mesh = MenuMesh.VERTICES;
         double area = 0;
         int n = MenuMesh.STRIDE;
