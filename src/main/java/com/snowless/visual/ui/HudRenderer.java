@@ -216,24 +216,64 @@ public final class HudRenderer {
         ctx.getMatrices().pop();
     }
 
+    static void startPreview() {
+        useLiquid=SnowlessClient.CONFIG.hudLiquidGlass;
+        if (useLiquid) liquid.beginHud();
+    }
+    static void endPreview() { useLiquid=false; }
+
+    private static int columns=1;
+    private static boolean vertical() { return GlassUi.widget.layout==2; }
+    private static boolean horizontal() { return GlassUi.widget.layout==1; }
+
+    private static void row(DrawContext ctx,int i,float w,float pitch) {
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(i%columns*w,(i/columns-i)*pitch,0);
+    }
+
+    private static int lastCombat=-100;
+    private static net.minecraft.client.network.ClientPlayerEntity combatPlayer;
+
     public static float[] drawWidget(DrawContext ctx, TextRenderer tr, MinecraftClient client,
                                      int id, int sw, int sh, float dt, boolean preview) {
         SnowlessConfig cfg = SnowlessClient.CONFIG;
         HudWidgetConfig wc = getWidgetConfig(id);
-        float totalScale = wc.getScale() * cfg.getHudGlobalScale();
+        var player=client.player;
+        if (player==null) return null;
+        if (combatPlayer!=player) { combatPlayer=player; lastCombat=-100; }
+        if (player.hurtTime>0 || (player.getLastAttackTime()>0 && player.age-player.getLastAttackTime()<10))
+            lastCombat=player.age;
+        if (!preview && ((wc.condition==1 && player.age-lastCombat>100)
+                || (wc.condition==2 && player.getVelocity().lengthSquared()<.0004))) return null;
+        GlassUi.widget=wc;
+        ctx.getMatrices().push();
+        try {
         float[] baseSize = measureBaseSize(tr, client, id, preview);
         if (baseSize == null) return null;
-
-        float scaledW = baseSize[0] * totalScale;
-        float scaledH = baseSize[1] * totalScale;
-        float x = wc.getXPct() * Math.max(1f, sw - scaledW);
-        float y = wc.getYPct() * Math.max(1f, sh - scaledH);
-
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(x, y, 0f);
-        ctx.getMatrices().scale(totalScale, totalScale, 1f);
-
-        int rgb = GlassUi.glassAccent(wc.color);
+        columns=1;
+        float pitch=switch(id) {
+            case WIDGET_HOTKEYS,WIDGET_POTIONS -> 11.5f;
+            case WIDGET_COOLDOWNS -> 13.5f;
+            case WIDGET_TARGET_CD -> 14;
+            default -> 0;
+        };
+        if (horizontal() && pitch>0) {
+            int rows=Math.max(1,Math.round((baseSize[1]-19)/pitch));
+            columns=Math.min(rows,3);
+            baseSize[0]*=columns;
+            baseSize[1]=19+((rows+columns-1)/columns)*pitch;
+        }
+        float angle=(float)Math.toRadians(wc.rotation);
+        float co=Math.abs((float)Math.cos(angle)), si=Math.abs((float)Math.sin(angle));
+        float bw=baseSize[0]*co+baseSize[1]*si, bh=baseSize[0]*si+baseSize[1]*co;
+        float totalScale=Math.min(wc.getScale()*cfg.getHudGlobalScale(),Math.min(sw/bw,sh/bh));
+        float scaledW=bw*totalScale, scaledH=bh*totalScale;
+        float x=wc.getXPct()*(sw-scaledW), y=wc.getYPct()*(sh-scaledH);
+        ctx.getMatrices().translate(x+scaledW/2,y+scaledH/2,0);
+        ctx.getMatrices().multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotation(angle));
+        ctx.getMatrices().scale(totalScale,totalScale,1f);
+        ctx.getMatrices().translate(-baseSize[0]/2+wc.offsetX,-baseSize[1]/2+wc.offsetY,0);
+        int rgb=wc.iconColor==0 ? wc.getRgb() : wc.iconColor&0xffffff;
         float op = wc.getOpacity();
 
         switch (id) {
@@ -248,8 +288,11 @@ public final class HudRenderer {
             default -> renderTargetLocal(ctx, tr, client, dt, rgb, op, preview);
         }
 
-        ctx.getMatrices().pop();
         return new float[]{x, y, scaledW, scaledH};
+        } finally {
+            ctx.getMatrices().pop();
+            GlassUi.widget=null;
+        }
     }
 
     private static float[] measureBaseSize(TextRenderer tr, MinecraftClient client, int id, boolean preview) {
@@ -259,7 +302,7 @@ public final class HudRenderer {
                 if (nick.length() > 12) nick = nick.substring(0, 12);
                 String line1 = nick + "  •  " + client.getCurrentFps() + " fps  •  " + LocalTime.now().format(TIME_FMT);
                 float w1 = GlassUi.getTextWidth(tr, line1, 0.66f) + 26f;
-                yield new float[]{Math.max(122f, w1), 32.5f};
+                yield new float[]{horizontal()?w1+126:Math.max(122f, w1), horizontal()?16f:32.5f};
             }
             case WIDGET_HOTKEYS -> {
                 int rows = collectHotkeys(SnowlessClient.CONFIG, preview).size();
@@ -281,10 +324,10 @@ public final class HudRenderer {
                         : ((CombatAdvisor.getHealSuggestion() != null ? 1 : 0)
                         + (CombatAdvisor.getSwapSuggestion() != null ? 1 : 0));
                 if (!preview && !CombatAdvisor.hasAnySuggestion() && advisorAlpha <= 0.02f) yield null;
-                yield new float[]{106f, count == 0 ? 17f : 46f};
+                yield new float[]{106f, count == 0 ? 17f : vertical() && count==2 ? 76f : 46f};
             }
-            case WIDGET_PHANTOM -> new float[]{81f,27f};
-            case WIDGET_WARDEN -> new float[]{166f,80f};
+            case WIDGET_PHANTOM -> vertical()?new float[]{27,81}:new float[]{81,27};
+            case WIDGET_WARDEN -> vertical()?new float[]{166,131}:new float[]{166,80};
             case WIDGET_TARGET_CD -> {
                 int rows = preview ? 3 : TargetIntelTracker.getActiveCooldowns(TargetIntelTracker.getInspectTarget()).size();
                 if (rows == 0) yield null;
@@ -295,7 +338,7 @@ public final class HudRenderer {
                 if (!preview && active == null && (lastTarget == null || targetAlpha <= 0.01f)) yield null;
                 LivingEntity ref = preview ? client.player : (active != null ? active : lastTarget);
                 boolean armorRow = SnowlessClient.CONFIG.targetHudArmorPct && (preview || TargetIntelTracker.hasAnyArmor(ref));
-                yield new float[]{138f, armorRow ? 48f : 36f};
+                yield new float[]{138f, (armorRow ? 48f : 36f)+(vertical()?28:0)};
             }
         };
     }
@@ -303,13 +346,16 @@ public final class HudRenderer {
     // ==================== ВИДЖЕТ КД ПРЕДМЕТОВ ТАРГЕТА ====================
     private static void renderPhantom(DrawContext ctx, TextRenderer tr, MinecraftClient client) {
         if (client.player == null) return;
+        if (GlassUi.widget.material!=3)
+            drawGlassBox(ctx,0,0,vertical()?27:81,vertical()?81:27,4,GlassUi.widget.getRgb(),GlassUi.widget.getOpacity());
         var inv = client.player.getInventory();
         ctx.getMatrices().push();
         ctx.getMatrices().scale(.5f, .5f, 1f);
         for (int i = 0; i < 27; i++) {
             ItemStack stack = inv.getStack(9 + i);
             if (stack.isEmpty()) continue;
-            int x = i % 9 * 18 + 1, y = i / 9 * 18 + 1;
+            int cols=vertical()?3:9;
+            int x = i % cols * 18 + 1, y = i / cols * 18 + 1;
             ctx.drawItem(stack, x, y);
             ctx.drawStackOverlay(tr, stack, x, y);
         }
@@ -320,7 +366,7 @@ public final class HudRenderer {
             "Готово  4/28   КД  0:07", "Инвиз  5:32", "Рейсы 1   Лут 7   Смерти 0"};
 
     private static void renderWarden(DrawContext ctx,TextRenderer tr,int accent,float op,boolean preview) {
-        drawGlassBox(ctx,0,0,166,80,5.5f,accent,op);
+        drawGlassBox(ctx,0,0,166,vertical()?131:80,5.5f,accent,op);
         GlassUi.drawText(ctx,tr,AutoWarden.manual()?"Warden · HUD":"Auto Warden",6,5,0xFFF6F6FC,.69f);
         GlassUi.drawText(ctx,tr,"End · стоп",123,5,0xFFD3D5DC,.57f);
         if (AutoWarden.manual() && !preview) {
@@ -331,6 +377,8 @@ public final class HudRenderer {
             }
             return;
         }
+        ctx.getMatrices().push();
+        if (vertical()) ctx.getMatrices().translate(-52,55,0);
         GlassUi.drawRoundedRect(ctx,109,18,51,51,5,0x66000000);
         for (var dot:AutoWarden.dots()) {
             int x=134+dot.x(), y=43+dot.y();
@@ -338,6 +386,7 @@ public final class HudRenderer {
         }
         GlassUi.drawCircle(ctx,134,43,2,0xFF000000|GlassUi.brighten(accent,.55f));
         GlassUi.drawText(ctx,tr,"N",132,19,0xFFD3D5DC,.48f);
+        ctx.getMatrices().pop();
         float y=17;
         for (String line:preview?WARDEN_PREVIEW:AutoWarden.rows()) {
             GlassUi.drawText(ctx,tr,tr.trimToWidth(line,168),6,y,0xFFE1E3ED,.59f);
@@ -365,13 +414,16 @@ public final class HudRenderer {
         float h = 15.0f + rows * 14.0f + 4.0f;
         long now = System.currentTimeMillis();
 
-        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        float step=w==116?14f:w==108?13.5f:11.5f;
+        if (columns>1) h=19+(float)Math.ceil(Math.round((h-19)/step)/(double)columns)*step;
+        drawGlassBox(ctx, 0f, 0f, w*columns, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.4f, 1.9f, 0xFF000000 | bright);
         GlassUi.drawText(ctx, tr, Lang.tr("КД таргета", "Target CD"), 13f, 4.7f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14.5f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 17.0f;
         for (int i = 0; i < rows; i++) {
+            row(ctx,i,w,14.0f);
             CooldownEntry cd = list.get(i);
             float prog = preview ? (0.75f - i * 0.20f) : cd.getProgress(now);
             float sec = preview ? (44.0f - i * 16.5f) : cd.getRemainingSeconds(now);
@@ -391,6 +443,7 @@ public final class HudRenderer {
             float bw = w - 25f;
             GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, bw, 1.7f, 0.85f, 0x44202022);
             GlassUi.drawRoundedRect(ctx, 19.0f, ry + 10.8f, Math.max(2f, bw * prog), 1.7f, 0.85f, 0xEE000000 | cRgb);
+            ctx.getMatrices().pop();
             ry += 14.0f;
         }
     }
@@ -415,17 +468,17 @@ public final class HudRenderer {
         float ease = GlassUi.easeOutCubic(advisorAlpha);
         int count = (heal != null ? 1 : 0) + (swap != null ? 1 : 0);
         float cardW = 106f;
-        drawGlassBox(ctx, 0f, 0f, cardW, count == 0 ? 17f : 46f, 6f, accent, op * ease);
+        drawGlassBox(ctx, 0f, 0f, cardW, count == 0 ? 17f : vertical() && count==2 ? 76f : 46f, 6f, accent, op * ease);
         if (cue == null) cue = Lang.tr("Свап во вторую руку", "Swap offhand");
         float scale = Math.min(0.65f, 96f / Math.max(1f, GlassUi.getTextWidth(tr, cue, 1f)));
         float labelW = GlassUi.getTextWidth(tr, cue, scale);
         GlassUi.drawText(ctx, tr, cue, (cardW - labelW) / 2f, 5f, GlassUi.applyAlpha(0xFFF6F7FC, ease), scale);
-        float cx = count == 2 ? 18.5f : 37f;
+        float cx = count == 2 && !vertical() ? 18.5f : 37f;
         if (heal != null) {
             drawAdvisorSlot(ctx, tr, cx, 16f, heal, ease);
-            cx += 37f;
+            if (!vertical()) cx += 37f;
         }
-        if (swap != null) drawAdvisorSlot(ctx, tr, cx, 16f, swap, ease);
+        if (swap != null) drawAdvisorSlot(ctx, tr, cx, vertical() && count==2 ? 46f:16f, swap, ease);
     }
 
     private static void drawAdvisorSlot(DrawContext ctx, TextRenderer tr, float x, float y, Suggestion s, float ease) {
@@ -468,6 +521,7 @@ public final class HudRenderer {
         }
         String line2 = px + " " + py + " " + pz + "   •   " + ping + " ms";
         float w2 = GlassUi.getTextWidth(tr, line2, 0.62f) + 16f;
+        if (horizontal()) ctx.getMatrices().translate(w1+4,-18,0);
         drawGlassBox(ctx, 0f, 19f, w2, 13.5f, 4.5f, accent, op * 0.9f);
         GlassUi.drawText(ctx, tr, line2, 8f, 23.1f, 0xFFC2C2C4, 0.62f);
     }
@@ -491,17 +545,21 @@ public final class HudRenderer {
         int bright = GlassUi.brighten(accent, 0.34f);
         float w = 104f, h = 14.5f + active.size() * 11.5f + 4.5f;
 
-        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        float step=w==116?14f:w==108?13.5f:11.5f;
+        if (columns>1) h=19+(float)Math.ceil(Math.round((h-19)/step)/(double)columns)*step;
+        drawGlassBox(ctx, 0f, 0f, w*columns, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
         GlassUi.drawText(ctx, tr, "Hotkeys", 13f, 4.5f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 17f;
         for (String[] pair : active) {
+            row(ctx,Math.round((ry-17)/11.5f),w,11.5f);
             GlassUi.drawText(ctx, tr, pair[0], 6.5f, ry + 1.5f, 0xFFDBDBDD, 0.60f);
             String tag = "[" + pair[1] + "]";
             float kw = GlassUi.getTextWidth(tr, tag, 0.58f);
             GlassUi.drawText(ctx, tr, tag, w - kw - 6.5f, ry + 1.7f, 0xFF000000 | bright, 0.58f);
+            ctx.getMatrices().pop();
             ry += 11.5f;
         }
     }
@@ -547,13 +605,16 @@ public final class HudRenderer {
 
         int bright = GlassUi.brighten(accent, 0.34f);
         float w = 108f, h = 14.5f + stacks.size() * 13.5f + 4f;
-        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        float step=w==116?14f:w==108?13.5f:11.5f;
+        if (columns>1) h=19+(float)Math.ceil(Math.round((h-19)/step)/(double)columns)*step;
+        drawGlassBox(ctx, 0f, 0f, w*columns, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
         GlassUi.drawText(ctx, tr, "Cooldowns", 13f, 4.5f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
 
         float ry = 16.5f;
         for (int i = 0; i < stacks.size(); i++) {
+            row(ctx,i,w,13.5f);
             ItemStack st = stacks.get(i);
             float p = progs.get(i);
             ctx.getMatrices().push();
@@ -570,6 +631,7 @@ public final class HudRenderer {
             float bw = w - 24f;
             GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, bw, 1.6f, 0.8f, 0x44202022);
             GlassUi.drawRoundedRect(ctx, 18.5f, ry + 10.6f, Math.max(2f, bw * p), 1.6f, 0.8f, 0xEE000000 | bright);
+            ctx.getMatrices().pop();
             ry += 13.5f;
         }
     }
@@ -582,7 +644,9 @@ public final class HudRenderer {
         int rows = fake ? 2 : list.size();
         int bright = GlassUi.brighten(accent, 0.34f);
         float w = 114f, h = 14.5f + rows * 11.5f + 4.5f;
-        drawGlassBox(ctx, 0f, 0f, w, h, 5.5f, accent, op);
+        float step=w==116?14f:w==108?13.5f:11.5f;
+        if (columns>1) h=19+(float)Math.ceil(Math.round((h-19)/step)/(double)columns)*step;
+        drawGlassBox(ctx, 0f, 0f, w*columns, h, 5.5f, accent, op);
         GlassUi.drawCircle(ctx, 7.5f, 7.2f, 1.9f, 0xFF000000 | bright);
         GlassUi.drawText(ctx, tr, Lang.tr("Зелья", "Active potions"), 13f, 4.5f, 0xFFF5F5F7, 0.64f);
         GlassUi.drawRoundedHorizontalGradient(ctx, 5f, 14f, w - 10f, 0.6f, 0f, 0x26FFFFFF, 0x05FFFFFF);
@@ -605,9 +669,11 @@ public final class HudRenderer {
     }
 
     private static void drawPotionRow(DrawContext ctx, TextRenderer tr, float w, float ry, int dotCol, String lbl, String dur, boolean low) {
+        row(ctx,Math.round((ry-17)/11.5f),w,11.5f);
         GlassUi.drawCircle(ctx, 7.5f, ry + 4.4f, 1.8f, dotCol);
         GlassUi.drawText(ctx, tr, lbl, 12.5f, ry + 1.5f, 0xFFE8E8EA, 0.59f);
         GlassUi.drawText(ctx, tr, dur, w - GlassUi.getTextWidth(tr, dur, 0.58f) - 6f, ry + 1.7f, low ? 0xFFFF5566 : 0xFFA9A9AB, 0.58f);
+        ctx.getMatrices().pop();
     }
 
     // ==================== TARGET HUD + ПРОЧНОСТЬ БРОНИ В ПРОЦЕНТАХ ====================
@@ -672,10 +738,10 @@ public final class HudRenderer {
         float cardW = 138f;
         float cardH = showArmor ? 48f : 36f;
 
-        drawGlassBox(ctx, 0f, 0f, cardW, cardH, 7.5f, accent, op * ease);
+        drawGlassBox(ctx, 0f, 0f, cardW, cardH+(vertical()?28:0), 7.5f, accent, op * ease);
 
         int headSize = 24;
-        float headX = 6f, headY = 6f;
+        float headX = vertical()?57f:6f, headY = 6f;
         GlassUi.drawRoundedRect(ctx, headX - 1f, headY - 1f, headSize + 2f, headSize + 2f, 4f, GlassUi.applyAlpha(0xFF19191B, ease));
 
         String rawName = shown.getName().getString();
@@ -693,7 +759,8 @@ public final class HudRenderer {
                     GlassUi.applyAlpha(0xFFFFFFFF, ease), 1f);
         }
 
-        float infoX = headX + headSize + 7f;
+        if (vertical()) ctx.getMatrices().translate(0,28,0);
+        float infoX = vertical()?7f:headX+headSize+7f;
         float barW = cardW - infoX - 7.5f;
         GlassUi.drawText(ctx, tr, rawName, infoX, 6.0f, GlassUi.applyAlpha(0xFFF9F9FB, ease), 0.74f);
         String dist = preview ? "2.4m" : String.format(Locale.US, "%.1fm", client.player.distanceTo(shown));
@@ -772,11 +839,25 @@ public final class HudRenderer {
         }
     }
 
-    private static void drawGlassBox(DrawContext ctx, float x, float y, float w, float h, float r, int accent, float opacity) {
+    private static void drawGlassBox(DrawContext ctx,float x,float y,float w,float h,float r,int accent,float opacity) {
+        var wc=GlassUi.widget;
+        if (wc!=null) {
+            if (wc.material==3) return;
+            x-=wc.offsetX;
+            y-=wc.offsetY;
+        }
+        if (wc==null || wc.material==0) glass(ctx,x,y,w,h,r,accent,opacity);
+        if (wc==null) return;
+        int fill=wc.material==2 ? 0xff000000 : wc.background!=0 ? wc.background : wc.material==1 ? 0xff252830 : 0;
+        if (fill!=0) GlassUi.drawRoundedRect(ctx,x,y,w,h,r,GlassUi.applyAlpha(fill,wc.material==2 ? 1f:opacity));
+        if (wc.border!=0) GlassUi.drawRoundedOutline(ctx,x,y,w,h,r,.8f,GlassUi.applyAlpha(wc.border,opacity));
+    }
+
+    private static void glass(DrawContext ctx, float x, float y, float w, float h, float r, int accent, float opacity) {
         float op = Math.max(0.12f, Math.min(1f, opacity));
         float cut = Math.min(5f, h * 0.28f);
         boolean drawn=false;
-        if (useLiquid && h>0 && w>0) {
+        if (useLiquid && (GlassUi.widget==null || GlassUi.widget.rotation==0) && h>0 && w>0) {
             var m=ctx.getMatrices().peek().getPositionMatrix();
             float sw=ctx.getScaledWindowWidth(), sh=ctx.getScaledWindowHeight();
             ctx.draw();

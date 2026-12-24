@@ -36,6 +36,7 @@ public final class GlassUi {
     public static void beginMenu(float pixelsPerUnit) {
         float em = 9.5f * 0.56f * pixelsPerUnit; // высота буквы типичной подписи меню в пикселях экрана
         font = em < 12.5f ? MENU_FONT_S : em < 21f ? MENU_FONT_L : MENU_FONT_XL;
+        MenuTypeface.setDensity(pixelsPerUnit);
         inMenu = true;
     }
 
@@ -44,7 +45,12 @@ public final class GlassUi {
         inMenu = false;
     }
 
+    static com.snowless.visual.config.SnowlessConfig.HudWidgetConfig widget;
+    private static final Identifier[] HUD_FONTS={UI_FONT,Identifier.of("snowless","manrope"),
+            Identifier.of("snowless","comfortaa"),Identifier.of("minecraft","default")};
+
     private static Identifier textFont() {
+        if (widget!=null && widget.font>0 && widget.font<HUD_FONTS.length) return HUD_FONTS[widget.font];
         if (inMenu) return font;
         var cfg = com.snowless.visual.SnowlessClient.CONFIG;
         if (cfg == null || cfg.getHudGlobalScale() >= .75f) return UI_FONT;
@@ -65,6 +71,10 @@ public final class GlassUi {
     }
 
     public static void drawText(DrawContext context, TextRenderer tr, String text, float x, float y, int color, float scale, boolean shadow) {
+        if (widget!=null) {
+            scale*=widget.textScale;
+            if (widget.textColor!=0) color=applyAlpha(widget.textColor,(color>>>24)/255f);
+        }
         if (((color >>> 24) & 0xFF) <= 2) return;
         // Ставим начало строки ровно на физический пиксель: на дробных координатах буквы «плывут»
         Matrix4f pm = context.getMatrices().peek().getPositionMatrix();
@@ -98,6 +108,7 @@ public final class GlassUi {
     private static TextRenderer widthsOwner;
 
     public static float getTextWidth(TextRenderer tr, String text, float scale) {
+        if (widget!=null) scale*=widget.textScale;
         if (inMenu && MenuTypeface.supports(text)) return MenuTypeface.width(text)*scale;
         if (tr != widthsOwner) { WIDTHS.clear(); widthsOwner = tr; }
         java.util.HashMap<String, Integer> map = WIDTHS.computeIfAbsent(textFont(), k -> new java.util.HashMap<>());

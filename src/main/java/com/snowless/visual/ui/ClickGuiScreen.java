@@ -222,7 +222,7 @@ public class ClickGuiScreen extends Screen {
     private record View(Group group, List<Item> items) {}
     private record Pal(int accent, int bright, int dark) {}
 
-    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, ACCESSORY, MODEL, BACK }
+    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, SHELF, ACCESSORY, MODEL, BACK }
 
     /** Кликабельная зона последнего кадра: клики проверяются по тому, что реально было нарисовано. */
     private record Hit(HitKind kind, float x, float y, float w, float h, Group group, Item item, int arg,
@@ -1967,6 +1967,12 @@ public class ClickGuiScreen extends Screen {
 
     // ---------- Cosmetics: equipment shelf, then the selected accessory's models ----------
 
+    private int shelf;
+    private static final int[][] SHELVES={{0,1,2,3,4},{5,6,7,8},{9,10}};
+    private static final String[] SHELF_ICONS={"swords","plume","prism"};
+    private static final String[] SHELF_RU={"Снаряжение","Облик","Эффекты"};
+    private static final String[] SHELF_EN={"Equipment","Appearance","Effects"};
+
     private void browse(Cosm next) {
         if (accessory != null) for (Item it : accessory.extras) it.drawerAnim = 0;
         accessory = next;
@@ -1984,27 +1990,35 @@ public class ClickGuiScreen extends Screen {
         float y = y0 + (1f-e)*6f;
         float al = alpha*e;
         if (accessory == null) {
-            textB(ctx, Lang.tr("Снаряжение", "Equipment"), x+2, y+3, a(TXT_MAIN,al), .74f);
-            String hint = Lang.tr("Выберите предмет", "Select an item");
-            text(ctx,hint,x+w-2-tw(hint,.56f),y+4,a(TXT_DIM,al),.56f);
-            for (int i=0; i<cosmetics.size(); i++) {
-                Cosm c = cosmetics.get(i);
-                boolean gear = i < 5;
-                int columns = gear ? 5 : 3;
-                int pos = gear ? i : i-5;
-                float width = (w-(columns-1)*TILE_GAP)/columns;
-                float height = gear ? 62 : 70;
-                float left = x + pos%columns*(width+TILE_GAP);
-                float top = y + (gear ? 18 : 104) + pos/columns*(height+TILE_GAP);
+            float tab=(w-2*TILE_GAP)/3;
+            for (int k=0;k<3;k++) {
+                float left=x+k*(tab+TILE_GAP);
+                boolean hot=inter && isInside(mx,my,left,y,tab,23);
+                surface(ctx,left,y,tab,23,shelf==k,hot?1:0,al);
+                int ink=a(shelf==k ? TXT_MAIN : TXT_SUB,al);
+                Icons.glyph(ctx,SHELF_ICONS[k],left+11,y+11.5f,5.2f,ink,frameTime);
+                text(ctx,fit(Lang.tr(SHELF_RU[k],SHELF_EN[k]),.66f,tab-25),left+21,y+8,ink,.66f);
+                galleryHit(HitKind.SHELF,k,left,y,tab,23);
+            }
+            int columns=shelf==0 ? 3 : 2;
+            float width=(w-(columns-1)*TILE_GAP)/columns;
+            float height=82;
+            int pos=0;
+            for (int i:SHELVES[shelf]) {
+                Cosm c=cosmetics.get(i);
+                if (c.names.length==0) continue;
+                float left=x+pos%columns*(width+TILE_GAP);
+                float top=y+32+pos/columns*(height+TILE_GAP);
+                pos++;
                 if (!onScreen(top,height)) continue;
-                boolean hot = inter && isInside(mx,my,left,top,width,height);
-                int active = c.get.getAsInt();
-                int sample = c.names.length == 0 ? 0 : Math.floorMod(!gear && active == 0 ? 1 : active,c.names.length);
+                boolean hot=inter && isInside(mx,my,left,top,width,height);
+                int active=c.get.getAsInt();
+                int sample=Math.floorMod(active==0 && c.names.length>1 ? 1 : active,c.names.length);
                 tile(ctx,c,sample,true,left,top,width,height,active>0,hot,al,dt);
+                text(ctx,Integer.toString(c.names.length),left+6,top+6,a(TXT_SUB,al),.52f);
                 galleryHit(HitKind.ACCESSORY,i,left,top,width,height);
             }
-            textB(ctx,Lang.tr("Облик и эффекты","Appearance & effects"),x+2,y+89,a(TXT_MAIN,al),.74f);
-            return 104f + ((cosmetics.size()-5+2)/3)*(70+TILE_GAP)-TILE_GAP;
+            return 32+((pos+columns-1)/columns)*(height+TILE_GAP);
         }
 
         Cosm c = accessory;
@@ -2274,6 +2288,9 @@ public class ClickGuiScreen extends Screen {
         if (it != null && !it.shown()) return;
         if (h.kind() != HitKind.BIND) listenBind = null;
         switch (h.kind()) {
+            case SHELF -> {
+                if (button==0 && shelf!=h.arg()) { shelf=h.arg(); browse(null); }
+            }
             case ACCESSORY -> {
                 if (button != 0) return;
                 browse(cosmetics.get(h.arg()));

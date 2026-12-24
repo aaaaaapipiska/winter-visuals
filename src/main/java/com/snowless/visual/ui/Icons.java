@@ -225,6 +225,24 @@ public final class Icons {
                 p.rect(-0.12f, -0.30f, 0.24f, 0.70f);
                 p.rect(0.28f, -0.10f, 0.24f, 0.50f);
             }
+            case "plume" -> {
+                for (int side=-1;side<=1;side+=2) {
+                    p.line(0,.64f,side*.18f,-.16f,lw);
+                    p.line(side*.18f,-.16f,side*.92f,-.72f,lw);
+                    for(int i=0;i<3;i++)
+                        p.line(side*(.91f-i*.12f),-.65f+i*.41f,side*.15f,.08f+i*.27f,lw*.83f);
+                }
+            }
+            case "prism" -> {
+                for(int side=-1;side<=1;side+=2) {
+                    p.line(0,-.93f,.29f*side,-.26f,lw);
+                    p.line(.29f*side,-.26f,.89f*side,0,lw);
+                    p.line(.89f*side,0,.24f*side,.25f,lw);
+                    p.line(.24f*side,.25f,0,.9f,lw);
+                }
+                p.disc(.72f,-.65f,.14f);
+                p.disc(-.68f,.65f,.1f);
+            }
             case "swords" -> {
                 p.line(-0.72f, 0.72f, 0.66f, -0.66f, lw);
                 p.line(0.72f, 0.72f, -0.66f, -0.66f, lw);

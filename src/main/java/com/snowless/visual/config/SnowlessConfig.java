@@ -19,7 +19,16 @@ public class SnowlessConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("snowless.json");
 
-    public static class HudWidgetConfig {
+    public boolean hudGrid=true, hudSnap=true;
+    public static class HudWidgetConfig implements Cloneable {
+        public float rotation, textScale=1f, offsetX, offsetY;
+        public int material, font, condition, group, layout;
+        public int textColor, iconColor, background, border;
+        public HudWidgetConfig copy() {
+            try { return (HudWidgetConfig)super.clone(); }
+            catch (CloneNotSupportedException impossible) { throw new AssertionError(impossible); }
+        }
+
         public boolean enabled = true;
         public float xPct = 0.015f;
         public float yPct = 0.015f;
@@ -34,6 +43,7 @@ public class SnowlessConfig {
             this.yPct = yPct;
             this.scale = scale;
             this.color = color;
+            if (!enabled && color==0xFFFFFFFF) material=3;
         }
 
         public float getScale() { return Math.max(0.55f, Math.min(1.55f, scale)); }
