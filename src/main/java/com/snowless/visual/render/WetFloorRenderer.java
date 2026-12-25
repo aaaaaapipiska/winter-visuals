@@ -226,6 +226,17 @@ final class WetFloorRenderer {
                 float grazing = 1.0 - clamp(dot(-V, N), 0.0, 1.0);
                 float fresnel = 0.32 + 0.64 * pow(grazing, 4.0);
                 float coat = uGloss * mix(0.65, 1.0, up);
+                if (uMaskRect.w>0.5) {
+                    vec3 cell=uMaskRect.xyz+transpose(mat3(uMV))*(p-N*.025);
+                    vec3 margin=min(cell,vec3(32.,16.,32.)-cell);
+                    float inside=min(margin.x,min(margin.y,margin.z));
+                    if (inside>0.) {
+                        ivec3 b=ivec3(floor(cell));
+                        float material=texelFetch(uMask,ivec2(b.x,b.y*32+b.z),0).r;
+                        coat*=mix(1.,material,smoothstep(0.,2.,inside));
+                    }
+                }
+                if (coat<.001) discard;
                 vec3 refl = env;
                 float nearSSR = 1.0 - smoothstep(9.0, 28.0, dist);
                 float facing = 1.0 - smoothstep(0.12, 0.65, Rv.z);
@@ -835,6 +846,9 @@ final class WetFloorRenderer {
         int texture1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         int texture0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE2);
+        int texture2=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         try {
             if (copy == null) copy = new SimpleFramebuffer(w, h, true);
             else if (copy.textureWidth != w || copy.textureHeight != h) copy.resize(w, h);
@@ -859,6 +873,11 @@ final class WetFloorRenderer {
                 GL20.glUniformMatrix4fv(uInvProj, false, new Matrix4f(proj).invert().get(m16));
             }
             GL20.glUniform1i(uMode, 1);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE2);
+            GL20.glUniform1i(uMask,2);
+            SurfaceGloss.bind(mc.world,cam,uMaskRect);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D,texture2);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             GL20.glUniform1f(uGloss, gloss);
             GL20.glUniform1f(uEnvDim, envDim);
             GL20.glUniform2f(uScreen, w, h);
@@ -883,6 +902,8 @@ final class WetFloorRenderer {
             failed = true;
             LOG.error("Glass floor disabled", t);
         } finally {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE2);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D,texture2);
             GlStateManager._glBindVertexArray(0);
             GlStateManager._glUseProgram(previousProgram);
             GlStateManager._activeTexture(GL13.GL_TEXTURE1);
@@ -1212,6 +1233,7 @@ final class WetFloorRenderer {
     // ------------------------------------------------------------------ инициализация
 
     static void shutdown() {
+        SurfaceGloss.close();
         invalidate();
         if (copy != null) { copy.delete(); copy = null; }
         if (footBuf != null) { MemoryUtil.memFree(footBuf); footBuf = null; }

@@ -3,6 +3,9 @@ package com.snowless.visual.ui;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.config.SnowlessConfig;
+import com.snowless.visual.render.AccessoryStudio;
+import com.snowless.visual.config.ParticleProfile;
+import com.snowless.visual.render.ParticleStudio;
 import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.KillEffectRenderer;
 import com.snowless.visual.render.HitEffectRenderer;
@@ -59,6 +62,7 @@ public class ClickGuiScreen extends Screen {
         HANDS("Руки", "Hands", "hand", false),
         COSMETICS("Косметика", "Cosmetics", "crown", false),
         WORLD("Мир", "World", "globe", false),
+        FX("Эффекты", "Effects", "prism", false),
         SKY("Небо и погода", "Sky & Weather", "cloud", false),
         GRAPHICS("Графика", "Graphics", "monitor", false),
         STYLE("Тема", "Theme", "palette", true),
@@ -192,6 +196,7 @@ public class ClickGuiScreen extends Screen {
         final IntSupplier get;
         final IntConsumer set;
         final IntSupplier color;
+        int page;
         final List<Item> extras = new ArrayList<>();
         final float[] cellHover;
         final ItemStack stack;
@@ -222,7 +227,7 @@ public class ClickGuiScreen extends Screen {
     private record View(Group group, List<Item> items) {}
     private record Pal(int accent, int bright, int dark) {}
 
-    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, SHELF, ACCESSORY, MODEL, BACK }
+    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, OUTFIT, SHELF, ACCESSORY, MODEL, BACK }
 
     /** Кликабельная зона последнего кадра: клики проверяются по тому, что реально было нарисовано. */
     private record Hit(HitKind kind, float x, float y, float w, float h, Group group, Item item, int arg,
@@ -357,6 +362,88 @@ public class ClickGuiScreen extends Screen {
 
     private static Item colorItem(String en, IntSupplier get, IntConsumer set) {
         return Item.expand("Цвет", en, Category.COSMETICS, null, null, null, null, get, set);
+    }
+
+    private int keyIndex;
+    private int fxSource;
+    private ParticleProfile fx() { return SnowlessClient.CONFIG.particles(fxSource); }
+
+    private void buildParticleEditor(SnowlessConfig c) {
+        group("Профиль", "Profile", Category.FX);
+        add(Item.expand("Эффект","Source",Category.FX,null,null,
+                d->fxSource=Math.floorMod(fxSource+d,ParticleProfile.COUNT),
+                ()->ParticleProfile.SOURCES[fxSource],null,null));
+        add(Item.expand("Вариант","Variant",Category.FX,null,null,d->{
+            switch(fxSource) {
+                case 0 -> c.particleStyle=Math.floorMod(c.particleStyle+d,SnowlessConfig.PARTICLE_STYLE_NAMES.length);
+                case 1 -> c.trailMode=Math.floorMod(c.trailMode+d,SnowlessConfig.TRAIL_MODE_NAMES.length);
+                case 2 -> c.hitEffectStyle=Math.floorMod(c.hitEffectStyle+d,SnowlessConfig.HIT_EFFECT_NAMES.length);
+                case 3 -> c.killEffectStyle=Math.floorMod(c.killEffectStyle+d,SnowlessConfig.KILL_EFFECT_STYLE_NAMES.length);
+            }
+            c.save();
+        },()->switch(fxSource) {
+            case 0 -> c.getParticleStyleName();
+            case 1 -> c.getTrailModeName();
+            case 2 -> c.getHitEffectStyleName();
+            default -> c.getKillEffectStyleName();
+        },null,null).when(()->fxSource<4));
+        add(Item.toggle("Свои частицы","Custom particles",Category.FX,()->fx().enabled,v->{
+            fx().enabled=v;
+            if(v) ParticleProfile.activate(c,fxSource);
+            c.save();
+        }));
+        add(Item.action("Предпросмотр","Preview",Category.FX,()->"Запуск",()->ParticleStudio.preview(fxSource)));
+        add(Item.action("Сброс профиля","Reset profile",Category.FX,()->"Сброс",()->{
+            c.particleProfiles.remove(ParticleProfile.key(c,fxSource)); c.save();
+        }));
+        group("Форма и размер","Sprite",Category.FX);
+        add(Item.expand("Форма","Shape",Category.FX,null,null,
+                d->{fx().shape=Math.floorMod(fx().shape+d,5);c.save();},()->ParticleProfile.SHAPES[fx().shape],null,null));
+        add(Item.expand("Текстура","Texture",Category.FX,null,null,d->{
+            fx().png=assets.nextSprite(fx().png,d); c.save();
+        },()->fx().png.isEmpty()?"Выбрать PNG":fx().png,null,null).when(()->fx().shape==4));
+        add(Item.action("Свои PNG","PNG folder",Category.FX,()->"Папка",assets::openParticles));
+        add(Item.action("Текстуры","Textures",Category.FX,()->"Обновить",()->{assets.refresh(); ParticleStudio.reload();}));
+        add(Item.slider("Размер","Size",Category.FX,()->(fx().size-(0.02f))/0.43f,
+                t->fx().size=0.02f+(float)t*0.43f,()->String.format(Locale.US,"%.2f",fx().size)));
+        group("Палитра","Palette",Category.FX);
+        add(Item.expand("Окраска","Color mode",Category.FX,null,null,
+                d->{fx().colorMode=Math.floorMod(fx().colorMode+d,3);c.save();},()->ParticleProfile.COLORS[fx().colorMode],null,null));
+        add(Item.expand("Основной","Color 1",Category.FX,null,null,null,null,
+                ()->fx().first,v->{fx().first=v;c.save();}).when(()->fx().colorMode>=0));
+        add(Item.expand("Второй","Color 2",Category.FX,null,null,null,null,
+                ()->fx().second,v->{fx().second=v;c.save();}).when(()->fx().colorMode>=1));
+        add(Item.expand("Третий","Color 3",Category.FX,null,null,null,null,
+                ()->fx().third,v->{fx().third=v;c.save();}).when(()->fx().colorMode>=2));
+        group("Движение","Motion",Category.FX);
+        add(Item.expand("Траектория","Motion",Category.FX,null,null,
+                d->{fx().motion=Math.floorMod(fx().motion+d,4);c.save();},()->ParticleProfile.MOVES[fx().motion],null,null));
+        add(Item.toggle("Столкновения","Collisions",Category.FX,()->fx().collision,v->{fx().collision=v;c.save();}));
+        add(Item.slider("Скорость","Speed",Category.FX,()->(fx().speed-(0f))/4f,
+                t->fx().speed=0f+(float)t*4f,()->String.format(Locale.US,"%.2f",fx().speed)));
+        add(Item.slider("Гравитация","Gravity",Category.FX,()->(fx().gravity-(-4f))/14f,
+                t->fx().gravity=-4f+(float)t*14f,()->String.format(Locale.US,"%.2f",fx().gravity)));
+        add(Item.slider("Ветер","Wind",Category.FX,()->(fx().wind-(0f))/3f,
+                t->fx().wind=0f+(float)t*3f,()->String.format(Locale.US,"%.2f",fx().wind)));
+        group("Время жизни","Fade in",Category.FX);
+        add(Item.slider("Появление, с","Fade in",Category.FX,()->(fx().fadeIn-(0f))/3f,
+                t->fx().fadeIn=0f+(float)t*3f,()->String.format(Locale.US,"%.2f",fx().fadeIn)));
+        add(Item.slider("Жизнь, с","Hold",Category.FX,()->(fx().hold-(0.1f))/9.9f,
+                t->fx().hold=0.1f+(float)t*9.9f,()->String.format(Locale.US,"%.2f",fx().hold)));
+        add(Item.slider("Затухание, с","Fade out",Category.FX,()->(fx().fadeOut-(0f))/4f,
+                t->fx().fadeOut=0f+(float)t*4f,()->String.format(Locale.US,"%.2f",fx().fadeOut)));
+        group("Свечение","Radius",Category.FX);
+        add(Item.slider("Радиус","Radius",Category.FX,()->(fx().glowSize-(1f))/4f,
+                t->fx().glowSize=1f+(float)t*4f,()->String.format(Locale.US,"%.2f",fx().glowSize)));
+        add(Item.slider("Интенсивность","Intensity",Category.FX,()->(fx().glow-(0f))/1f,
+                t->fx().glow=0f+(float)t*1f,()->String.format(Locale.US,"%.2f",fx().glow)));
+        add(Item.slider("Пульсация","Pulse",Category.FX,()->(fx().pulse-(0f))/1f,
+                t->fx().pulse=0f+(float)t*1f,()->String.format(Locale.US,"%.2f",fx().pulse)));
+        group("Бюджет частиц","Limit",Category.FX);
+        add(Item.slider("Лимит","Limit",Category.FX,()->(fx().limit-(1f))/159f,
+                t->fx().limit=Math.round(1f+(float)t*159f),()->String.format(Locale.US,"%d",fx().limit)));
+        add(Item.slider("Дальность","Distance",Category.FX,()->(fx().distance-(3f))/45f,
+                t->fx().distance=Math.round(3f+(float)t*45f),()->String.format(Locale.US,"%d",fx().distance)));
     }
 
     private void buildItems() {
@@ -558,6 +645,33 @@ public class ClickGuiScreen extends Screen {
                 () -> c.customSwing, v -> { c.customSwing = v; c.save(); },
                 d -> { c.swingStyle = Math.floorMod(c.swingStyle + d, SnowlessConfig.SWING_STYLE_NAMES.length); c.save(); },
                 c::getSwingStyleName, null, null));
+        group("Ключевые кадры", "Swing keyframes", Category.HANDS);
+        add(Item.expand("Редактор удара", "Edit swing", Category.HANDS,
+                () -> c.customSwing && c.swingStyle==4,
+                v -> { c.customSwing=true; c.swingStyle=v?4:0; c.save(); },
+                d -> keyIndex=Math.floorMod(keyIndex+d,5), () -> (keyIndex+1)+" / 5 · "+keyIndex*25+"%",null,null));
+        for (int axis=0;axis<6;axis++) {
+            int k=axis;
+            float limit=k<3?180:.6f;
+            String name=(k<3?"Поворот ":"Сдвиг ")+"XYZ".charAt(k%3);
+            add(Item.slider(name,(k<3?"Angle ":"Offset ")+"XYZ".charAt(k%3),Category.HANDS,
+                    () -> .5f+c.swingKeys[keyIndex][k]/(2*limit),
+                    t -> c.swingKeys[keyIndex][k]=(float)(t*2-1)*limit,
+                    () -> String.format(Locale.US,"%.2f",c.swingKeys[keyIndex][k])));
+        }
+        add(Item.action("Обнулить кадр","Clear frame",Category.HANDS,()->"Сброс",
+                ()->{ java.util.Arrays.fill(c.swingKeys[keyIndex],0); c.save(); }));
+        group("Покачивание", "Sway", Category.HANDS);
+        add(Item.toggle("Позиция по предмету", "Per item position", Category.HANDS, () -> c.perItem, v -> { c.perItem=v; c.save(); }));
+        add(Item.slider("Амплитуда", "Amplitude", Category.HANDS,
+                () -> (c.swayAmplitude-(0f))/2f, t -> c.swayAmplitude=0f+(float)t*2f,
+                () -> String.format(Locale.US,"%.2f",c.swayAmplitude)));
+        add(Item.slider("Частота", "Frequency", Category.HANDS,
+                () -> (c.swayRate-(0.2f))/2.8f, t -> c.swayRate=0.2f+(float)t*2.8f,
+                () -> String.format(Locale.US,"%.2f",c.swayRate)));
+        add(Item.slider("Сглаживание", "Smoothing", Category.HANDS,
+                () -> (c.swaySmooth-(0f))/1f, t -> c.swaySmooth=0f+(float)t*1f,
+                () -> String.format(Locale.US,"%.2f",c.swaySmooth)));
         group("Положение рук", "View Model", Category.HANDS);
         add(Item.toggle("ViewModel (Руки)", "ViewModel (Hands)", Category.HANDS,
                 () -> c.viewModel, v -> { c.viewModel = v; c.save(); }));
@@ -651,6 +765,7 @@ public class ClickGuiScreen extends Screen {
         add(Item.slider("Конец тумана", "Fog End", Category.WORLD,
                 () -> (c.fogEndPct - 0.30f) / 0.70f, t -> c.fogEndPct = 0.30f + (float) t * 0.70f,
                 () -> Math.round(c.fogEndPct * 100f) + "%").when(() -> c.customFog));
+        buildParticleEditor(c);
         group("Частицы", "Particles", Category.WORLD);
         add(Item.expand("Частицы в мире", "World Particles", Category.WORLD,
                 () -> c.whiteCrystals, v -> { c.whiteCrystals = v; c.save(); },
@@ -722,6 +837,32 @@ public class ClickGuiScreen extends Screen {
         add(Item.slider("Облачность", "Cloud Cover", Category.SKY,
                 () -> c.skyClouds, t -> c.skyClouds=(float)t,
                 () -> Math.round(c.skyClouds*100)+"%").when(() -> c.customSky));
+        group("Светила","Celestial bodies",Category.SKY);
+        add(Item.toggle("Своя палитра", "Custom palette", Category.SKY, () -> c.celestialColors, v -> { c.celestialColors=v; c.save(); }));
+        add(Item.expand("Солнце","Sun",Category.SKY,null,null,null,null,()->c.sunTint,v->{c.sunTint=v;c.celestialColors=true;c.save();}));
+        add(Item.expand("Луна","Moon",Category.SKY,null,null,null,null,()->c.moonTint,v->{c.moonTint=v;c.celestialColors=true;c.save();}));
+        add(Item.expand("Облака","Clouds",Category.SKY,null,null,null,null,()->c.cloudTint,v->{c.cloudTint=v;c.celestialColors=true;c.save();}));
+        add(Item.expand("Горизонт","Horizon",Category.SKY,null,null,null,null,()->c.horizonTint,v->{c.horizonTint=v;c.celestialColors=true;c.save();}));
+        add(Item.slider("Размер солнца", "Sun size", Category.SKY,
+                () -> (c.sunScale-(0f))/4f, t -> c.sunScale=0f+(float)t*4f,
+                () -> String.format(Locale.US,"%.2f",c.sunScale)));
+        add(Item.slider("Размер луны", "Moon size", Category.SKY,
+                () -> (c.moonScale-(0f))/4f, t -> c.moonScale=0f+(float)t*4f,
+                () -> String.format(Locale.US,"%.2f",c.moonScale)));
+        add(Item.slider("Размер звёзд", "Star size", Category.SKY,
+                () -> (c.starSize-(0.1f))/2.9f, t -> c.starSize=0.1f+(float)t*2.9f,
+                () -> String.format(Locale.US,"%.2f",c.starSize)));
+        add(Item.slider("Плотность звёзд", "Star density", Category.SKY,
+                () -> (c.starDensity-(0f))/4f, t -> c.starDensity=0f+(float)t*4f,
+                () -> String.format(Locale.US,"%.2f",c.starDensity)));
+        add(Item.slider("Мерцание", "Twinkle", Category.SKY,
+                () -> (c.twinkle-(0f))/1f, t -> c.twinkle=0f+(float)t*1f,
+                () -> String.format(Locale.US,"%.2f",c.twinkle)));
+        add(Item.expand("Панорама 360°","Panorama",Category.SKY,null,null,
+                d->{ c.panorama=assets.nextSky(c.panorama,d); c.save(); },
+                ()->c.panorama.isEmpty()?"Шейдер":c.panorama,null,null));
+        add(Item.action("Папка панорам","Panorama folder",Category.SKY,()->"Открыть",assets::openSky));
+        add(Item.action("Обновить панорамы","Refresh skies",Category.SKY,()->"Обновить",()->{assets.refresh(); com.snowless.visual.render.SkyImage.close();}));
         group("Вода", "Water", Category.SKY);
         add(Item.expand("Мягкая вода", "Soft Water", Category.SKY,
                 () -> c.softWater, v -> { c.softWater=v; c.save(); },
@@ -743,6 +884,13 @@ public class ClickGuiScreen extends Screen {
         add(Item.expand("Время суток", "Time of Day", Category.SKY, null, null,
                 d -> { c.timeMode = Math.floorMod(c.timeMode + d, SnowlessConfig.TIME_MODE_NAMES.length); c.save(); },
                 c::getTimeModeName, null, null));
+        add(Item.toggle("Плавный цикл суток", "Day cycle", Category.SKY, () -> c.dayCycle, v -> { c.dayCycle=v; c.save(); }));
+        add(Item.slider("Сутки, мин", "Day minutes", Category.SKY,
+                () -> (c.dayMinutes-(1f))/59f, t -> c.dayMinutes=1f+(float)t*59f,
+                () -> String.format(Locale.US,"%.2f",c.dayMinutes)));
+        add(Item.slider("Направление ветра", "Wind direction", Category.SKY,
+                () -> (c.windAngle-(0f))/360f, t -> c.windAngle=0f+(float)t*360f,
+                () -> String.format(Locale.US,"%.2f",c.windAngle)));
         add(Item.toggle("Буревой свет", "Storm Lighting", Category.SKY, () -> c.stormMood, v -> { c.stormMood = v; c.save(); }));
 
         group("Лужи и следы", "Puddles & Footprints", Category.SKY);
@@ -759,6 +907,18 @@ public class ClickGuiScreen extends Screen {
                 c::getGlassFloorStrength,
                 t -> c.glassFloorStrength = (float) t,
                 () -> Math.round(c.getGlassFloorStrength() * 100f) + "%"));
+        add(Item.slider("Камень", "Stone gloss", Category.SKY,
+                () -> (c.stoneGloss-(0f))/1f, t -> c.stoneGloss=0f+(float)t*1f,
+                () -> String.format(Locale.US,"%.2f",c.stoneGloss)));
+        add(Item.slider("Дерево", "Wood gloss", Category.SKY,
+                () -> (c.woodGloss-(0f))/1f, t -> c.woodGloss=0f+(float)t*1f,
+                () -> String.format(Locale.US,"%.2f",c.woodGloss)));
+        add(Item.slider("Металл", "Metal gloss", Category.SKY,
+                () -> (c.metalGloss-(0f))/1f, t -> c.metalGloss=0f+(float)t*1f,
+                () -> String.format(Locale.US,"%.2f",c.metalGloss)));
+        add(Item.slider("Остальные", "Other gloss", Category.SKY,
+                () -> (c.otherGloss-(0f))/1f, t -> c.otherGloss=0f+(float)t*1f,
+                () -> String.format(Locale.US,"%.2f",c.otherGloss)));
         add(Item.toggle("Ограничить радиус", "Limit Gloss Radius", Category.SKY,
                 () -> c.glassRadiusEnabled, v -> { c.glassRadiusEnabled = v; c.save(); }));
         add(Item.slider("Радиус глянца", "Gloss Radius", Category.SKY,
@@ -771,6 +931,12 @@ public class ClickGuiScreen extends Screen {
                 () -> c.getVideoSaturation() / 2.20f,
                 t -> c.videoSaturation = (float) t * 2.20f,
                 () -> Math.round(c.getVideoSaturation() * 100f) + "%"));
+        add(Item.slider("Температура", "Temperature", Category.GRAPHICS,
+                () -> (c.temperature-(-1f))/2f, t -> c.temperature=-1f+(float)t*2f,
+                () -> String.format(Locale.US,"%.2f",c.temperature)));
+        add(Item.slider("Экспозиция EV", "Exposure EV", Category.GRAPHICS,
+                () -> (c.exposure-(-2f))/4f, t -> c.exposure=-2f+(float)t*4f,
+                () -> String.format(Locale.US,"%.2f",c.exposure)));
         add(Item.slider("Контрастность", "Contrast", Category.GRAPHICS,
                 () -> (c.getVideoContrast() - 0.60f) / 0.90f,
                 t -> c.videoContrast = 0.60f + (float) t * 0.90f,
@@ -838,6 +1004,36 @@ public class ClickGuiScreen extends Screen {
         add(Item.slider("Дистанция (V)", "Start distance (V)", Category.UTILITIES,
                 () -> (c.getInspectDistance()-1f)/11f, t -> c.inspectDistance = 1f + Math.round(t*44)/4f,
                 () -> String.format(Locale.US, "%.2f м", c.getInspectDistance())));
+        add(Item.slider("Плавность зума", "Zoom smoothing", Category.UTILITIES,
+                () -> (c.zoomSmooth-(0.1f))/2.9f, t -> c.zoomSmooth=0.1f+(float)t*2.9f,
+                () -> String.format(Locale.US,"%.2f",c.zoomSmooth)));
+        add(Item.slider("Чувствительность зума", "Zoom sensitivity", Category.UTILITIES,
+                () -> (c.zoomSensitivity-(0.1f))/1.9f, t -> c.zoomSensitivity=0.1f+(float)t*1.9f,
+                () -> String.format(Locale.US,"%.2f",c.zoomSensitivity)));
+        add(Item.slider("Наклон в поворотах", "Turn roll", Category.UTILITIES,
+                () -> (c.cameraRoll-(0f))/12f, t -> c.cameraRoll=0f+(float)t*12f,
+                () -> String.format(Locale.US,"%.2f",c.cameraRoll)));
+        add(Item.slider("Инерция камеры", "Camera inertia", Category.UTILITIES,
+                () -> (c.cameraLag-(0f))/2f, t -> c.cameraLag=0f+(float)t*2f,
+                () -> String.format(Locale.US,"%.2f",c.cameraLag)));
+        add(Item.toggle("Раздельный FOV", "Separate FOV", Category.UTILITIES, () -> c.separateFov, v -> { c.separateFov=v; c.save(); }));
+        add(Item.slider("FOV руки", "Hand FOV", Category.UTILITIES,
+                () -> (c.handFov-(35f))/80f, t -> c.handFov=35f+(float)t*80f,
+                () -> String.format(Locale.US,"%.2f",c.handFov)));
+        add(Item.slider("FOV мира", "World FOV", Category.UTILITIES,
+                () -> (c.worldFov-(35f))/85f, t -> c.worldFov=35f+(float)t*85f,
+                () -> String.format(Locale.US,"%.2f",c.worldFov)));
+        group("Третье лицо","Third person",Category.UTILITIES);
+        add(Item.toggle("Положение камеры", "Camera offset", Category.UTILITIES, () -> c.thirdCustom, v -> { c.thirdCustom=v; c.save(); }));
+        add(Item.slider("Дистанция", "Distance", Category.UTILITIES,
+                () -> (c.thirdDistance-(1f))/11f, t -> c.thirdDistance=1f+(float)t*11f,
+                () -> String.format(Locale.US,"%.2f",c.thirdDistance)));
+        add(Item.slider("Плечо", "Shoulder", Category.UTILITIES,
+                () -> (c.thirdX-(-3f))/6f, t -> c.thirdX=-3f+(float)t*6f,
+                () -> String.format(Locale.US,"%.2f",c.thirdX)));
+        add(Item.slider("Высота", "Height", Category.UTILITIES,
+                () -> (c.thirdY-(-2f))/5f, t -> c.thirdY=-2f+(float)t*5f,
+                () -> String.format(Locale.US,"%.2f",c.thirdY)));
         group("Инвентарь", "Inventory", Category.UTILITIES);
         add(Item.toggle("Быстрое складывание (Ctrl)", "Ctrl Quick Move", Category.UTILITIES,
                 () -> c.ctrlQuickMove, v -> { c.ctrlQuickMove = v; c.save(); }));
@@ -984,6 +1180,73 @@ public class ClickGuiScreen extends Screen {
         add(Item.bind("Crush Aura", "Crush Aura", Category.BINDS, () -> c.keyCrushAura, k -> { c.keyCrushAura = k; c.save(); SnowlessClient.applyKeybindsFromConfig(); }));
     }
 
+    private void wardrobe(Cosm acc) {
+        var cfg=SnowlessClient.CONFIG;
+        var cat=Category.COSMETICS;
+        int slot=acc.preview;
+        Supplier<SnowlessConfig.Accessory> a=()->cfg.accessory(slot,acc.get.getAsInt());
+        boolean wings=slot==CosmeticsRenderer.PREVIEW_WINGS;
+        boolean cloth=wings || slot==CosmeticsRenderer.PREVIEW_CAPE;
+        String[] pages={"Посадка","Материал","Файлы","Физика"};
+        BooleanSupplier enabled=()->acc.get.getAsInt()>0;
+        acc.extras.add(Item.expand("Редактор","Editor",cat,null,null,
+                d->acc.page=Math.floorMod(acc.page+d,cloth?4:3),()->pages[acc.page],null,null).when(enabled));
+        class Controls {
+            void slider(int page,String name,String en,float min,float max,DoubleSupplier g,DoubleConsumer set) {
+                acc.extras.add(Item.slider(name,en,cat,()->(g.getAsDouble()-min)/(max-min),
+                        v->set.accept(min+v*(max-min)),()->String.format(Locale.ROOT,"%.2f",g.getAsDouble()))
+                        .when(()->enabled.getAsBoolean() && acc.page==page && (page!=3 || a.get().model.isEmpty())));
+            }
+            void zone(String name,int i,IntSupplier get,IntConsumer set) {
+                acc.extras.add(Item.expand(name+" / "+i,"Zone "+i,cat,null,null,null,null,
+                        ()->get.getAsInt()==0?0xffffffff:get.getAsInt(),v->{set.accept(v);cfg.save();})
+                        .when(()->enabled.getAsBoolean() && acc.page==1));
+            }
+        }
+        var ui=new Controls();
+        ui.slider(0,"Смещение X","X",-1f,1f,()->a.get().x,v->a.get().x=(float)v);
+        ui.slider(0,"Смещение Y","Y",-1f,1f,()->a.get().y,v->a.get().y=(float)v);
+        ui.slider(0,"Смещение Z","Z",-1f,1f,()->a.get().z,v->a.get().z=(float)v);
+        ui.slider(0,"Масштаб","Scale",0.25f,2.5f,()->a.get().scale,v->a.get().scale=(float)v);
+        ui.slider(0,"Наклон X","Pitch",-180f,180f,()->a.get().pitch,v->a.get().pitch=(float)v);
+        ui.slider(0,"Поворот Y","Yaw",-180f,180f,()->a.get().yaw,v->a.get().yaw=(float)v);
+        ui.slider(0,"Крен Z","Roll",-180f,180f,()->a.get().roll,v->a.get().roll=(float)v);
+        ui.slider(3,"Скорость","Speed",0f,3f,()->a.get().speed,v->a.get().speed=(float)v);
+        ui.slider(3,"Амплитуда","Amplitude",0f,2f,()->a.get().amplitude,v->a.get().amplitude=(float)v);
+        ui.slider(3,"Затухание","Damping",0.35f,2f,()->a.get().damping,v->a.get().damping=(float)v);
+
+        acc.extras.add(Item.expand("Покрытие","Finish",cat,null,null,d->{
+            var t=a.get();
+            t.material=Math.floorMod(t.material+d,AccessoryStudio.MATERIALS.length);
+            cfg.save();
+        },()->AccessoryStudio.MATERIALS[a.get().material],null,null).when(()->enabled.getAsBoolean() && acc.page==1));
+        ui.slider(1,"Интенсивность","Intensity",0,1,()->a.get().intensity,v->a.get().intensity=(float)v);
+        boolean radial=wings || slot==CosmeticsRenderer.PREVIEW_KAGUNE;
+        ui.zone(radial?"Основание":"Верх",1,()->a.get().first,v->a.get().first=v);
+        ui.zone("Середина",2,()->a.get().second,v->a.get().second=v);
+        ui.zone(radial?"Концы":"Низ",3,()->a.get().third,v->a.get().third=v);
+        acc.extras.add(Item.action("Цвета зон","Zone colors",cat,()->"Сбросить",()->{
+            var t=a.get(); t.first=t.second=t.third=0; cfg.save();
+        }).when(()->enabled.getAsBoolean() && acc.page==1));
+        for(boolean mesh:new boolean[]{true,false}) {
+            acc.extras.add(Item.expand(mesh?"Модель OBJ":"Текстура PNG",mesh?"Model":"Texture",cat,null,null,d->{
+                var t=a.get();
+                if(mesh) t.model=assets.nextModel(true,t.model,d);
+                else t.texture=assets.nextModel(false,t.texture,d);
+                cfg.save();
+            },()->AccessoryStudio.label(mesh?a.get().model:a.get().texture),null,null)
+                    .when(()->enabled.getAsBoolean() && acc.page==2));
+        }
+        acc.extras.add(Item.action("Папка косметики","Folder",cat,()->"Открыть",assets::openWardrobe)
+                .when(()->enabled.getAsBoolean() && acc.page==2));
+        acc.extras.add(Item.action("Список файлов","Files",cat,()->"Обновить",()->{assets.refresh();AccessoryStudio.reload();})
+                .when(()->enabled.getAsBoolean() && acc.page==2));
+        acc.extras.add(Item.action("Статичная OBJ","Static OBJ",cat,()->"К файлам",()->acc.page=2)
+                .when(()->enabled.getAsBoolean() && acc.page==3 && !a.get().model.isEmpty()));
+        acc.extras.add(Item.action("Настройки модели","Model settings",cat,()->"Сбросить",
+                ()->cfg.resetAccessory(slot,acc.get.getAsInt())).when(enabled));
+    }
+
     private void buildCosmetics() {
         SnowlessConfig c = SnowlessClient.CONFIG;
 
@@ -1003,22 +1266,26 @@ public class ClickGuiScreen extends Screen {
                 c::getWingsStyle, v -> { c.wingsStyle = v; c.save(); }, c::getWingsColor);
         wings.extras.add(colorItem("Wings Color", () -> c.wingsColor, v -> { c.wingsColor = v; c.save(); }));
         wings.extras.add(wingsScaleSlider(c));
+        wardrobe(wings);
         cosmetics.add(wings);
 
         Cosm hats = new Cosm(Lang.tr("Шляпы", "Hats"), CosmeticsRenderer.PREVIEW_HAT, Lang.isEn() ? Lang.HAT_EN : SnowlessConfig.HAT_STYLE_NAMES,
                 c::getHatStyle, v -> { c.hatStyle = v; c.save(); }, c::getHatColor);
         hats.extras.add(colorItem("Hat Color", () -> c.hatColor, v -> { c.hatColor = v; c.save(); }));
         hats.extras.add(hatOpacitySlider(c));
+        wardrobe(hats);
         cosmetics.add(hats);
 
         Cosm capes = new Cosm(Lang.tr("Плащи", "Capes"), CosmeticsRenderer.PREVIEW_CAPE, Lang.isEn() ? Lang.CAPE_EN : SnowlessConfig.CAPE_STYLE_NAMES,
                 c::getCapeStyle, v -> { c.capeStyle = v; c.save(); }, c::getCapeColor);
         capes.extras.add(colorItem("Cape Color", () -> c.capeColor, v -> { c.capeColor = v; c.save(); }));
+        wardrobe(capes);
         cosmetics.add(capes);
 
         Cosm kagune = new Cosm(Lang.tr("Кагуне", "Kagune"), CosmeticsRenderer.PREVIEW_KAGUNE, Lang.isEn() ? Lang.KAGUNE_EN : SnowlessConfig.KAGUNE_STYLE_NAMES,
                 c::getKaguneStyle, v -> { c.kaguneStyle = v; c.save(); }, c::getKaguneColor);
         kagune.extras.add(colorItem("Kagune Color", () -> c.kaguneColor, v -> { c.kaguneColor = v; c.save(); }));
+        wardrobe(kagune);
         cosmetics.add(kagune);
 
         String[] trailNames = new String[Lang.TRAIL_MODE_EN.length + 1];
@@ -1056,16 +1323,30 @@ public class ClickGuiScreen extends Screen {
 
     // ===================== Раскладка =====================
 
+    private int windowDrag;
+    private double gripX,gripY,sliderOrigin,sliderWidth;
+    private float scaleX() { return cx+cw-61; }
+    private void resizeMenu(double screenX) {
+        SnowlessClient.CONFIG.menuSize=(float)Math.clamp((screenX-sliderOrigin)/sliderWidth,0,1);
+        expandedMenu=false;
+        computeLayout();
+    }
+
     private void computeLayout() {
         MinecraftClient mc = MinecraftClient.getInstance();
         MenuLayout layout = MenuLayout.fit(width, height, mc.getWindow().getScaleFactor(),
                 SnowlessClient.CONFIG.menuCamera && SnowlessClient.CONFIG.menuBackdrop.isEmpty() && mc.world != null && mc.player != null);
-        uiS = expandedMenu ? Math.min(width*.96f/MenuLayout.WIDTH,height*.94f/MenuLayout.HEIGHT) : layout.scale();
-        vw = width / uiS;
-        vh = height / uiS;
-        sideLayout = !expandedMenu && layout.preview();
-        px = sideX = expandedMenu ? (vw-MenuLayout.WIDTH)/2 : layout.left();
-        py = sideY = expandedMenu ? (vh-MenuLayout.HEIGHT)/2 : layout.top();
+        var cfg=SnowlessClient.CONFIG;
+        float maximum=Math.min(width*.98f/MenuLayout.WIDTH,height*.96f/MenuLayout.HEIGHT);
+        float minimum=Math.min(maximum*.86f,layout.scale()*.85f);
+        uiS=expandedMenu ? maximum : minimum+(maximum-minimum)*Math.clamp(cfg.menuSize,0f,1f);
+        vw=width/uiS;
+        vh=height/uiS;
+        sideLayout=!expandedMenu && layout.preview();
+        float fx=cfg.menuLeft<0 ? (sideLayout?.84f:.5f) : Math.clamp(cfg.menuLeft,0f,1f);
+        float density=(float)mc.getWindow().getScaleFactor()*uiS;
+        px=sideX=Math.round((vw-MenuLayout.WIDTH)*fx*density)/density;
+        py=sideY=Math.round((vh-MenuLayout.HEIGHT)*Math.clamp(cfg.menuTop,0f,1f)*density)/density;
         pw = MenuLayout.WIDTH;
         ph = sideH = MenuLayout.HEIGHT;
         cx = px + SIDE_W + MenuLayout.INSET;
@@ -1075,7 +1356,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private float[] searchRect() {
-        return new float[]{cx + cw*.34f, py + 7f, cw*.32f, 18f};
+        return new float[]{cx + cw*.255f, py + 7f, cw*.285f, 18f};
     }
 
     private boolean favoritesOnly;
@@ -1489,8 +1770,9 @@ public class ClickGuiScreen extends Screen {
         GlassUi.drawRoundedGradient(ctx,sideX+6,sideY+6,SIDE_W-6,sideH-12,8,
                 a(0x86090909,ease),a(0x67050505,ease));
         GlassUi.drawRoundedOutline(ctx,sideX+6,sideY+6,SIDE_W-6,sideH-12,8,.55f,a(0x31FFFFFF,ease));
-        Icons.glyph(ctx,"snow",x+11,sideY+16,5.5f,a(0xFFFFFFFF,ease),frameTime);
-        textB(ctx,"Snowless",x+22,sideY+11.7f,a(TXT_MAIN,ease),.86f);
+        for(int i=0;i<6;i++) GlassUi.drawCircle(ctx,x+3+i%2*4,sideY+12+i/2*4,1,a(TXT_SUB,ease));
+        Icons.glyph(ctx,"snow",x+19,sideY+16,5.5f,a(0xFFFFFFFF,ease),frameTime);
+        textB(ctx,"Snowless",x+30,sideY+11.7f,a(TXT_MAIN,ease),.86f);
         sectionLabel(ctx, x, sideY + MenuLayout.navTop(0) - 18, w, Lang.tr("Категории","Categories"), ease);
         sectionLabel(ctx, x, sideY + MenuLayout.navTop(FIRST_CLIENT) - 18, w, Lang.tr("Настройки","Settings"), ease);
 
@@ -1533,7 +1815,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static boolean expandedMenu;
-    private float toolX(int i) { return cx+cw-21-(TOOLS.length-1-i)*23; }
+    private float toolX(int i) { return cx+cw-88-(TOOLS.length-1-i)*23; }
 
     private void renderHeader(DrawContext ctx, float ease, Pal pal) {
         GlassUi.drawRoundedRect(ctx,cx,py+6,cw,20,6,a(0x69050505,ease));
@@ -1541,6 +1823,10 @@ public class ClickGuiScreen extends Screen {
         Icons.glyph(ctx,selected.icon,cx+11,py+16,4,a(TXT_MAIN,ease),frameTime);
         String title = !search.isEmpty()?Lang.tr("Поиск","Search"):favoritesOnly?Lang.tr("Избранное","Favorites"):selected.title();
         textB(ctx,title,cx+22,py+12,a(TXT_MAIN,ease),.78f);
+        float size=expandedMenu ? 1f:SnowlessClient.CONFIG.menuSize;
+        GlassUi.drawRoundedRect(ctx,scaleX(),py+15,54,2,1,a(0x55ffffff,ease));
+        GlassUi.drawRoundedRect(ctx,scaleX(),py+15,Math.max(1,54*size),2,1,a(0xbaffffff,ease));
+        GlassUi.drawCircle(ctx,scaleX()+54*size,py+16,3.8f,a(0xffffffff,ease));
         float[] s = searchRect();
         float x = s[0], y = s[1], w = s[2], h = s[3];
         GlassUi.drawRoundedGradient(ctx,x,y,w,h,6f,a(0x59000000,ease),a(0x21000000,ease));
@@ -2018,7 +2304,21 @@ public class ClickGuiScreen extends Screen {
                 text(ctx,Integer.toString(c.names.length),left+6,top+6,a(TXT_SUB,al),.52f);
                 galleryHit(HitKind.ACCESSORY,i,left,top,width,height);
             }
-            return 32+((pos+columns-1)/columns)*(height+TILE_GAP);
+            float bottom=32+((pos+columns-1)/columns)*(height+TILE_GAP);
+            var cfg=SnowlessClient.CONFIG;
+            if(!cfg.onServer()) return bottom;
+            boolean saved=cfg.hasOutfit();
+            float bw=saved?(w-TILE_GAP)/2:w;
+            for(int i=0;i<(saved?2:1);i++) {
+                float left=x+i*(bw+TILE_GAP), top=y+bottom;
+                boolean hot=inter && isInside(mx,my,left,top,bw,23);
+                surface(ctx,left,top,bw,23,i==0,hot?1:0,al);
+                String title=i==1?Lang.tr("Удалить привязку","Unlink server"):
+                        saved?Lang.tr("Обновить комплект","Update outfit"):Lang.tr("Сохранить для сервера","Save for server");
+                text(ctx,fit(title,.66f,bw-16),left+8,top+8,a(TXT_MAIN,al),.66f);
+                galleryHit(HitKind.OUTFIT,i,left,top,bw,23);
+            }
+            return bottom+28;
         }
 
         Cosm c = accessory;
@@ -2221,6 +2521,19 @@ public class ClickGuiScreen extends Screen {
         if (closing || (button != 0 && button != 1)) return true;
         computeLayout();
 
+        if (isInside(mx,my,px+5,py+5,SIDE_W-6,20) || isInside(mx,my,scaleX()-5,py+6,64,20)) {
+            var cfg=SnowlessClient.CONFIG;
+            if (button==1) {
+                cfg.menuLeft=-1; cfg.menuTop=.5f; cfg.menuSize=.65f; expandedMenu=false; cfg.save();
+            } else if (mx<px+SIDE_W) {
+                windowDrag=1; gripX=mx-px; gripY=my-py;
+            } else {
+                windowDrag=2; sliderOrigin=scaleX()*uiS; sliderWidth=54*uiS;
+                resizeMenu(mx*uiS);
+            }
+            return true;
+        }
+
         if (!isInside(mx, my, px, py, pw, ph)) {
             searchFocus = false;
             if (camActive()) {
@@ -2288,6 +2601,12 @@ public class ClickGuiScreen extends Screen {
         if (it != null && !it.shown()) return;
         if (h.kind() != HitKind.BIND) listenBind = null;
         switch (h.kind()) {
+            case OUTFIT -> {
+                if(button==0) {
+                    if(h.arg()==0) SnowlessClient.CONFIG.storeOutfit();
+                    else SnowlessClient.CONFIG.removeOutfit();
+                }
+            }
             case SHELF -> {
                 if (button==0 && shelf!=h.arg()) { shelf=h.arg(); browse(null); }
             }
@@ -2386,6 +2705,13 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (windowDrag==2) { resizeMenu(mx); return true; }
+        if (windowDrag==1) {
+            var cfg=SnowlessClient.CONFIG;
+            cfg.menuLeft=(float)Math.clamp((mx/uiS-gripX)/(vw-pw),0,1);
+            cfg.menuTop=(float)Math.clamp((my/uiS-panelOffset-gripY)/(vh-ph),0,1);
+            return true;
+        }
         mx /= uiS; my = my / uiS - panelOffset;
         if (button == 0 && dragCam) {
             InspectCamera.addMenuDrag((float) dx, (float) dy);
@@ -2401,6 +2727,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        if (windowDrag!=0) { windowDrag=0; SnowlessClient.CONFIG.save(); return true; }
         mx /= uiS; my = my / uiS - panelOffset;
         if (button == 0 && dragCam) {
             dragCam = false;

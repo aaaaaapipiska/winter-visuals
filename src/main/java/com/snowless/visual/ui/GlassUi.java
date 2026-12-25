@@ -29,13 +29,16 @@ public final class GlassUi {
     private GlassUi() {}
 
     public static boolean isUiFont(Identifier id) {
-        return UI_FONT.equals(id) || MENU_FONT_S.equals(id) || MENU_FONT_L.equals(id) || MENU_FONT_XL.equals(id);
+        return HUD_FONTS[1].equals(id) || HUD_FONTS[2].equals(id) || UI_FONT.equals(id) || MENU_FONT_S.equals(id) || MENU_FONT_L.equals(id) || MENU_FONT_XL.equals(id);
     }
 
     /** Меню: подбирает растр под размер буквы на экране. */
     public static void beginMenu(float pixelsPerUnit) {
         float em = 9.5f * 0.56f * pixelsPerUnit; // высота буквы типичной подписи меню в пикселях экрана
         font = em < 12.5f ? MENU_FONT_S : em < 21f ? MENU_FONT_L : MENU_FONT_XL;
+        String face=com.snowless.visual.SnowlessClient.CONFIG.menuTypeface;
+        if ("Manrope".equals(face)) font=HUD_FONTS[1];
+        if ("Comfortaa".equals(face)) font=HUD_FONTS[2];
         MenuTypeface.setDensity(pixelsPerUnit);
         inMenu = true;
     }

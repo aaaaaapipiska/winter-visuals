@@ -145,10 +145,11 @@ public final class CosmeticsRenderer {
     // Фаза взмаха накапливается, поэтому смена темпа (земля ↔ воздух) идёт плавно, без скачков
     private static void updateWingMotion(ClientPlayerEntity p, float dt) {
         boolean active = p.getVelocity().horizontalLengthSquared() > 0.015 || !p.isOnGround();
-        wingFreq = approachExp(wingFreq, active ? 4.8f : 2.1f, 4.0f, dt);
-        wingAmp = approachExp(wingAmp, active ? 16.0f : 7.0f, 4.0f, dt);
-        wingSpread = approachExp(wingSpread, active ? 1.0f : 0.0f, 3.0f, dt);
-        wingPhase = (wingPhase + wingFreq * dt) % (float) (Math.PI * 2.0);
+        var tune = AccessoryStudio.settings(PREVIEW_WINGS,SnowlessClient.CONFIG.getWingsStyle());
+        wingFreq = approachExp(wingFreq, active ? 4.8f : 2.1f, 4.0f / tune.damping, dt);
+        wingAmp = approachExp(wingAmp, active ? 16.0f : 7.0f, 4.0f / tune.damping, dt);
+        wingSpread = approachExp(wingSpread, active ? 1.0f : 0.0f, 3.0f / tune.damping, dt);
+        wingPhase = (wingPhase + wingFreq * dt * tune.speed) % (float) (Math.PI * 2.0);
         // В падении крылья задираются, в прыжке прижимаются; на поворотах отстают от корпуса
         float vy = p.isOnGround() ? 0.0f : (float) p.getVelocity().y;
         WING_LIFT.step(MathHelper.clamp(-vy * 55.0f, -12.0f, 22.0f), 7.0f, 0.62f, dt);
@@ -311,6 +312,8 @@ public final class CosmeticsRenderer {
         matrices.push();
         // Все стили крепятся к шее и вращаются вместе с головой (поворот и наклон, присяд, масштаб)
         anchorHead(matrices, body);
+        AccessoryStudio.transform(matrices,PREVIEW_HAT,style);
+        if (AccessoryStudio.imported(matrices)) { matrices.pop(); return; }
 
         if (grow < 0.999f) {
             // Появление: шляпа опускается на голову с пружинистым масштабом и полуоборотом
@@ -347,7 +350,7 @@ public final class CosmeticsRenderer {
             BufferBuilder core = Tessellator.getInstance().begin(VertexFormat.DrawMode.TRIANGLES, VertexFormats.POSITION_COLOR);
             drawSmoothTorus(core, m, 0.31f, 0.022f, r, g, b, Math.round(235 * op), segs, 6);
             BuiltBuffer coreBuilt = core.endNullable();
-            if (coreBuilt != null) BufferRenderer.drawWithGlobalProgram(coreBuilt);
+            if (coreBuilt != null) AccessoryStudio.mesh(coreBuilt);
 
             // Внешнее мягкое аддитивное свечение + 4 парящих кристаллика вокруг нимба
             RenderSystem.depthMask(false);
@@ -363,7 +366,7 @@ public final class CosmeticsRenderer {
                 drawOctahedron(glow, m, mx, my, mz, 0.022f, 0.038f, 255, 255, 255, Math.round(215 * op));
             }
             BuiltBuffer glowBuilt = glow.endNullable();
-            if (glowBuilt != null) BufferRenderer.drawWithGlobalProgram(glowBuilt);
+            if (glowBuilt != null) AccessoryStudio.mesh(glowBuilt);
 
         } else {
             // Для China Hat, Короны и Рогов — чёткое следование за поворотом и наклоном головы
@@ -426,7 +429,7 @@ public final class CosmeticsRenderer {
                 drawOctahedron(buf, m, 0f, h + 0.035f, 0f, 0.035f, 0.045f, 255, 255, 255, aMain);
 
                 BuiltBuffer built = buf.endNullable();
-                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+                if (built != null) AccessoryStudio.mesh(built);
 
             } else if (style == 3) {
                 // 3: Объёмная корона с толстым ободом, чередующимися зубцами и камнями
@@ -470,7 +473,7 @@ public final class CosmeticsRenderer {
                     }
                 }
                 BuiltBuffer built = buf.endNullable();
-                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+                if (built != null) AccessoryStudio.mesh(built);
 
             } else {
                 // 4: Объёмные 6-гранные изогнутые рога (правильно загнуты назад +Z и вверх +Y)
@@ -497,7 +500,7 @@ public final class CosmeticsRenderer {
                     }
                 }
                 BuiltBuffer built = buf.endNullable();
-                if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+                if (built != null) AccessoryStudio.mesh(built);
             }
         }
         matrices.pop();
@@ -665,13 +668,14 @@ public final class CosmeticsRenderer {
         Vec3d vel = p.getVelocity();
         float speed = (float) Math.sqrt(vel.x * vel.x + vel.z * vel.z) * 20.0f;
         capeRun = approachExp(capeRun, MathHelper.clamp(speed / 5.6f, 0.0f, 1.0f), 4.0f, dt);
-        capeClock = (capeClock + dt * (1.2f + 3.6f * capeRun)) % 6283.0f;
-        float turb = 0.45f + 4.2f * capeRun;
+        var tune = AccessoryStudio.settings(PREVIEW_CAPE,SnowlessClient.CONFIG.getCapeStyle());
+        capeClock = (capeClock + dt * tune.speed * (1.2f + 3.6f * capeRun)) % 6283.0f;
+        float turb = (0.45f + 4.2f * capeRun) * tune.amplitude;
         capeNormals();
 
         int steps = Math.max(1, Math.min(12, (int) Math.ceil(dt * 240.0f)));
         float h = dt / steps, invH = 1.0f / h;
-        float damp = (float) Math.exp(-CAPE_DAMP * h);
+        float damp = (float) Math.exp(-CAPE_DAMP * tune.damping * h);
         float floor = p.isOnGround() ? 0.02f : -64.0f;
         for (int s = 0; s < steps; s++) {
             float f = (s + 1) / (float) steps;
@@ -827,7 +831,16 @@ public final class CosmeticsRenderer {
         }
         matrices.push();
         matrices.translate(body.x(), body.y(), body.z());
-        drawCapeMesh(matrices, grid, style, timeSec, CAPE_LIGHT_WORLD, body.scale());
+        MatrixStack local=new MatrixStack();
+        anchorBodyTop(local,new Body(0,0,0,body.bodyYaw(),body.headYaw(),body.headPitch(),
+                body.sneak(),body.scale(),body.helmet(),body.chest()));
+        Matrix4f basis=local.peek().getPositionMatrix();
+        matrices.peek().getPositionMatrix().mul(basis);
+        AccessoryStudio.transform(matrices,PREVIEW_CAPE,style);
+        if (!AccessoryStudio.imported(matrices)) {
+            matrices.peek().getPositionMatrix().mul(new Matrix4f(basis).invert());
+            drawCapeMesh(matrices, grid, style, timeSec, CAPE_LIGHT_WORLD, body.scale());
+        }
         matrices.pop();
     }
 
@@ -984,7 +997,7 @@ public final class CosmeticsRenderer {
         diamond(buf, m, e1, eu, ev, 0.055f * scale, 0.07f * scale, tint);
 
         BuiltBuffer built = buf.endNullable();
-        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+        if (built != null) AccessoryStudio.mesh(built);
     }
 
     private static void ctri(BufferBuilder buf, Matrix4f m, float[] a, int[] ca, float[] b, int[] cb, float[] c, int[] cc) {
@@ -1146,7 +1159,7 @@ public final class CosmeticsRenderer {
         float unfold = easeOutBack(MathHelper.clamp((grow - 0.12f) / 0.88f, 0.0f, 1.0f));
         float emerge = easeOutCubic(Math.min(1.0f, grow * 1.7f));
         float u = MathHelper.clamp(unfold, 0.0f, 1.0f);
-        float amp = wingAmp * u;
+        float amp = wingAmp * u * AccessoryStudio.settings(PREVIEW_WINGS,style).amplitude;
         float s1 = (float) Math.sin(wingPhase), s2 = (float) Math.sin(wingPhase - 0.75f), s3 = (float) Math.sin(wingPhase - 1.45f);
         float lift = WING_LIFT.x * u, lag = WING_LAG.x * u;
         float sweep = (1.0f - unfold) * 80.0f + 6.0f + 10.0f * wingSpread;
@@ -1162,7 +1175,9 @@ public final class CosmeticsRenderer {
             matrices.push();
             anchorBodyTop(matrices, body);
             matrices.translate(0.0f, -0.17f, back);
+            AccessoryStudio.transform(matrices,PREVIEW_WINGS,style);
             matrices.scale(scale, scale, scale);
+            if (AccessoryStudio.imported(matrices)) { matrices.pop(); return; }
             Matrix4f[] seg = new Matrix4f[3];
             for (int side = -1; side <= 1; side += 2) {
                 float[] pv = model.pivots[side < 0 ? 0 : 1];
@@ -1192,7 +1207,7 @@ public final class CosmeticsRenderer {
                     if (part.side != side) continue;
                     RenderSystem.setShaderTexture(0, part.texture);
                     part.vb.bind();
-                    part.vb.draw(new Matrix4f(view).mul(seg[part.seg]), proj, prog);
+                    if (!AccessoryStudio.wing(seg[part.seg],part,tr,tg,tb)) part.vb.draw(new Matrix4f(view).mul(seg[part.seg]), proj, prog);
                 }
             }
             VertexBuffer.unbind();
@@ -1500,7 +1515,12 @@ public final class CosmeticsRenderer {
         matrices.push();
         matrices.translate(body.x(), body.y(), body.z());
         float[] eye = {(float) -body.x(), (float) -body.y(), (float) -body.z()};
-        drawKagune(matrices, kagPos, spec, style, grow, timeSec, eye);
+        matrices.peek().getPositionMatrix().mul(bodyM);
+        AccessoryStudio.transform(matrices,PREVIEW_KAGUNE,style);
+        if (!AccessoryStudio.imported(matrices)) {
+            matrices.peek().getPositionMatrix().mul(new Matrix4f(bodyM).invert());
+            drawKagune(matrices, kagPos, spec, style, grow, timeSec, eye);
+        }
         matrices.pop();
     }
 
@@ -1729,7 +1749,7 @@ public final class CosmeticsRenderer {
             if (style == 4) drawTailBlade(buf, m, smooth[k], radii[k], r, g, b);
         }
         BuiltBuffer built = buf.endNullable();
-        if (built != null) BufferRenderer.drawWithGlobalProgram(built);
+        if (built != null) AccessoryStudio.mesh(built);
 
         // Аддитивное свечение: оболочка с бегущими от корня импульсами, искры на остриях, «какухо» у корня
         RenderSystem.depthMask(false);
@@ -1756,7 +1776,7 @@ public final class CosmeticsRenderer {
             }
         }
         BuiltBuffer glowBuilt = glow.endNullable();
-        if (glowBuilt != null) BufferRenderer.drawWithGlobalProgram(glowBuilt);
+        if (glowBuilt != null) AccessoryStudio.mesh(glowBuilt);
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(true);
     }
@@ -2029,7 +2049,7 @@ public final class CosmeticsRenderer {
         // Своя анимация для превью, чтобы не сбивать физику крыльев, шляп и плаща игрока
         float sPhase = wingPhase, sAmp = wingAmp, sSpread = wingSpread;
         float sLift = WING_LIFT.x, sLag = WING_LAG.x, sHp = HAT_PITCH.x, sHr = HAT_ROLL.x, sHalo = HALO_LAG.x;
-        wingPhase = timeSec * 2.4f;
+        wingPhase = timeSec * 2.4f * (slot==PREVIEW_WINGS ? AccessoryStudio.settings(slot,style).speed : 1f);
         wingAmp = 9.0f;
         wingSpread = 0.35f;
         WING_LIFT.x = 0.0f;
@@ -2069,7 +2089,8 @@ public final class CosmeticsRenderer {
                     if (style > 0) {
                         matrices.push();
                         anchorBodyTop(matrices, b);
-                        drawCapeMesh(matrices, previewCapeGrid(timeSec), style, timeSec, CAPE_LIGHT_PREVIEW, 1.0f);
+                        AccessoryStudio.transform(matrices,slot,style);
+                        if (!AccessoryStudio.imported(matrices)) drawCapeMesh(matrices, previewCapeGrid(timeSec * AccessoryStudio.settings(slot,style).speed), style, timeSec, CAPE_LIGHT_PREVIEW, 1.0f);
                         matrices.pop();
                     }
                 }
@@ -2086,7 +2107,8 @@ public final class CosmeticsRenderer {
                         }
                         matrices.push();
                         anchorBodyTop(matrices, b);
-                        drawKagune(matrices, chains, spec, style, 1.0f, timeSec, null);
+                        AccessoryStudio.transform(matrices,slot,style);
+                        if (!AccessoryStudio.imported(matrices)) drawKagune(matrices, chains, spec, style, 1.0f, timeSec, null);
                         matrices.pop();
                     }
                 }

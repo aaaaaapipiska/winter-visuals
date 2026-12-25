@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.snowless.visual.config.ParticleProfile;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
@@ -86,6 +88,7 @@ public final class LandingWaveRenderer {
             airTicks++;
         } else if (onGround) {
             if (!wasOnGround && airTicks >= 3) {
+                ParticleStudio.emit(ParticleProfile.LAND,player.getPos().add(0,.1,0),20);
                 WAVES.add(new Wave(
                         player.getX(),
                         player.getY() + 0.03,

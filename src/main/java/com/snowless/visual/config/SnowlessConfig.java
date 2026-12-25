@@ -16,13 +16,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class SnowlessConfig {
+    public java.util.Map<String,ParticleProfile> particleProfiles=new java.util.HashMap<>();
+    public ParticleProfile particles(int source) {
+        if(particleProfiles==null) particleProfiles=new java.util.HashMap<>();
+        return particleProfiles.computeIfAbsent(ParticleProfile.key(this,source),k->new ParticleProfile(source));
+    }
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("snowless.json");
 
+    public float menuSize=.65f, menuLeft=-1f, menuTop=.5f;
     public boolean hudGrid=true, hudSnap=true;
     public static class HudWidgetConfig implements Cloneable {
         public float rotation, textScale=1f, offsetX, offsetY;
-        public int material, font, condition, group, layout;
+        public int material=-1, font, condition, group, layout;
         public int textColor, iconColor, background, border;
         public HudWidgetConfig copy() {
             try { return (HudWidgetConfig)super.clone(); }
@@ -43,7 +50,7 @@ public class SnowlessConfig {
             this.yPct = yPct;
             this.scale = scale;
             this.color = color;
-            if (!enabled && color==0xFFFFFFFF) material=3;
+            material=0;
         }
 
         public float getScale() { return Math.max(0.55f, Math.min(1.55f, scale)); }
@@ -65,7 +72,7 @@ public class SnowlessConfig {
     // Индекс 2 сохраняет выбор «Распад» из старых конфигов.
     public static final int KILL_SOUL = 0, KILL_ICE = 1, KILL_SHATTER = 2, KILL_EMBER = 3, KILL_BALLOON = 4;
     public static final String[] KILL_EFFECT_STYLE_NAMES = {"Душа", "Лёд", "Распад", "Угли", "Воздушный шар"};
-    public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3"};
+    public static final String[] SWING_STYLE_NAMES = {"Default", "Mode 1", "Mode 2", "Mode 3","Ключевые кадры"};
     public static final String[] TRAIL_MODE_NAMES = {"Полоса", "Голограммы", "Частицы", "Ветер"};
     public static final String[] TRAIL_PARTICLE_NAMES = {"Снежинки", "Звёзды", "Цветочки"};
     public static final String[] PARTICLE_STYLE_NAMES = {"Снежинки", "Закатные лепестки", "Созвездия", "Пух", "Сердечки"};
@@ -249,7 +256,12 @@ public class SnowlessConfig {
     public HudWidgetConfig widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
     public HudWidgetConfig widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
     public boolean itemPhysics = true;
-    public HudWidgetConfig widgetPhantom = new HudWidgetConfig(false, 0.02f, 0.72f, 1f, 0xFFFFFFFF);
+    private static HudWidgetConfig phantomDefaults() {
+        var widget=new HudWidgetConfig(false,.02f,.72f,1f,0xffffffff);
+        widget.material=3;
+        return widget;
+    }
+    public HudWidgetConfig widgetPhantom = phantomDefaults();
     public HudWidgetConfig widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, 0xCC3B82FF);
 
     public boolean customCrosshair = true;
@@ -257,6 +269,15 @@ public class SnowlessConfig {
     public boolean customHearts = true;
     public boolean customHunger = true;
     public boolean showSaturation = true;
+    public float cameraRoll, cameraLag, handFov=70, worldFov=70;
+    public boolean separateFov, thirdCustom, perItem=true, dayCycle, celestialColors;
+    public float thirdX,thirdY,thirdDistance=4,zoomSmooth=1,zoomSensitivity=1;
+    public float swayAmplitude,swayRate=1,swaySmooth=.5f;
+    public float windAngle=20, stoneGloss=1,woodGloss=1,metalGloss=1,otherGloss=1;
+    public float temperature,exposure,dayMinutes=20,sunScale=1,moonScale=1,starSize=1,starDensity=1,twinkle=.25f;
+    public int sunTint=0xffffc582, moonTint=0xffabcaff, cloudTint=0xffced7ec, horizonTint=0xffffbd91;
+    public String panorama="";
+    public float[][] swingKeys={{0,0,0,0,0,0},{-18,8,-14,-.05f,.04f,0},{-64,-28,-35,-.18f,-.08f,-.16f},{-25,-8,-12,-.06f,-.04f,0},{0,0,0,0,0,0}};
     public float zoomFovFactor = 0.25f;
 
     // Видео
@@ -409,6 +430,19 @@ public class SnowlessConfig {
     public HandPlacement placement(boolean left, boolean item) {
         if (item) return left ? leftItem : rightItem;
         return left ? leftHand : rightHand;
+    }
+
+    private java.util.Map<String,HandPlacement> itemSlots=new java.util.HashMap<>();
+    public HandPlacement itemSlot(boolean left,net.minecraft.item.ItemStack stack,boolean edit) {
+        HandPlacement base=placement(left,!stack.isEmpty());
+        if (!perItem || stack.isEmpty() || (!edit && itemSlots.isEmpty())) return base;
+        String id=(left?"L/":"R/")+net.minecraft.registry.Registries.ITEM.getId(stack.getItem());
+        if (!edit) return itemSlots.getOrDefault(id,base);
+        return itemSlots.computeIfAbsent(id,key->{
+            HandPlacement copy=new HandPlacement();
+            copy.set(base.x,base.y,base.depth);
+            return copy;
+        });
     }
 
     public boolean viewModel = true;
@@ -658,7 +692,7 @@ public class SnowlessConfig {
         widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, acc);
         widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, acc);
         widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, acc);
-        widgetPhantom = new HudWidgetConfig(false, 0.02f, 0.72f, 1f, 0xFFFFFFFF);
+        widgetPhantom = phantomDefaults();
         widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, acc);
         hudGlobalScale = 1.0f;
         save();
@@ -829,6 +863,10 @@ public class SnowlessConfig {
                 SnowlessConfig cfg = GSON.fromJson(data, SnowlessConfig.class);
                 if (cfg != null) {
                     if (cfg.localMist) cfg.customFog = false;
+                    if (cfg.itemSlots==null) cfg.itemSlots=new java.util.HashMap<>();
+                    if (cfg.swingKeys==null || cfg.swingKeys.length!=5 ||
+                            java.util.Arrays.stream(cfg.swingKeys).anyMatch(k->k==null || k.length!=6))
+                        cfg.swingKeys=new float[5][6];
                     if (cfg.leftHand == null) cfg.leftHand = new HandPlacement();
                     if (cfg.rightHand == null) cfg.rightHand = new HandPlacement();
                     if (cfg.leftItem == null) cfg.leftItem = new HandPlacement();
@@ -866,7 +904,8 @@ public class SnowlessConfig {
                     if (cfg.widgetTargetHud == null) cfg.widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetAdvisor == null) cfg.widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetTargetCooldowns == null) cfg.widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
-                    if (cfg.widgetPhantom == null) cfg.widgetPhantom = new HudWidgetConfig(false, 0.02f, 0.72f, 1f, 0xFFFFFFFF);
+                    if (cfg.widgetPhantom == null) cfg.widgetPhantom = phantomDefaults();
+                    if (cfg.widgetPhantom.material<0) cfg.widgetPhantom.material=3;
                     if (cfg.widgetWarden == null) cfg.widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, 0xCC3B82FF);
 
                     cfg.impactPreset = Math.floorMod(cfg.impactPreset, IMPACT_PRESET_NAMES.length);
@@ -918,11 +957,98 @@ public class SnowlessConfig {
         applyTheme(THEME_ROWAN);
     }
 
+    public static final class Accessory {
+        public float x,y,z,pitch,yaw,roll, scale=1, speed=1, amplitude=1, damping=1;
+        public float intensity=.8f;
+        public int first,second,third, material;
+        public String model="", texture="";
+    }
+
+    private java.util.Map<Integer,Accessory> accessories=new java.util.HashMap<>();
+    private java.util.Map<String,JsonObject> outfits=new java.util.HashMap<>();
+    private transient String serverKey;
+    private transient JsonObject beforeServer, joinedOutfit;
+    public Accessory accessory(int slot,int style) {
+        return accessories.computeIfAbsent(slot*1000+style,k->new Accessory());
+    }
+    public void resetAccessory(int slot,int style) {
+        accessories.remove(slot*1000+style);
+        save();
+    }
+    private static final String[] OUTFIT_KEYS={
+        "wingsStyle", "hatStyle", "capeStyle", "kaguneStyle", "swordStyle", "appleStyle", "armorStyle", "wingsColor", "hatColor", "capeColor", "kaguneColor", "swordColor", "appleColor", "wingsScale", "hatOpacity", "trailColor", "particleColor", "playerTrail", "trailMode", "trailParticleShape", "trailHologramInterval", "whiteCrystals", "particleStyle", "ambientParticleCount", "accessories"
+    };
+    private JsonObject captureOutfit() {
+        JsonObject all=GSON.toJsonTree(this).getAsJsonObject(), result=new JsonObject();
+        for(String key:OUTFIT_KEYS) if(all.has(key)) result.add(key,all.get(key));
+        return result;
+    }
+    private void wear(JsonObject data) {
+        SnowlessConfig other=GSON.fromJson(data,SnowlessConfig.class);
+        wingsStyle=other.wingsStyle;
+        hatStyle=other.hatStyle;
+        capeStyle=other.capeStyle;
+        kaguneStyle=other.kaguneStyle;
+        swordStyle=other.swordStyle;
+        appleStyle=other.appleStyle;
+        armorStyle=other.armorStyle;
+        wingsColor=other.wingsColor;
+        hatColor=other.hatColor;
+        capeColor=other.capeColor;
+        kaguneColor=other.kaguneColor;
+        swordColor=other.swordColor;
+        appleColor=other.appleColor;
+        wingsScale=other.wingsScale;
+        hatOpacity=other.hatOpacity;
+        trailColor=other.trailColor;
+        particleColor=other.particleColor;
+        playerTrail=other.playerTrail;
+        trailMode=other.trailMode;
+        trailParticleShape=other.trailParticleShape;
+        trailHologramInterval=other.trailHologramInterval;
+        whiteCrystals=other.whiteCrystals;
+        particleStyle=other.particleStyle;
+        ambientParticleCount=other.ambientParticleCount;
+        accessories=other.accessories;
+    }
+    public void enterServer(String address) {
+        leaveServer();
+        joinedOutfit=captureOutfit();
+        if(address==null || address.isBlank()) return;
+        serverKey=address.trim().toLowerCase(java.util.Locale.ROOT);
+        if(outfits.containsKey(serverKey)) {
+            beforeServer=captureOutfit();
+            wear(outfits.get(serverKey));
+        }
+    }
+    public boolean onServer() { return serverKey!=null; }
+    public boolean hasOutfit() { return serverKey!=null && outfits.containsKey(serverKey); }
+    public void storeOutfit() {
+        if(serverKey==null) return;
+        if(beforeServer==null) beforeServer=joinedOutfit;
+        outfits.put(serverKey,captureOutfit());
+        save();
+    }
+    public void removeOutfit() {
+        if(serverKey==null) return;
+        outfits.remove(serverKey);
+        if(beforeServer!=null) wear(beforeServer);
+        beforeServer=null;
+        save();
+    }
+    public void leaveServer() {
+        if(beforeServer!=null) wear(beforeServer);
+        beforeServer=null;
+        serverKey=null;
+    }
+
     public void save() {
         if (optPreset==4) customPerformance=new PerformanceSettings(this);
         try {
             Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, GSON.toJson(this));
+            JsonObject data=GSON.toJsonTree(this).getAsJsonObject();
+            if(beforeServer!=null) beforeServer.entrySet().forEach(e->data.add(e.getKey(),e.getValue()));
+            Files.writeString(FILE, GSON.toJson(data));
         } catch (IOException ignored) {}
     }
 }

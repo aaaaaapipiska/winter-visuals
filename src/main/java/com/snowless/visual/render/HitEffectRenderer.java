@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.snowless.visual.config.ParticleProfile;
+
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
@@ -61,6 +63,10 @@ public final class HitEffectRenderer {
     /** Удар по сущности. */
     public static void onHit(Entity target) {
         if (!enabled()) return;
+        if (ParticleStudio.custom(ParticleProfile.HIT)) {
+            ParticleStudio.emit(ParticleProfile.HIT,target.getPos().add(0,target.getHeight()*.55,0),14);
+            return;
+        }
         var mc = MinecraftClient.getInstance();
         if (SnowlessClient.CONFIG.getHitEffectStyle() == HIT_BLOOD && mc.crosshairTarget instanceof EntityHitResult hit
                 && hit.getEntity() == target) {
@@ -74,6 +80,7 @@ public final class HitEffectRenderer {
     public static void preview() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || SnowlessClient.CONFIG == null) return;
+        if (ParticleStudio.custom(ParticleProfile.HIT)) { ParticleStudio.preview(ParticleProfile.HIT); return; }
         Vec3d look = mc.player.getRotationVec(1f);
         Vec3d p = mc.player.getEyePos().add(look.multiply(2.6));
         spawn(p.x, p.y - 0.2, p.z, 0.6f, 1.8f);

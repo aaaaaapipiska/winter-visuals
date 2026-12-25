@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.snowless.visual.config.ParticleProfile;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
@@ -106,6 +108,7 @@ public final class KillEffectRenderer {
             var effect = new DeathEffect(entity, preview, model, style, cfg.getKillEffectColor(), now);
             if (active.size() >= MAX_ACTIVE) active.remove(0);
             active.add(effect);
+            ParticleStudio.emit(ParticleProfile.KILL,entity.getPos().add(0,entity.getHeight()*.6,0),28);
         } catch (RuntimeException | LinkageError error) {
             // Несовместимая сторонняя модель остаётся в ванильном рендере.
             LOG.warn("Cannot capture death model for {}", entity.getType(), error);

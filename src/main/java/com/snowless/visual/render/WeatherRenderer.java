@@ -187,6 +187,7 @@ public final class WeatherRenderer {
         ClientWorld world = client.world;
         boolean snow = mode == 2;
         float wind = cfg.getWeatherWind();
+        float windX=MathHelper.cos(cfg.windAngle*.017453293f),windZ=MathHelper.sin(cfg.windAngle*.017453293f);
         int max = Math.round(qualityBase(cfg) * cfg.getWeatherIntensity()
                 * (0.50f + 0.50f * SnowlessClient.perfScale()) * (snow ? 2.45f : 1.25f));
         Vec3d c = client.gameRenderer.getCamera().getPos();
@@ -194,8 +195,8 @@ public final class WeatherRenderer {
             Drop d = DROPS.get(i);
             d.px = d.x; d.py = d.y; d.pz = d.z;
             if (snow) {
-                d.vx = wind * 0.032f + 0.007f * MathHelper.sin(d.phase);
-                d.vz = d.vx * 0.35f;
+                d.vx = windX * wind * 0.032f + 0.007f * MathHelper.sin(d.phase);
+                d.vz = windZ * wind * .032f;
             }
             d.x += d.vx; d.y += d.vy; d.z += d.vz;
             double dx = d.x - c.x, dz = d.z - c.z;
@@ -233,9 +234,9 @@ public final class WeatherRenderer {
                 d.offsetX = RANDOM.nextFloat() * 1.6f - 0.8f;
                 d.offsetZ = RANDOM.nextFloat() * 1.6f - 0.8f;
             } else {
-                d.vx = wind * (mode == 3 ? 0.16f : 0.065f);
+                d.vx = windX * wind * (mode == 3 ? 0.16f : 0.065f);
                 d.vy = -0.95f - RANDOM.nextFloat() * 0.3f;
-                d.vz = d.vx * 0.4f;
+                d.vz = windZ * wind * (mode==3?.16f:.065f);
                 d.size = 0.006f + RANDOM.nextFloat() * 0.005f;
             }
             d.px = d.x; d.py = d.y; d.pz = d.z;
@@ -702,6 +703,7 @@ public final class WeatherRenderer {
         BufferBuilder buf = begin();
         int count = Math.min(42, Math.round(54 * cfg.getWeatherScreenRate() * cfg.getWeatherIntensity()));
         float wind = cfg.getWeatherWind();
+        float windX=MathHelper.cos(cfg.windAngle*.017453293f),windZ=MathHelper.sin(cfg.windAngle*.017453293f);
         for (int i = 0; i < count; i++) {
             float cycle = time * (0.32f + (i % 7) * 0.036f) + i * 0.618034f;
             int k = (int) cycle;
@@ -711,7 +713,7 @@ public final class WeatherRenderer {
             float u = (seed & 1023) / 1024f, v = ((seed >>> 10) & 1023) / 1024f;
             float r = h * (0.005f + (seed >>> 24) * 0.000039f);
             float slide = t * t * (0.10f + r / h * 9f);
-            float x = w * u + h * slide * wind * 0.065f, y = h * (v * 0.91f - 0.06f + slide);
+            float x = w * u + h * slide * windX * wind * 0.065f, y = h * (v * 0.91f - 0.06f + slide);
             float dx = x - w * 0.5f, dy = y - h * 0.5f;
             float a = smooth(0, 0.09f, t) * (1f - smooth(0.65f, 1f, t))
                     * smooth(0.012f, 0.06f, (dx * dx + dy * dy) / (h * h));

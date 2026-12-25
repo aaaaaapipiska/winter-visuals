@@ -232,7 +232,7 @@ public final class HudRenderer {
     }
 
     private static int lastCombat=-100;
-    private static net.minecraft.client.network.ClientPlayerEntity combatPlayer;
+    private static java.util.UUID combatPlayer;
 
     public static float[] drawWidget(DrawContext ctx, TextRenderer tr, MinecraftClient client,
                                      int id, int sw, int sh, float dt, boolean preview) {
@@ -240,7 +240,8 @@ public final class HudRenderer {
         HudWidgetConfig wc = getWidgetConfig(id);
         var player=client.player;
         if (player==null) return null;
-        if (combatPlayer!=player) { combatPlayer=player; lastCombat=-100; }
+        if (wc.material<0) wc.material=id==WIDGET_PHANTOM ? 3:0;
+        if (combatPlayer!=player.getUuid() || lastCombat>player.age) { combatPlayer=player.getUuid(); lastCombat=-100; }
         if (player.hurtTime>0 || (player.getLastAttackTime()>0 && player.age-player.getLastAttackTime()<10))
             lastCombat=player.age;
         if (!preview && ((wc.condition==1 && player.age-lastCombat>100)
@@ -344,6 +345,22 @@ public final class HudRenderer {
     }
 
     // ==================== ВИДЖЕТ КД ПРЕДМЕТОВ ТАРГЕТА ====================
+    private static void itemIcon(DrawContext ctx,ItemStack stack,int x,int y) {
+        int tint=GlassUi.widget.iconColor;
+        if(tint==0) { ctx.drawItem(stack,x,y); return; }
+        ctx.draw();
+        float[] old=com.mojang.blaze3d.systems.RenderSystem.getShaderColor();
+        float r=old[0],g=old[1],b=old[2],a=old[3];
+        try {
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor((tint>>16&255)/255f,
+                    (tint>>8&255)/255f,(tint&255)/255f,(tint>>>24)/255f);
+            ctx.drawItem(stack,x,y);
+            ctx.draw();
+        } finally {
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(r,g,b,a);
+        }
+    }
+
     private static void renderPhantom(DrawContext ctx, TextRenderer tr, MinecraftClient client) {
         if (client.player == null) return;
         if (GlassUi.widget.material!=3)
@@ -356,7 +373,7 @@ public final class HudRenderer {
             if (stack.isEmpty()) continue;
             int cols=vertical()?3:9;
             int x = i % cols * 18 + 1, y = i / cols * 18 + 1;
-            ctx.drawItem(stack, x, y);
+            itemIcon(ctx,stack, x, y);
             ctx.drawStackOverlay(tr, stack, x, y);
         }
         ctx.getMatrices().pop();
@@ -432,7 +449,7 @@ public final class HudRenderer {
             ctx.getMatrices().push();
             ctx.getMatrices().translate(5.5f, ry + 0.6f, 0f);
             ctx.getMatrices().scale(0.68f, 0.68f, 1f);
-            ctx.drawItem(cd.icon, 0, 0);
+            itemIcon(ctx,cd.icon, 0, 0);
             ctx.getMatrices().pop();
 
             GlassUi.drawText(ctx, tr, cd.getLabel(), 19.0f, ry + 2.6f, 0xFFE8E8EA, 0.59f);
@@ -489,7 +506,7 @@ public final class HudRenderer {
         ctx.getMatrices().push();
         ctx.getMatrices().translate(x + 8.5f, y + 1.5f, 0f);
         ctx.getMatrices().scale(0.94f, 0.94f, 1f);
-        ctx.drawItem(s.stack, 0, 0);
+        itemIcon(ctx,s.stack, 0, 0);
         ctx.getMatrices().pop();
 
         float sw = GlassUi.getTextWidth(tr, s.slotLabel, 0.50f);
@@ -620,7 +637,7 @@ public final class HudRenderer {
             ctx.getMatrices().push();
             ctx.getMatrices().translate(5.5f, ry + 0.8f, 0f);
             ctx.getMatrices().scale(0.66f, 0.66f, 1f);
-            ctx.drawItem(st, 0, 0);
+            itemIcon(ctx,st, 0, 0);
             ctx.getMatrices().pop();
 
             String name = st.getName().getString();
@@ -828,7 +845,7 @@ public final class HudRenderer {
                 ctx.getMatrices().push();
                 ctx.getMatrices().translate(ax + 1f, 35.4f, 0f);
                 ctx.getMatrices().scale(0.58f, 0.58f, 1f);
-                ctx.drawItem(piece, 0, 0);
+                itemIcon(ctx,piece, 0, 0);
                 ctx.getMatrices().pop();
 
                 int pct = preview ? fakePcts[i] : TargetIntelTracker.getDurabilityPercent(piece);
@@ -857,12 +874,16 @@ public final class HudRenderer {
         float op = Math.max(0.12f, Math.min(1f, opacity));
         float cut = Math.min(5f, h * 0.28f);
         boolean drawn=false;
-        if (useLiquid && (GlassUi.widget==null || GlassUi.widget.rotation==0) && h>0 && w>0) {
+        if (useLiquid && h>0 && w>0) {
             var m=ctx.getMatrices().peek().getPositionMatrix();
             float sw=ctx.getScaledWindowWidth(), sh=ctx.getScaledWindowHeight();
             ctx.draw();
-            drawn=liquid.draw((m.m30()+x*m.m00())/sw,(m.m31()+y*m.m11())/sh,
-                    w*m.m00()/sw,h*m.m11()/sh,Math.min(.5f,r/h),.25f,.1f,.96f*SnowlessClient.CONFIG.glassOpacity*op,-.018f,0,false);
+            float scale=(float)Math.hypot(m.m00(),m.m01());
+            float cx=m.m30()+(x+w/2)*m.m00()+(y+h/2)*m.m10();
+            float cy=m.m31()+(x+w/2)*m.m01()+(y+h/2)*m.m11();
+            liquid.rotation=(float)Math.atan2(m.m01(),m.m00());
+            drawn=liquid.draw((cx-w*scale/2)/sw,(cy-h*scale/2)/sh,
+                    w*scale/sw,h*scale/sh,Math.min(.5f,r/h),.25f,.1f,.96f*SnowlessClient.CONFIG.glassOpacity*op,-.018f,0,false);
         }
         if (drawn) {
             GlassUi.drawRoundedRect(ctx,x,y,w,h,r,GlassUi.applyAlpha(0x15000000 | (accent&0xffffff),op));

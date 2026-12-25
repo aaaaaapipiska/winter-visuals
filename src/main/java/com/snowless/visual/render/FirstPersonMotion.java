@@ -14,7 +14,23 @@ import net.minecraft.util.math.RotationAxis;
 
 public final class FirstPersonMotion {
     private static final TurnResponse turn=new TurnResponse();
-    private static float weight;
+    private static float weight, roll, speed, sway, phase, previousYaw;
+    private static long sampled;
+
+    public static void keyframe(MatrixStack m,net.minecraft.util.Arm arm,float swing) {
+        float t=Math.clamp(swing,0f,1f)*4;
+        int i=Math.min(3,(int)t);
+        t-=i;
+        t=t*t*(3-2*t);
+        var keys=SnowlessClient.CONFIG.swingKeys;
+        float[] a=keys[i],b=keys[i+1];
+        float sign=arm==net.minecraft.util.Arm.LEFT?-1:1;
+        m.translate(sign*(a[3]+(b[3]-a[3])*t),a[4]+(b[4]-a[4])*t,a[5]+(b[5]-a[5])*t);
+        m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(a[0]+(b[0]-a[0])*t));
+        m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(sign*(a[1]+(b[1]-a[1])*t)));
+        m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(sign*(a[2]+(b[2]-a[2])*t)));
+    }
+
     static float blurX, blurY;
     private static int playerId;
     private static long previous, elapsed, onTarget;
@@ -29,16 +45,31 @@ public final class FirstPersonMotion {
         if (cfg==null || thirdPerson || mc.player==null || subject!=mc.player || !subject.isAlive()
                 || mc.currentScreen!=null || mc.isPaused() || InspectCamera.isRendering()
                 || ZoomController.isZoomed() || mc.player.isUsingSpyglass()) {
+            sampled=0; roll=sway=speed=0;
             turn.reset();
             clearPractice();
             return;
         }
         if (playerId!=subject.getId()) {
             playerId=subject.getId();
+            sampled=0; roll=sway=speed=0;
             turn.reset();
             clearPractice();
         }
         if (!cfg.practiceAim) clearPractice();
+        long now=System.nanoTime();
+        float dt=sampled==0?0:Math.clamp((now-sampled)*1e-9f,0f,.08f);
+        sampled=now;
+        float rate=dt==0?0:net.minecraft.util.math.MathHelper.wrapDegrees(camera.getYaw()-previousYaw)/dt;
+        previousYaw=camera.getYaw();
+        float v=(float)subject.getVelocity().horizontalLength();
+        float blend=(float)-Math.expm1(-10*dt);
+        speed+=((dt==0?0:v)-speed)*blend;
+        roll+=(Math.clamp(-rate/320,-1f,1f)*cfg.cameraRoll-roll)*blend;
+        float tilt=Math.clamp((speed-v)*cfg.cameraLag*6,-3f,3f);
+        camera.getRotation().rotateZ((float)Math.toRadians(roll)).rotateX((float)Math.toRadians(tilt));
+        phase=(phase+dt*cfg.swayRate*7f)%6.2831855f;
+        sway+=(Math.min(1f,v*5)*cfg.swayAmplitude-sway)*(float)-Math.expm1(-dt/(.025+cfg.swaySmooth*.28));
         if (cfg.handInertia<=0 && cfg.turnBlur<=0) { turn.reset(); return; }
         var velocity=subject.getVelocity();
         double yaw=Math.toRadians(camera.getYaw());
@@ -53,6 +84,7 @@ public final class FirstPersonMotion {
     }
 
     public static void apply(MatrixStack matrices) {
+        if (sway>.001f) matrices.translate(Math.sin(phase)*.034*sway,Math.sin(phase*2)*.018*sway,0);
         if (weight<=0) return;
         float x=turn.x*weight, y=turn.y*weight;
         matrices.translate(x*.045f,y*.034f,0);

@@ -40,7 +40,7 @@ public final class ZoomController {
                 ? (SnowlessClient.CONFIG != null ? SnowlessClient.CONFIG.getZoomFovFactor() : 0.25)
                 : 1.0;
 
-        double speed = active ? 16.0 : 14.0;
+        double speed = (active ? 16.0 : 14.0) / Math.max(.1f,SnowlessClient.CONFIG.zoomSmooth);
         currentMultiplier += (target - currentMultiplier) * (1.0 - Math.exp(-speed * dt));
 
         if (Math.abs(currentMultiplier - target) < 0.001) {
@@ -53,6 +53,6 @@ public final class ZoomController {
     }
 
     public static double getSensitivityMultiplier() {
-        return MathHelper.clamp(0.25 + currentMultiplier * 0.75, 0.25, 1.0);
+        return MathHelper.clamp((0.25 + currentMultiplier * 0.75)*SnowlessClient.CONFIG.zoomSensitivity, .025, 2.0);
     }
 }

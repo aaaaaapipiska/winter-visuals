@@ -26,10 +26,37 @@ final class MenuAssets {
 
     MenuAssets() { refresh(); }
 
+    private final List<String> skies=new ArrayList<>();
+    private final List<String> sprites=new ArrayList<>();
+    void openParticles() { Util.getOperatingSystem().open(ROOT.resolve("particles").toFile()); }
+    String nextSprite(String name,int step) {
+        if(sprites.isEmpty()) return "";
+        int at=sprites.indexOf(name);
+        return sprites.get(at<0?0:Math.floorMod(at+step,sprites.size()));
+    }
+    private final List<String> objects=new ArrayList<>(), skins=new ArrayList<>();
+    void openWardrobe() { Util.getOperatingSystem().open(ROOT.resolve("cosmetics").toFile()); }
+    String nextModel(boolean mesh,String name,int step) {
+        var list=mesh?objects:skins;
+        return list.get(Math.floorMod(Math.max(0,list.indexOf(name))+step,list.size()));
+    }
+    void openSky() { Util.getOperatingSystem().open(ROOT.resolve("skies").toFile()); }
+    String nextSky(String name,int step) {
+        return skies.get(Math.floorMod(Math.max(0,skies.indexOf(name))+step,skies.size()));
+    }
     void open() { Util.getOperatingSystem().open(ROOT.toFile()); }
 
     void refresh() {
         close();
+        sprites.clear();
+        scan("particles",sprites,".*[.]png");
+        objects.clear(); skins.clear();
+        objects.add(""); skins.add("");
+        scan("cosmetics",objects,".*[.]obj");
+        scan("cosmetics",skins,".*[.]png");
+        skies.clear();
+        skies.add("");
+        scan("skies",skies,".*[.](jpg|jpeg|png)");
         fonts.clear();
         backgrounds.clear();
         Collections.addAll(fonts,"","Manrope","Comfortaa");
@@ -63,7 +90,7 @@ final class MenuAssets {
         face=name;
         fontError=null;
         try {
-            MenuTypeface.load(fonts.contains(name) ? name : "", fonts.indexOf(name)>2 ? ROOT.resolve("fonts").resolve(name) : null);
+            MenuTypeface.load(fonts.indexOf(name)>2 ? name : "", fonts.indexOf(name)>2 ? ROOT.resolve("fonts").resolve(name) : null);
         } catch (Exception e) { MenuTypeface.clear(); fontError="Ошибка шрифта"; log(e); }
     }
 

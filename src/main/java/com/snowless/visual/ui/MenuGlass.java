@@ -16,6 +16,7 @@ final class MenuGlass implements AutoCloseable {
             in vec2 origin;
             in float spin;
             uniform vec4 rect;
+            uniform mat2 turn;
             uniform float progress;
             out vec2 uv;
             void main() {
@@ -31,7 +32,7 @@ final class MenuGlass implements AutoCloseable {
                     pos = origin + d / vec2(1.5, 1.) * (1.-.1*t);
                     pos += dir * t * (.45 + .22*t) + vec2(.036*spin*t, -.12*t*t);
                 }
-                gl_Position = vec4((rect.xy + pos * rect.zw)*2. - 1., 0., 1.);
+                gl_Position = vec4((rect.xy + .5*rect.zw + turn*((pos-.5)*rect.zw))*2. - 1., 0., 1.);
             }
             """;
 
@@ -39,6 +40,7 @@ final class MenuGlass implements AutoCloseable {
             #version 150
             uniform sampler2D scene;
             uniform vec4 sampleRect;
+            uniform mat2 turn;
             uniform vec4 optics;
             uniform vec4 leftTone, midTone, rightTone;
             uniform float stopAt;
@@ -65,7 +67,7 @@ final class MenuGlass implements AutoCloseable {
                 vec2 at = uv - n * (edge*edge*radius*.58*optics.y)/size;
                 vec2 dx = vec2(5.,0.)/size;
                 vec2 dy = vec2(0.,5.)/size;
-                at = sampleRect.xy + at*sampleRect.zw;
+                at = sampleRect.xy + .5*sampleRect.zw + turn*((at-.5)*sampleRect.zw);
                 dx *= sampleRect.zw*optics.x;
                 dy *= sampleRect.zw*optics.x;
                 vec3 rgb = texture(scene,at).rgb*4.;
@@ -95,7 +97,8 @@ final class MenuGlass implements AutoCloseable {
 
     private int program, vao, vbo, texture, fbo, width, height;
     private int optics, leftTone, midTone, rightTone, stopAt;
-    private int sampleRect, rect, size, pointer, progress, radius, opacity, tint;
+    float rotation;
+    private int turn, sampleRect, rect, size, pointer, progress, radius, opacity, tint;
     private boolean disabled, frozen;
 
     private boolean hud, captured;
@@ -124,7 +127,7 @@ final class MenuGlass implements AutoCloseable {
             int sw = vp.get(2), sh = vp.get(3);
             int left = Math.round(x*sw), bottom = Math.round((1-y-h)*sh);
             int pw = Math.round(w*sw), ph = Math.round(h*sh);
-            if (pw < 2 || ph < 2 || left < 0 || bottom < 0 || left+pw > sw || bottom+ph > sh) return false;
+            if (pw < 2 || ph < 2 || (!hud && (left < 0 || bottom < 0 || left+pw > sw || bottom+ph > sh))) return false;
             glDisable(GL_SCISSOR_TEST);
             if (program == 0) init();
             glBindTexture(GL_TEXTURE_2D, texture);
@@ -160,6 +163,8 @@ final class MenuGlass implements AutoCloseable {
             glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
             glUseProgram(program);
             glBindVertexArray(vao);
+            float cos=(float)Math.cos(rotation), sin=(float)Math.sin(rotation);
+            glUniformMatrix2fv(turn,false,stack.floats(cos,-sin*sw/sh,sin*sh/sw,cos));
             glUniform4f(rect, (float)left/sw, (float)bottom/sh, (float)pw/sw, (float)ph/sh);
             if (hud) glUniform4f(sampleRect,(float)left/sw,(float)bottom/sh,(float)pw/sw,(float)ph/sh);
             else glUniform4f(sampleRect,0,0,1,1);
@@ -234,6 +239,7 @@ final class MenuGlass implements AutoCloseable {
         midTone=glGetUniformLocation(program,"midTone");
         rightTone=glGetUniformLocation(program,"rightTone");
         stopAt=glGetUniformLocation(program,"stopAt");
+        turn=glGetUniformLocation(program,"turn");
         sampleRect = glGetUniformLocation(program,"sampleRect");
         rect = glGetUniformLocation(program,"rect");
         size = glGetUniformLocation(program,"size");

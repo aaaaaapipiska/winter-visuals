@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.snowless.visual.config.ParticleProfile;
+
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
@@ -109,6 +111,10 @@ public final class TrailRenderer {
         }
 
         int mode = SnowlessClient.CONFIG.getTrailMode();
+        if (mode==2 && ParticleStudio.custom(ParticleProfile.TRAIL)) {
+            if (!BACK_PARTICLES.isEmpty()) clearAll();
+            return;
+        }
         if (previousMode != mode) {
             clearAll();
             previousMode = mode;

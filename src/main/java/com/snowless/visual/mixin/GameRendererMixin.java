@@ -32,6 +32,12 @@ public class GameRendererMixin {
 
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
     private void snowless$applyZoomFov(Camera camera, float tickDelta, boolean changingFov, CallbackInfoReturnable<Float> cir) {
+        var cfg=SnowlessClient.CONFIG;
+        var mc=MinecraftClient.getInstance();
+        if (cfg!=null && cfg.separateFov && mc.player!=null && !mc.player.isUsingSpyglass()) {
+            float base=changingFov ? mc.options.getFov().getValue() : 70f;
+            cir.setReturnValue(Math.clamp(cir.getReturnValue()*(changingFov?cfg.worldFov:cfg.handFov)/base,1f,165f));
+        }
         if (!changingFov) return;
         ZoomController.updateFrame();
         double mult = ZoomController.getFovMultiplier();

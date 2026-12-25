@@ -8,6 +8,7 @@ import com.snowless.visual.config.SnowlessConfig;
 import com.snowless.visual.render.BlockOverlayRenderer;
 import com.snowless.visual.render.CosmeticsRenderer;
 import com.snowless.visual.render.CrystalParticleRenderer;
+import com.snowless.visual.render.ParticleStudio;
 import com.snowless.visual.render.CustomSkyRenderer;
 import com.snowless.visual.render.HandOutlineRenderer;
 import com.snowless.visual.render.EnderPearlRenderer;
@@ -78,6 +79,8 @@ public class SnowlessClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CustomSkyRenderer.preload());
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> KillEffectRenderer.preload());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HudRenderer.shutdown());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ParticleStudio.reload());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> com.snowless.visual.render.AccessoryStudio.close());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> KillEffectRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CustomSkyRenderer.shutdown());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> HandOutlineRenderer.shutdown());
@@ -118,11 +121,17 @@ public class SnowlessClient implements ClientModInitializer {
                 (text, overlay) -> com.snowless.visual.util.AutoWarden.message(text.getString()));
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
                 (text, overlay) -> { if (!overlay) FunEvents.message(text.getString()); });
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->{
+            var entry=client.getCurrentServerEntry();
+            CONFIG.enterServer(entry==null ? null : entry.address);
+        });
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) -> {
+                    CONFIG.leaveServer();
                     FunEvents.reset();
                     ClientProjectiles.switchWorld(null);
                     TrailRenderer.resetWorld();
+                    ParticleStudio.reset();
                     StructureTracker.reset();
                     WeatherRenderer.clearAll();
                     FrameBudget.reset();
@@ -161,6 +170,7 @@ public class SnowlessClient implements ClientModInitializer {
             InspectCamera.tick(client);
             KillEffectRenderer.tick(client);
             LandingWaveRenderer.tick(client);
+            ParticleStudio.tick(client);
             CrystalParticleRenderer.tick(client);
             HitEffectRenderer.tick(client);
             EnderPearlRenderer.tick(client);
@@ -266,6 +276,7 @@ public class SnowlessClient implements ClientModInitializer {
             KillEffectRenderer.render(context);
             CosmeticsRenderer.render(context);
             CrystalParticleRenderer.render(context);
+            ParticleStudio.render(context);
             HitEffectRenderer.render(context);
             WeatherRenderer.renderWorld(context);
         });

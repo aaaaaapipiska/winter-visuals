@@ -14,6 +14,52 @@ public class HudEditorScreen extends Screen {
     private final Screen parent;
     private final float[][] bounds = new float[HudRenderer.WIDGET_COUNT][4];
 
+    private boolean colors, dockRight=true;
+    private int channel;
+    private record State(HudWidgetConfig[] items, float scale, boolean grid, boolean snap) {}
+    private final java.util.ArrayDeque<State> history=new java.util.ArrayDeque<>();
+    private void remember() {
+        var cfg=SnowlessClient.CONFIG;
+        HudWidgetConfig[] items=new HudWidgetConfig[HudRenderer.WIDGET_COUNT];
+        for(int i=0;i<items.length;i++) items[i]=HudRenderer.getWidgetConfig(i).copy();
+        if(history.size()>=48) history.removeFirst();
+        history.addLast(new State(items,cfg.hudGlobalScale,cfg.hudGrid,cfg.hudSnap));
+    }
+    private void undo() {
+        if(history.isEmpty()) return;
+        var state=history.removeLast();
+        var c=SnowlessClient.CONFIG;
+        var a=state.items;
+        c.widgetWatermark=a[0]; c.widgetHotkeys=a[1]; c.widgetCooldowns=a[2]; c.widgetPotions=a[3];
+        c.widgetTargetHud=a[4]; c.widgetAdvisor=a[5]; c.widgetTargetCooldowns=a[6];
+        c.widgetWarden=a[7]; c.widgetPhantom=a[8];
+        c.hudGlobalScale=state.scale; c.hudGrid=state.grid; c.hudSnap=state.snap;
+        draggingWidget=-1; dragControl=0;
+        syncPickerFromSelected();
+        c.save();
+    }
+
+    private int color() {
+        var w=HudRenderer.getWidgetConfig(selected);
+        return switch(channel) {
+            case 1 -> w.textColor;
+            case 2 -> w.iconColor;
+            case 3 -> w.background;
+            case 4 -> w.border;
+            default -> w.color;
+        };
+    }
+    private void color(int argb) {
+        var w=HudRenderer.getWidgetConfig(selected);
+        switch(channel) {
+            case 1 -> w.textColor=argb;
+            case 2 -> w.iconColor=argb;
+            case 3 -> w.background=argb;
+            case 4 -> w.border=argb;
+            default -> w.color=argb;
+        }
+    }
+
     private int selected = HudRenderer.WIDGET_TARGET;
     private int draggingWidget = -1;
     private float dragOffX, dragOffY;
@@ -24,7 +70,7 @@ public class HudEditorScreen extends Screen {
 
     private float openAnim = 0f;
     private long lastNanos = System.nanoTime();
-    private float inspX, inspY, inspW = 204f, inspH = 148f;
+    private float inspX, inspY, inspW = 204f, inspH = 170f;
     private float svX, svY, svW, svH, hueX, hueY, hueW, hueH, alpX, alpY, alpW, alpH, scX, scY, scW;
 
     public HudEditorScreen(Screen parent) {
@@ -35,18 +81,18 @@ public class HudEditorScreen extends Screen {
 
     private void syncPickerFromSelected() {
         HudWidgetConfig wc = HudRenderer.getWidgetConfig(selected);
-        float[] hsv = GlassUi.rgbToHsv(wc.getRgb());
+        float[] hsv = GlassUi.rgbToHsv((color()==0 ? 0xffffff:color()&0xffffff));
         pHue = hsv[0];
         pSat = hsv[1];
         pVal = hsv[2];
-        pAlpha = ((wc.color >>> 24) & 0xFF) / 255f;
+        pAlpha = color()==0 ? 1f : (color()>>>24)/255f;
     }
 
     private void pushPickerToSelected() {
         HudWidgetConfig wc = HudRenderer.getWidgetConfig(selected);
         int rgb = GlassUi.hsvToRgb(pHue, pSat, pVal);
         int a = Math.max(25, Math.min(255, Math.round(pAlpha * 255f)));
-        wc.color = (a << 24) | rgb;
+        color((a << 24) | rgb);
     }
 
     @Override
@@ -75,6 +121,12 @@ public class HudEditorScreen extends Screen {
         GlassUi.drawLine(context, 0f, this.height * 0.5f, this.width, this.height * 0.5f, 0.6f, GlassUi.applyAlpha(0x18FFFFFF, ease));
 
         // Рисуем все 5 виджетов
+        if (SnowlessClient.CONFIG.hudGrid) {
+            for(int x=0;x<width;x+=12) context.fill(x,0,x+1,height,0x0affffff);
+            for(int y=0;y<height;y+=12) context.fill(0,y,width,y+1,0x0affffff);
+        }
+        HudRenderer.startPreview();
+        try {
         for (int i = 0; i < HudRenderer.WIDGET_COUNT; i++) {
             HudWidgetConfig wc = HudRenderer.getWidgetConfig(i);
             float[] b = HudRenderer.drawWidget(context, this.textRenderer, mc, i, this.width, this.height, dt, true);
@@ -91,7 +143,8 @@ public class HudEditorScreen extends Screen {
         }
 
         // Плавающая стеклянная панель настройки выбранного виджета (внизу по центру)
-        inspX = (this.width - inspW) * 0.5f;
+        } finally { HudRenderer.endPreview(); }
+        inspX = dockRight ? width-inspW-6 : 6;
         inspY = this.height - inspH - 12f + (1f - ease) * 14f;
         HudWidgetConfig wc = HudRenderer.getWidgetConfig(selected);
 
@@ -124,11 +177,29 @@ public class HudEditorScreen extends Screen {
         String scLbl = Math.round(wc.getScale() * 100f) + "%";
         GlassUi.drawText(context, this.textRenderer, scLbl, scX + scW + 6f, scY - 3f, GlassUi.applyAlpha(0xFFDCE4F2, ease), 0.60f);
 
+        drawMiniBtn(context,inspX+9,inspY+35,60,13,"Макет",colors?0xff999999:0xffffffff,ease);
+        drawMiniBtn(context,inspX+72,inspY+35,60,13,"Цвета",colors?0xffffffff:0xff999999,ease);
+        drawMiniBtn(context,inspX+135,inspY+35,60,13,dockRight?"← Панель":"Панель →",0xffeeeeee,ease);
+        if (!colors) {
+            String[] labels={"Поворот  "+Math.round(wc.rotation)+"°","Текст  "+Math.round(wc.textScale*100)+"%",
+                new String[]{"Liquid Glass","Matte","OLED","Transparent"}[wc.material],
+                new String[]{"Стандарт","Manrope","Comfortaa","Minecraft"}[wc.font],
+                new String[]{"Всегда","В бою","В движении"}[wc.condition],
+                new String[]{"Авто","Горизонтально","Вертикально"}[wc.layout],
+                "Сдвиг X  "+(int)wc.offsetX,"Сдвиг Y  "+(int)wc.offsetY,
+                "Группа  "+(wc.group==0?"—":wc.group),"Сетка  "+(SnowlessClient.CONFIG.hudGrid?"ON":"OFF"),
+                "Магнит  "+(SnowlessClient.CONFIG.hudSnap?"ON":"OFF"),"Отмена · Ctrl+Z"};
+            for(int n=0;n<labels.length;n++) drawMiniBtn(context,inspX+9+n%2*95,inspY+52+n/2*17,91,15,labels[n],0xffededf4,ease);
+            GlassUi.drawText(context,textRenderer,"ЛКМ +   ПКМ −   Shift ×5   Tab · выбор",inspX+10,inspY+156,0xffbbbbc7,.58f);
+            return;
+        }
+        String[] channels={"Акцент","Текст","Иконки","Фон","Край"};
+        for(int n=0;n<5;n++) drawMiniBtn(context,inspX+9+n*37.5f,inspY+51,36,13,channels[n],channel==n?0xffffffff:0xff94949f,ease);
         // 2D-палитра SV + Hue + Alpha + HEX
         svX = inspX + 9f;
-        svY = inspY + 38f;
+        svY = inspY + 68f;
         svW = inspW - 18f;
-        svH = 60f;
+        svH = 49f;
         GlassUi.drawSvSquare(context, svX, svY, svW, svH, pHue, ease);
         GlassUi.drawRing(context, svX + pSat * svW, svY + (1f - pVal) * svH, 3.8f, 1.1f, GlassUi.applyAlpha(0xFFFFFFFF, ease));
 
@@ -176,6 +247,44 @@ public class HudEditorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (isInside(mx,my,inspX,inspY,inspW,inspH)) {
+            double x=mx-inspX-9,y=my-inspY;
+            if(y>=35 && y<49 && x>=0 && x<189) {
+                if(x>=126) dockRight=!dockRight;
+                else colors=x>=63;
+                return true;
+            }
+            if (!colors && y>=49) {
+                if(x<0 || x>=190 || y<52 || y>=154) return true;
+                int n=(int)((y-52)/17)*2+(int)(x/95);
+                if(n==11) { undo(); return true; }
+                remember();
+                var cfg=SnowlessClient.CONFIG;
+                var w=HudRenderer.getWidgetConfig(selected);
+                int dir=button==1?-1:1, step=dir*(hasShiftDown()?5:1);
+                switch(n) {
+                    case 0 -> w.rotation=Math.floorMod(Math.round(w.rotation)+step*5,360);
+                    case 1 -> w.textScale=Math.clamp(w.textScale+step*.05f,.65f,1.35f);
+                    case 2 -> w.material=Math.floorMod(w.material+dir,4);
+                    case 3 -> w.font=Math.floorMod(w.font+dir,4);
+                    case 4 -> w.condition=Math.floorMod(w.condition+dir,3);
+                    case 5 -> w.layout=Math.floorMod(w.layout+dir,3);
+                    case 6 -> w.offsetX=Math.clamp(w.offsetX+step,-24,24);
+                    case 7 -> w.offsetY=Math.clamp(w.offsetY+step,-24,24);
+                    case 8 -> w.group=Math.floorMod(w.group+dir,10);
+                    case 9 -> cfg.hudGrid=!cfg.hudGrid;
+                    case 10 -> cfg.hudSnap=!cfg.hudSnap;
+                }
+                return true;
+            }
+            if(colors && y>=51 && y<65 && x>=0 && x<187.5) {
+                channel=(int)(x/37.5);
+                if(button==1 && channel!=0) { remember(); color(0); }
+                syncPickerFromSelected();
+                return true;
+            }
+            if(button==0) remember();
+        }
         if (button != 0) return super.mouseClicked(mx, my, button);
 
         // Клик внутри панели инспектора
@@ -202,14 +311,14 @@ public class HudEditorScreen extends Screen {
 
             float fy = alpY + alpH + 6f;
             if (isInside(mx, my, inspX + inspW - 72f, fy, 30f, 12f)) {
-                String hex = String.format(Locale.US, "#%08X", HudRenderer.getWidgetConfig(selected).color);
+                String hex = String.format(Locale.US, "#%08X", color());
                 MinecraftClient.getInstance().keyboard.setClipboard(hex);
                 return true;
             }
             if (isInside(mx, my, inspX + inspW - 39f, fy, 30f, 12f)) {
                 Integer parsed = parseHexColor(MinecraftClient.getInstance().keyboard.getClipboard());
                 if (parsed != null) {
-                    HudRenderer.getWidgetConfig(selected).color = parsed;
+                    color(parsed);
                     syncPickerFromSelected();
                     SnowlessClient.CONFIG.save();
                 }
@@ -223,6 +332,7 @@ public class HudEditorScreen extends Screen {
             float[] b = bounds[i];
             if (b != null && b[2] > 1f && isInside(mx, my, b[0] - 3f, b[1] - 3f, b[2] + 6f, b[3] + 6f)) {
                 selected = i;
+                remember();
                 draggingWidget = i;
                 dragOffX = (float) mx - b[0];
                 dragOffY = (float) my - b[1];
@@ -244,11 +354,45 @@ public class HudEditorScreen extends Screen {
             HudWidgetConfig wc = HudRenderer.getWidgetConfig(draggingWidget);
             float maxX = Math.max(1f, this.width - b[2]);
             float maxY = Math.max(1f, this.height - b[3]);
-            wc.xPct = Math.max(0f, Math.min(1f, ((float) mx - dragOffX) / maxX));
-            wc.yPct = Math.max(0f, Math.min(1f, ((float) my - dragOffY) / maxY));
+            float tx=(float)mx-dragOffX, ty=(float)my-dragOffY;
+            if (SnowlessClient.CONFIG.hudSnap && !hasAltDown()) {
+                tx=snap(tx,b[2],width,0);
+                ty=snap(ty,b[3],height,1);
+            }
+            float moveX=tx-b[0], moveY=ty-b[1];
+            for(int i=0;i<bounds.length;i++) if(member(i)) {
+                var a=bounds[i];
+                moveX=Math.clamp(moveX,-a[0],Math.max(-a[0],width-a[2]-a[0]));
+                moveY=Math.clamp(moveY,-a[1],Math.max(-a[1],height-a[3]-a[1]));
+            }
+            for(int i=0;i<bounds.length;i++) if(member(i)) {
+                var a=bounds[i];
+                var w=HudRenderer.getWidgetConfig(i);
+                w.xPct=(a[0]+moveX)/Math.max(.001f,width-a[2]);
+                w.yPct=(a[1]+moveY)/Math.max(.001f,height-a[3]);
+            }
             return true;
         }
         return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    private boolean member(int i) {
+        int group=HudRenderer.getWidgetConfig(draggingWidget).group;
+        return i==draggingWidget || group!=0 && HudRenderer.getWidgetConfig(i).group==group;
+    }
+    private float snap(float pos,float length,float limit,int axis) {
+        float best=SnowlessClient.CONFIG.hudGrid? Math.round(pos/12)*12-pos:4f;
+        if(Math.abs(best)>3) best=4;
+        float center=(limit-length)/2-pos;
+        if(Math.abs(center)<Math.abs(best)) best=center;
+        for(int i=0;i<bounds.length;i++) if(!member(i)) {
+            var a=bounds[i];
+            for(int k=0;k<3;k++) {
+                float d=a[axis]-pos+(a[axis+2]-length)*k*.5f;
+                if(Math.abs(d)<Math.abs(best)) best=d;
+            }
+        }
+        return pos+(Math.abs(best)<4?best:0);
     }
 
     @Override
@@ -264,6 +408,12 @@ public class HudEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if(keyCode==GLFW.GLFW_KEY_Z && hasControlDown()) { undo(); return true; }
+        if(keyCode==GLFW.GLFW_KEY_TAB) {
+            selected=Math.floorMod(selected+(hasShiftDown()?-1:1),bounds.length);
+            syncPickerFromSelected();
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             closeToParent();
             return true;

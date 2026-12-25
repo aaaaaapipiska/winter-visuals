@@ -50,7 +50,7 @@ public abstract class HeldItemRendererMixin {
         Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
         boolean preview = MinecraftClient.getInstance().currentScreen instanceof HandLayoutScreen editor
                 && editor.previewArms();
-        var pos = cfg == null || !cfg.viewModel ? null : cfg.placement(arm == Arm.LEFT, !preview && !stack.isEmpty());
+        var pos = cfg == null || !cfg.viewModel ? null : cfg.itemSlot(arm==Arm.LEFT,preview?ItemStack.EMPTY:stack,false);
         if (pos == null || (pos.x == 0 && pos.y == 0 && pos.depth == 0)
                 || !(consumers instanceof VertexConsumerProvider.Immediate batch)) {
             original.call(player,delta,pitch,hand,swing,stack,equip,matrices,consumers,light);
@@ -121,7 +121,9 @@ public abstract class HeldItemRendererMixin {
         if (CosmeticsRenderer.hasHeldModel(item)) {
             matrices.push();
             this.applyEquipOffset(matrices, arm, equipProgress);
-            this.applySwingOffset(matrices, arm, swingProgress);
+            if (SnowlessClient.CONFIG.customSwing && SnowlessClient.CONFIG.swingStyle==4)
+                com.snowless.visual.render.FirstPersonMotion.keyframe(matrices,arm,swingProgress);
+            else this.applySwingOffset(matrices, arm, swingProgress);
             CosmeticsRenderer.renderHeldModel(matrices, item, (arm == Arm.RIGHT) ? 1 : -1);
             matrices.pop();
             this.snowless$currentItem = ItemStack.EMPTY;
@@ -189,6 +191,10 @@ public abstract class HeldItemRendererMixin {
 
         ci.cancel();
         this.applyEquipOffset(matrices, arm, equipProgress);
+        if (SnowlessClient.CONFIG.swingStyle==4) {
+            com.snowless.visual.render.FirstPersonMotion.keyframe(matrices,arm,swingProgress);
+            return;
+        }
         ItemSwingPoses.apply(matrices, stack, arm, SnowlessClient.CONFIG.getSwingStyle(), mc.player);
     }
 }

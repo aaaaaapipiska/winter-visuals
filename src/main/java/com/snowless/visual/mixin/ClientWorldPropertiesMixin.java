@@ -13,6 +13,12 @@ public class ClientWorldPropertiesMixin {
     @Inject(method = "getTimeOfDay", at = @At("HEAD"), cancellable = true)
     private void snowless$overrideClientTime(CallbackInfoReturnable<Long> cir) {
         if (SnowlessClient.CONFIG == null) return;
+        var cfg=SnowlessClient.CONFIG;
+        var world=net.minecraft.client.MinecraftClient.getInstance().world;
+        if (cfg.dayCycle && world!=null) {
+            cir.setReturnValue((long)(world.getTime()*20.0/Math.max(1f,cfg.dayMinutes)));
+            return;
+        }
         switch (SnowlessClient.CONFIG.timeMode) {
             case 1 -> cir.setReturnValue(6000L);  // День
             case 2 -> cir.setReturnValue(18000L); // Ночь

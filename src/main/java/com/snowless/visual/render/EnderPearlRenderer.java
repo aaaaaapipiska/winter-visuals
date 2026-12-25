@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.snowless.visual.config.ParticleProfile;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
@@ -55,6 +57,10 @@ public final class EnderPearlRenderer {
         long now = System.currentTimeMillis();
         for (Entity entity : com.snowless.visual.util.ClientProjectiles.thrown()) {
             if (entity instanceof EnderPearlEntity pearl) {
+                if (ParticleStudio.custom(ParticleProfile.PEARL)) {
+                    ParticleStudio.emit(ParticleProfile.PEARL,pearl.getPos(),2);
+                    continue;
+                }
                 Entity owner = pearl.getOwner();
                 if (owner != null && owner.equals(client.player)) continue;
 

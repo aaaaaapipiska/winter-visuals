@@ -41,7 +41,12 @@ public final class HandLayoutScreen extends Screen {
                 ? player.getMainHandStack() : player.getOffHandStack()).isEmpty();
     }
 
-    private SnowlessConfig.HandPlacement slot() { return cfg.placement(left, holding(left)); }
+    private SnowlessConfig.HandPlacement placement(boolean side,boolean edit) {
+        if (!holding(side)) return cfg.placement(side,false);
+        var p=client.player;
+        return cfg.itemSlot(side,side==(p.getMainArm()==Arm.LEFT)?p.getMainHandStack():p.getOffHandStack(),edit);
+    }
+    private SnowlessConfig.HandPlacement slot() { return placement(left,false); }
 
     @Override public boolean shouldPause() { return false; }
     @Override public void renderBackground(DrawContext ctx, int mx, int my, float delta) {}
@@ -92,8 +97,8 @@ public final class HandLayoutScreen extends Screen {
     private SnowlessConfig.HandPlacement dragSlot;
 
     private boolean nearestSide(double mx, double my) {
-        var l = cfg.placement(true, holding(true));
-        var r = cfg.placement(false, holding(false));
+        var l = placement(true,false);
+        var r = placement(false,false);
         double lx = mx - width * (0.18 + l.x), ly = my - height * (0.78 + l.y);
         double rx = mx - width * (0.82 + r.x), ry = my - height * (0.78 + r.y);
         return lx*lx + ly*ly <= rx*rx + ry*ry;
@@ -101,7 +106,7 @@ public final class HandLayoutScreen extends Screen {
 
     private void reset() {
         edited = true;
-        slot().set(0,0,0);
+        placement(left,true).set(0,0,0);
         dragging = false;
     }
 
@@ -122,7 +127,7 @@ public final class HandLayoutScreen extends Screen {
         dragging = true;
         mouseStartX = mx;
         mouseStartY = my;
-        dragSlot = slot();
+        dragSlot = placement(left,true);
         startX = dragSlot.x;
         startY = dragSlot.y;
         return true;
@@ -130,7 +135,7 @@ public final class HandLayoutScreen extends Screen {
 
     @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         if (!dragging || button != 0) return false;
-        var p = dragging ? dragSlot : slot();
+        var p = dragging ? dragSlot : placement(left,true);
         edited = true;
         p.set(startX+(float)((mx-mouseStartX)/width), startY+(float)((my-mouseStartY)/height), p.depth);
         return true;
@@ -144,7 +149,7 @@ public final class HandLayoutScreen extends Screen {
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         if (dragging) return true;
         if (!locked && my > 48) left = nearestSide(mx, my);
-        var p = dragging ? dragSlot : slot();
+        var p = dragging ? dragSlot : placement(left,true);
         edited = true;
         p.set(p.x,p.y,p.depth + (float)vertical*0.025f);
         return true;

@@ -30,6 +30,7 @@ public final class VideoPostProcessor {
             uniform float uSaturation;
             uniform float uContrast;
             uniform float uBrightness;
+            uniform float uTemperature;
             uniform int uPreset;
             uniform int uVignette;
             uniform vec2 uTurn;
@@ -88,7 +89,7 @@ public final class VideoPostProcessor {
 
                 // Контраст и яркость
                 c = (c - 0.5) * uContrast + 0.5;
-                c *= uBrightness;
+                c *= uBrightness*vec3(1.+.24*uTemperature,1.,1.-.24*uTemperature);
 
                 // Мягкая виньетка по краям экрана
                 if (uVignette == 1) {
@@ -112,6 +113,7 @@ public final class VideoPostProcessor {
     private static int uTexLoc = -1;
     private static int uSatLoc = -1;
     private static int uConLoc = -1;
+    private static int tempLoc;
     private static int uBriLoc = -1;
     private static int uPreLoc = -1;
     private static int uVigLoc = -1, uTurnLoc = -1, uGradeLoc = -1;
@@ -124,12 +126,12 @@ public final class VideoPostProcessor {
 
         float sat = cfg.getVideoSaturation();
         float con = cfg.getVideoContrast();
-        float bri = cfg.getVideoBrightness();
+        float bri = cfg.getVideoBrightness()*(float)Math.pow(2,cfg.exposure);
         int preset = cfg.getVideoShaderPreset();
         boolean vig = cfg.videoVignette;
 
         // 0% нагрузки на GPU, когда всё на стандарте
-        boolean neutral = Math.abs(sat - 1.0f) < 0.01f
+        boolean neutral = Math.abs(cfg.temperature)<.001f && Math.abs(sat - 1.0f) < 0.01f
                 && Math.abs(con - 1.0f) < 0.01f
                 && Math.abs(bri - 1.0f) < 0.01f
                 && preset == 0
@@ -180,6 +182,7 @@ public final class VideoPostProcessor {
             GL20.glUniform1f(uSatLoc, sat);
             GL20.glUniform1f(uConLoc, con);
             GL20.glUniform1f(uBriLoc, bri);
+            GL20.glUniform1f(tempLoc,cfg.temperature);
             GL20.glUniform1i(uPreLoc, preset);
             GL20.glUniform1i(uVigLoc, vig ? 1 : 0);
             GL20.glUniform2f(uTurnLoc, FirstPersonMotion.blurX * h / w, FirstPersonMotion.blurY);
@@ -239,6 +242,7 @@ public final class VideoPostProcessor {
             uTexLoc = GL20.glGetUniformLocation(programId, "uTex");
             uSatLoc = GL20.glGetUniformLocation(programId, "uSaturation");
             uConLoc = GL20.glGetUniformLocation(programId, "uContrast");
+            tempLoc=GL20.glGetUniformLocation(programId,"uTemperature");
             uBriLoc = GL20.glGetUniformLocation(programId, "uBrightness");
             uPreLoc = GL20.glGetUniformLocation(programId, "uPreset");
             uVigLoc = GL20.glGetUniformLocation(programId, "uVignette");

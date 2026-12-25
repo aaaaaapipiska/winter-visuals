@@ -70,11 +70,11 @@ public final class CustomSkyRenderer {
         }
 
         Palette base;
-        if (cfg.timeMode == 2 || cfg.stormMood) {
+        if (!cfg.dayCycle && cfg.timeMode == 2 || cfg.stormMood) {
             base = NIGHT;
-        } else if (cfg.timeMode == 3 || cfg.timeMode == 4) {
+        } else if (!cfg.dayCycle && (cfg.timeMode == 3 || cfg.timeMode == 4)) {
             base = SUNSET;
-        } else if (cfg.timeMode == 1) {
+        } else if (!cfg.dayCycle && cfg.timeMode == 1) {
             base = DAY;
         } else {
             // Серверное время: плавный цикл день → закат → ночь по углу солнца

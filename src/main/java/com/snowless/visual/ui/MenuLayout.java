@@ -5,7 +5,7 @@ record MenuLayout(float scale, float left, float top, boolean preview) {
     static final float WIDTH = 648f, HEIGHT = 300f;
     static final float SIDEBAR = 126f, HEADER = 23f, GAP = 4f, INSET = 8f;
     static final float NAV_HEIGHT = 14f, NAV_STEP = 14.5f;
-    static final int CLIENT_START = 9;
+    static final int CLIENT_START = 10;
 
     static MenuLayout fit(int width, int height, double guiScale, boolean camera) {
         float aspect = (float) width / Math.max(1,height);

@@ -1,5 +1,7 @@
 package com.snowless.visual.render;
 
+import com.snowless.visual.config.ParticleProfile;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.snowless.visual.SnowlessClient;
 import com.snowless.visual.util.AnimTime;
@@ -104,6 +106,10 @@ public final class ProjectileHelperRenderer {
 
             // Плотность от пройденного пути — дым сплошной и при 3 блоках за тик
             int steps = MathHelper.clamp((int) Math.ceil(Math.sqrt(d2) / 0.32), 1, 10);
+            if (ParticleStudio.custom(ParticleProfile.ARROW)) {
+                for (int i=0;i<steps;i++) ParticleStudio.emit(ParticleProfile.ARROW,prev.lerp(cur,(i+.5)/steps),1);
+                continue;
+            }
             for (int s = 0; s < steps; s++) {
                 double f = (s + RANDOM.nextDouble()) / steps;
                 SmokePuff puff = new SmokePuff();
