@@ -23,8 +23,10 @@ public class ClientWorldMixin {
         SoundEvent replacement = HitSounds.replace(sound, x, y, z);
         if (replacement == null) return;
         ci.cancel();
+        boolean consume = HitSounds.consumption(replacement);
         ((ClientWorld) (Object) this).playSound(x, y, z, replacement, category,
-                volume * SnowlessClient.CONFIG.getHitSoundVolume(), 1.0f, delayed);
+                consume ? volume : volume * SnowlessClient.CONFIG.getHitSoundVolume(),
+                consume ? pitch : 1.0f, delayed);
     }
 
     @Inject(method = "getSkyBrightness", at = @At("RETURN"), cancellable = true)

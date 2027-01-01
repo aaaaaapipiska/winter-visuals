@@ -48,7 +48,8 @@ public final class HudRenderer {
     public static final int WIDGET_TARGET_CD = 6;
     public static final int WIDGET_WARDEN = 7;
     public static final int WIDGET_PHANTOM = 8;
-    public static final int WIDGET_COUNT = 9;
+    public static final int WIDGET_KEYBOARD = 9;
+    public static final int WIDGET_COUNT = 10;
 
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
@@ -75,6 +76,7 @@ public final class HudRenderer {
             case WIDGET_COOLDOWNS -> c.widgetCooldowns;
             case WIDGET_POTIONS -> c.widgetPotions;
             case WIDGET_ADVISOR -> c.widgetAdvisor;
+            case WIDGET_KEYBOARD -> c.widgetKeyboard;
             case WIDGET_PHANTOM -> c.widgetPhantom;
             case WIDGET_WARDEN -> c.widgetWarden;
             case WIDGET_TARGET_CD -> c.widgetTargetCooldowns;
@@ -89,6 +91,7 @@ public final class HudRenderer {
             case WIDGET_COOLDOWNS -> "Cooldowns";
             case WIDGET_POTIONS -> Lang.tr("Зелья", "Potions");
             case WIDGET_ADVISOR -> Lang.tr("PvP-советник", "PvP Advisor");
+            case WIDGET_KEYBOARD -> Lang.tr("Клавиатура","Keystrokes");
             case WIDGET_PHANTOM -> "Phantom Inventory";
             case WIDGET_WARDEN -> Lang.tr("Автоварден","Auto Warden");
             case WIDGET_TARGET_CD -> Lang.tr("КД таргета", "Target CD");
@@ -99,7 +102,7 @@ public final class HudRenderer {
     private static final MenuGlass liquid = new MenuGlass();
     private static boolean useLiquid;
 
-    public static void shutdown() { liquid.close(); }
+    public static void shutdown() { KeyboardOverlay.close(); liquid.close(); }
 
     public static void render(DrawContext context, RenderTickCounter tickCounter) {
         useLiquid = SnowlessClient.CONFIG != null && SnowlessClient.CONFIG.hudLiquidGlass;
@@ -153,6 +156,8 @@ public final class HudRenderer {
         if (cfg.hudAdvisor && cfg.widgetAdvisor.enabled) {
             drawWidget(context, tr, client, WIDGET_ADVISOR, sw, sh, dt, false);
         }
+        if (cfg.widgetKeyboard.enabled)
+            drawWidget(context,tr,client,WIDGET_KEYBOARD,sw,sh,dt,false);
         if (cfg.widgetPhantom.enabled)
             drawWidget(context,tr,client,WIDGET_PHANTOM,sw,sh,dt,false);
         if (AutoWarden.running() && cfg.widgetWarden.enabled)
@@ -283,6 +288,7 @@ public final class HudRenderer {
             case WIDGET_COOLDOWNS -> renderCooldownsLocal(ctx, tr, client, rgb, op, preview);
             case WIDGET_POTIONS -> renderPotionsLocal(ctx, tr, client, rgb, op, preview);
             case WIDGET_ADVISOR -> renderAdvisorLocal(ctx, tr, dt, rgb, op, preview);
+            case WIDGET_KEYBOARD -> KeyboardOverlay.draw(ctx,client,wc,dt,totalScale,preview);
             case WIDGET_PHANTOM -> renderPhantom(ctx, tr, client);
             case WIDGET_WARDEN -> renderWarden(ctx,tr,rgb,op,preview);
             case WIDGET_TARGET_CD -> renderTargetCooldownsLocal(ctx, tr, rgb, op, preview);
@@ -327,6 +333,7 @@ public final class HudRenderer {
                 if (!preview && !CombatAdvisor.hasAnySuggestion() && advisorAlpha <= 0.02f) yield null;
                 yield new float[]{106f, count == 0 ? 17f : vertical() && count==2 ? 76f : 46f};
             }
+            case WIDGET_KEYBOARD -> new float[]{KeyboardOverlay.WIDTH,KeyboardOverlay.HEIGHT};
             case WIDGET_PHANTOM -> vertical()?new float[]{27,81}:new float[]{81,27};
             case WIDGET_WARDEN -> vertical()?new float[]{166,131}:new float[]{166,80};
             case WIDGET_TARGET_CD -> {

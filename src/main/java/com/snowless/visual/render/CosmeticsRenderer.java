@@ -195,7 +195,8 @@ public final class CosmeticsRenderer {
         MatrixStack matrices = context.matrixStack();
         if (player == null || matrices == null) return;
 
-        if (client.options.getPerspective().isFirstPerson() && !InspectCamera.isRendering()) {
+        if (SnowlessClient.CONFIG.template()==com.snowless.visual.config.SnowlessConfig.Template.VANILLA
+                || (client.options.getPerspective().isFirstPerson() && !InspectCamera.isRendering())) {
             resetPhysics();
             return;
         }

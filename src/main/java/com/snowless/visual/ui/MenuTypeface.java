@@ -3,6 +3,7 @@ package com.snowless.visual.ui;
 import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,154 +15,126 @@ import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
-import org.joml.Matrix4f;
 
-/** One raster per selected face. Unsupported strings use Minecraft's existing renderer. */
+/** Each atlas texel maps to one framebuffer pixel. Keep sizes across slider drags. */
 final class MenuTypeface {
-    private static final Identifier ID=Identifier.of("snowless","menu/typeface");
-    private static final int SIDE=1024;
-    private static final float TYPICAL_TEXT_SCALE=.70f;
-    private static final float MAX_ADVANCE=36.5f;
-
-    private static final HashMap<Character,Glyph> glyphs=new HashMap<>();
-    /** Tight atlas rectangle (u,v,w,h), its origin inside the raster cell (dx,dy) and raw advance at the current point size. */
-    private record Glyph(int u,int v,int w,int h,int dx,int dy,int advance) {}
+    private static final HashMap<Integer,Atlas> sizes=new HashMap<>();
     private static Font baseFont;
-    private static boolean loaded;
-    private static int pointSize=26;
-    private static int cellSize=50, pad=3, top=8;
-
-    static void clear() {
-        if (loaded) MinecraftClient.getInstance().getTextureManager().destroyTexture(ID);
-        loaded=false;
-        glyphs.clear();
-        baseFont=null;
-        pointSize=26;
+    private static float density=1;
+    private static final String ALPHABET;
+    static {
+        var letters=new StringBuilder("ЁёІіЇїЄєҐґ°×·—–…№←→↑↓•«»“”−₽✓★☆∞±²³↔▸◂●○");
+        for(char c=32;c<127;c++) letters.append(c);
+        for(char c='А';c<='я';c++) letters.append(c);
+        ALPHABET=letters.toString();
     }
 
-    static void load(String name, Path file) throws Exception {
+    private record Glyph(int u,int v,int w,int h,int dx,int dy,float advance) {}
+    private record Atlas(Identifier id,int side,HashMap<Character,Glyph> glyphs) {}
+
+    static void clear() {
+        for(var atlas:sizes.values()) MinecraftClient.getInstance().getTextureManager().destroyTexture(atlas.id);
+        sizes.clear();
+        baseFont=null;
+    }
+
+    static void load(String name,Path file) throws Exception {
         clear();
-        if (name.isEmpty()) return;
-        try (InputStream in=file==null ? MenuTypeface.class.getResourceAsStream("/assets/snowless/font/"+name.toLowerCase(Locale.ROOT)+".ttf")
-                                        : Files.newInputStream(file)) {
-            if (in==null) throw new java.io.FileNotFoundException(name);
+        try(InputStream in=file==null ? MenuTypeface.class.getResourceAsStream("/assets/snowless/font/"+name.toLowerCase(Locale.ROOT)+".ttf")
+                                      : Files.newInputStream(file)) {
+            if(in==null) throw new java.io.FileNotFoundException(name);
             baseFont=Font.createFont(Font.TRUETYPE_FONT,in);
         }
     }
 
-    /** Rebuilds the atlas for the current screen density so glyphs stay near 1:1 physical pixels. */
     static void setDensity(float pixelsPerUnit) {
-        if (baseFont==null || pixelsPerUnit<=.01f) return;
-        int wanted=Math.round(26f*TYPICAL_TEXT_SCALE*pixelsPerUnit/2.75f);
-        wanted=Math.max(9,Math.min(32,wanted));
-        if (!loaded || wanted!=pointSize) rasterize(wanted);
+        density=Math.max(.01f,pixelsPerUnit);
     }
 
-    private static void rasterize(int pt) {
-        float ratio=pt/26f;
-        int cell=Math.max(8,(int)Math.ceil(40f*ratio)+1);
-        int padding=Math.max(1,Math.round(3f*ratio));
-        int topPad=Math.max(2,Math.round(8f*ratio));
-        float baseline=topPad+21f*ratio;
-        int cols=SIDE/cell;
-        int capacity=cols*(SIDE/cell);
-        if (cols<=0 || capacity<369) { // keep the whole supported alphabet inside the fixed atlas
-            pt=26; ratio=1f; cell=41; padding=3; topPad=8; baseline=29f; cols=SIDE/cell;
+    private static Atlas atlas(float scale) {
+        int pt=Math.clamp(Math.round(9.5f*scale*density),10,64);
+        Atlas result=sizes.get(pt);
+        if(result==null) {
+            result=rasterize(pt);
+            sizes.put(pt,result);
         }
+        return result;
+    }
 
-        Font font=baseFont.deriveFont((float)pt);
-        BufferedImage image=new BufferedImage(SIDE,SIDE,BufferedImage.TYPE_INT_ARGB);
+    private static Atlas rasterize(int pt) {
+        Font primary=baseFont.deriveFont((float)pt);
+        Font fallback=new Font(Font.SANS_SERIF,Font.PLAIN,pt);
+        // The bundled variable Manrope defaults to its lightest weight in Java2D.
+        boolean light=primary.getFamily(Locale.ROOT).toLowerCase(Locale.ROOT).contains("manrope");
+        int side=pt<=13?256:pt<=27?512:1024;
+        var image=new BufferedImage(side,side,BufferedImage.TYPE_INT_ARGB);
         var g=image.createGraphics();
-        HashMap<Character,Glyph> next=new HashMap<>();
+        var glyphs=new HashMap<Character,Glyph>();
         try {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setFont(font);
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             g.setColor(java.awt.Color.WHITE);
-            var metrics=g.getFontMetrics();
-            StringBuilder chars=new StringBuilder("°×·—–…№←→↑↓•«»“”−₽");
-            for (char c=32;c<127;c++) chars.append(c);
-            for (char c=0x400;c<0x500;c++) chars.append(c);
-            int[] cellPixels=new int[cell*cell];
-            for (char c:chars.toString().toCharArray()) {
-                if (!font.canDisplay(c)) continue;
-                int advance=metrics.charWidth(c);
-                if (advance/ratio>MAX_ADVANCE) continue;
-                int index=next.size(), u=index%cols*cell, v=index/cols*cell;
-                if (v+cell>SIDE) continue;
-                g.drawString(String.valueOf(c),u+padding,v+baseline);
-                image.getRGB(u,v,cell,cell,cellPixels,0,cell);
-                int minX=cell,minY=cell,maxX=-1,maxY=-1;
-                for (int y=0;y<cell;y++) for (int x=0;x<cell;x++) {
-                    if ((cellPixels[y*cell+x]>>>24)==0) continue;
-                    if (x<minX) minX=x;
-                    if (x>maxX) maxX=x;
-                    if (y<minY) minY=y;
-                    if (y>maxY) maxY=y;
-                }
-                if (maxX<minX) {
-                    next.put(c,new Glyph(u,v,0,0,padding,topPad,advance));
-                    continue;
-                }
-                int x0=Math.max(0,minX-1), y0=Math.max(0,minY-1);
-                int x1=Math.min(cell-1,maxX+1), y1=Math.min(cell-1,maxY+1);
-                next.put(c,new Glyph(u+x0,v+y0,x1-x0+1,y1-y0+1,x0,y0,advance));
+            int x=1,y=1,row=0;
+            var frc=g.getFontRenderContext();
+            for(int i=0;i<ALPHABET.length();i++) {
+                char c=ALPHABET.charAt(i);
+                Font face=primary.canDisplay(c)?primary:fallback;
+                if(!face.canDisplay(c)) continue;
+                var vector=face.createGlyphVector(frc,String.valueOf(c));
+                var bounds=vector.getPixelBounds(frc,0,0);
+                float advance=vector.getGlyphMetrics(0).getAdvanceX();
+                if(advance>pt*2 || bounds.width>pt*2 || bounds.height>pt*2) continue;
+                if(x+bounds.width>=side) { x=1; y+=row+2; row=0; }
+                if(y+bounds.height>=side) continue;
+                g.drawGlyphVector(vector,x-bounds.x,y-bounds.y);
+                if(light && face==primary) g.drawGlyphVector(vector,x-bounds.x,y-bounds.y);
+                glyphs.put(c,new Glyph(x,y,bounds.width,bounds.height,bounds.x,
+                        Math.round(pt*.81f)+bounds.y,advance));
+                row=Math.max(row,bounds.height);
+                x+=bounds.width+2;
             }
         } finally { g.dispose(); }
-
-        var pixels=new NativeImage(NativeImage.Format.RGBA,SIDE,SIDE,false);
-        for (int y=0;y<SIDE;y++) for (int x=0;x<SIDE;x++)
-            pixels.setColorArgb(x,y,image.getRGB(x,y)|0xffffff);
-        if (loaded) MinecraftClient.getInstance().getTextureManager().destroyTexture(ID);
+        var pixels=new NativeImage(NativeImage.Format.RGBA,side,side,false);
+        int[] argb=((DataBufferInt)image.getRaster().getDataBuffer()).getData();
+        for(int i=0;i<argb.length;i++) pixels.setColorArgb(i%side,i/side,argb[i]|0xffffff);
         var texture=new NativeImageBackedTexture(pixels);
-        MinecraftClient.getInstance().getTextureManager().registerTexture(ID,texture);
-        texture.setFilter(true,false);
-
-        glyphs.clear();
-        glyphs.putAll(next);
-        pointSize=pt;
-        cellSize=cell;
-        pad=padding;
-        top=topPad;
-        loaded=true;
+        var id=Identifier.of("snowless","menu/typeface_"+pt);
+        MinecraftClient.getInstance().getTextureManager().registerTexture(id,texture);
+        texture.setFilter(false,false);
+        return new Atlas(id,side,glyphs);
     }
 
-    static boolean supports(String text) {
-        if (!loaded || text==null) return false;
-        for (int i=0;i<text.length();i++) if (!glyphs.containsKey(text.charAt(i))) return false;
+    static boolean supports(String text,float scale) {
+        if(baseFont==null || text==null || text.isEmpty()) return false;
+        var glyphs=atlas(scale).glyphs;
+        for(int i=0;i<text.length();i++) if(!glyphs.containsKey(text.charAt(i))) return false;
         return true;
     }
 
-    static float width(String s) {
-        int w=0;
-        for (int i=0;i<s.length();i++) w+=glyphs.get(s.charAt(i)).advance;
-        return w*(26f/pointSize)/2.75f;
+    static float width(String text,float scale) {
+        var glyphs=atlas(scale).glyphs;
+        float cursor=0;
+        for(int i=0;i<text.length();i++) cursor+=glyphs.get(text.charAt(i)).advance;
+        return Math.round(cursor)/density;
     }
 
-    static void draw(DrawContext ctx,String s,float x,float y,int color,float scale) {
-        float norm=26f/pointSize;
-        double gs=MinecraftClient.getInstance().getWindow().getScaleFactor();
+    static void draw(DrawContext ctx,String text,float x,float y,int color,float scale) {
+        var a=atlas(scale);
         var matrices=ctx.getMatrices();
         matrices.push();
-        matrices.translate(x,y,0);
-        float k=scale/2.75f*norm;
-        matrices.scale(k,k,1);
-        Matrix4f m=matrices.peek().getPositionMatrix();
-        float ax=m.m00()*(float)gs, ay=m.m11()*(float)gs;
-        float ox=m.m30()*(float)gs, oy=m.m31()*(float)gs;
-        boolean snap=gs>0 && Math.abs(m.m01())<1e-4f && Math.abs(m.m10())<1e-4f && ax>1e-4f && ay>1e-4f;
-        int cursor=-pad;
-        for (int i=0;i<s.length();i++) {
-            var glyph=glyphs.get(s.charAt(i));
-            if (glyph.w>0) {
-                int gx=cursor+glyph.dx, gy=-top+glyph.dy;
-                if (snap) { // привязываем каждый глиф к физическому пикселю: буквы не «плывут» при анимации панели
-                    gx=Math.round((Math.round(ox+ax*gx)-ox)/ax);
-                    gy=Math.round((Math.round(oy+ay*gy)-oy)/ay);
+        try {
+            // GlassUi has already aligned the origin. Round cumulative advances, never individual widths.
+            matrices.translate(x,y,0);
+            matrices.scale(1/density,1/density,1);
+            float cursor=0;
+            for(int i=0;i<text.length();i++) {
+                var glyph=a.glyphs.get(text.charAt(i));
+                if(glyph.w>0 && glyph.h>0) {
+                    ctx.drawTexture(RenderLayer::getGuiTextured,a.id,Math.round(cursor)+glyph.dx,glyph.dy,
+                            glyph.u,glyph.v,glyph.w,glyph.h,glyph.w,glyph.h,a.side,a.side,color);
                 }
-                ctx.drawTexture(RenderLayer::getGuiTextured,ID,gx,gy,glyph.u,glyph.v,glyph.w,glyph.h,glyph.w,glyph.h,SIDE,SIDE,color);
+                cursor+=glyph.advance;
             }
-            cursor+=glyph.advance;
-        }
-        matrices.pop();
+        } finally { matrices.pop(); }
     }
 }

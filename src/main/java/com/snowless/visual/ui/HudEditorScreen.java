@@ -32,7 +32,7 @@ public class HudEditorScreen extends Screen {
         var a=state.items;
         c.widgetWatermark=a[0]; c.widgetHotkeys=a[1]; c.widgetCooldowns=a[2]; c.widgetPotions=a[3];
         c.widgetTargetHud=a[4]; c.widgetAdvisor=a[5]; c.widgetTargetCooldowns=a[6];
-        c.widgetWarden=a[7]; c.widgetPhantom=a[8];
+        c.widgetWarden=a[7]; c.widgetPhantom=a[8]; c.widgetKeyboard=a[HudRenderer.WIDGET_KEYBOARD];
         c.hudGlobalScale=state.scale; c.hudGrid=state.grid; c.hudSnap=state.snap;
         draggingWidget=-1; dragControl=0;
         syncPickerFromSelected();

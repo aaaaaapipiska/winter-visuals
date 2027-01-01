@@ -83,7 +83,8 @@ public class SnowlessConfig {
     public static final String[] VISUAL_QUALITY_NAMES = {"Низкое", "Среднее", "Высокое"};
     public static final String[] TIME_MODE_NAMES = {"Сервер", "День", "Ночь", "Закат", "Рассвет"};
     public static final String[] SHADER_PRESET_NAMES = {"Выкл", "Яркий PvP", "Закат", "Лёд", "Кино"};
-    public static final String[] HIT_SOUND_NAMES = {"Выкл", "Relax Mix", "Relax 1", "Relax 2", "Relax 3", "Relax 4", "Relax 5"};
+    public static final int HIT_PVP = 7;
+    public static final String[] HIT_SOUND_NAMES = {"Выкл", "Relax Mix", "Relax 1", "Relax 2", "Relax 3", "Relax 4", "Relax 5", "PVP · из видео"};
     public static final String[] WEATHER_MODE_NAMES = {"Ясно", "Дождь", "Снег", "Гроза"};
     public static final int SKY_WEATHER=0, SKY_ALPINE=1, SKY_DUSK=2, SKY_NIGHT=3;
     public static final String[] SKY_MODE_NAMES = {"Живое небо", "Альпы", "Шёлковый закат", "Звёздная ночь"};
@@ -261,6 +262,12 @@ public class SnowlessConfig {
         widget.material=3;
         return widget;
     }
+    private static HudWidgetConfig keyboardDefaults() {
+        var widget=new HudWidgetConfig(true,.018f,.89f,1f,0xFFCFC849);
+        widget.material=3;
+        return widget;
+    }
+    public HudWidgetConfig widgetKeyboard = keyboardDefaults();
     public HudWidgetConfig widgetPhantom = phantomDefaults();
     public HudWidgetConfig widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, 0xCC3B82FF);
 
@@ -296,6 +303,7 @@ public class SnowlessConfig {
     public boolean snowSteps = true;
     public float snowStepVolume = 0.24f;
     public int hitSoundStyle = 1;
+    private int pvpHitSoundStyle = HIT_PVP;
     public float hitSoundVolume = 0.45f;
     public boolean uiClickSounds = true;
 
@@ -602,7 +610,152 @@ public class SnowlessConfig {
         save();
     }
 
+    public enum Template { PVP, FUNTIME, VANILLA, GRAPHICS }
+
+    private Template template;
+    private JsonObject templateBackup;
+    public Template template() { return template; }
+
+    // Only settings managed by the cards participate in restore. Never copy keybinds,
+    // server outfits, item packs, command strings or the layout of individual widgets.
+    private static final String[] TEMPLATE_FIELDS = ("""
+            optPreset customPerformance autoPerformance fogCulling frustumCulling occlusionCulling
+            fogStartPct fogEndPct entityDistancePct visualQuality ambientParticleCount hitCrystalCount
+            vanillaParticlesMode entityShadows vanillaClouds biomeBlend customSky skyMode skyBrightness
+            skyMotion skyClouds panorama softWater glassFloor glassFloorStrength weatherEnabled
+            localMist weatherPuddles puddleReflections stormMood customFog fullbright clearLiquidFog
+            whiteCrystals playerTrail hitEffect killEffect landingWave pearlTrails arrowSmokeTrail
+            itemPhysics blockOverlay turnBlur handMaterial handOutline videoShaderPreset videoSaturation
+            videoBrightness videoContrast videoVignette exposure temperature dayCycle timeMode
+            hud hudHotkeys hudCooldowns hudPotions hudTargetCooldowns hudAdvisor hudLiquidGlass
+            ftMarker ftRange funtimeHelpers funtimeHints funtimeGrid shulkerPreview showSaturation
+            pearlTrajectory bowTrajectory potionTrajectory customCrosshair customInventory customHearts
+            customHunger customSwing viewModel hitColor targetEsp smallFire smallShield smallTotem
+            noFireOverlay renderShield renderTotem antiDarkness cameraRoll cameraLag
+            """).trim().split("\\s+");
+
+    private JsonObject captureTemplate() {
+        JsonObject data=GSON.toJsonTree(this).getAsJsonObject();
+        JsonObject snapshot=new JsonObject();
+        for(String key:TEMPLATE_FIELDS) if(data.has(key)) snapshot.add(key,data.get(key));
+        snapshot.addProperty("cooldownsEnabled",widgetCooldowns.enabled);
+        snapshot.addProperty("potionsEnabled",widgetPotions.enabled);
+        snapshot.addProperty("targetEnabled",widgetTargetHud.enabled);
+        snapshot.addProperty("advisorEnabled",widgetAdvisor.enabled);
+        snapshot.addProperty("targetCdEnabled",widgetTargetCooldowns.enabled);
+        return snapshot;
+    }
+
+    public void applyTemplate(Template next) {
+        if(next==null && templateBackup==null) return;
+        if(templateBackup==null) templateBackup=captureTemplate();
+        SnowlessConfig original=GSON.fromJson(templateBackup,SnowlessConfig.class);
+        // Keep this instance alive because open screens hold references to its fields.
+        new PerformanceSettings(original).restore(this);
+        optPreset=original.optPreset;
+        customPerformance=original.customPerformance;
+        template=next;
+        boolean restore=next==null;
+        boolean ft=next==Template.FUNTIME;
+        boolean combat=ft || next==Template.PVP;
+        boolean graphics=next==Template.GRAPHICS;
+        boolean vanilla=next==Template.VANILLA;
+        if(!restore) setQuality(combat?0:graphics?3:2);
+        if(combat) entityDistancePct=.8f;
+        if(vanilla) {
+            entityShadows=vanillaClouds=true;
+            vanillaParticlesMode=2;
+        }
+        customSky=restore ? original.customSky : ft || graphics;
+        skyMode=restore ? original.skyMode : ft?SKY_ALPINE:graphics?SKY_DUSK:original.skyMode;
+        skyBrightness=restore ? original.skyBrightness : 1f;
+        skyMotion=restore ? original.skyMotion : ft?8:25;
+        skyClouds=restore ? original.skyClouds : ft?.18f:.44f;
+        panorama=restore ? original.panorama : "";
+        softWater=restore ? original.softWater : graphics;
+        glassFloor=restore ? original.glassFloor : graphics;
+        weatherPuddles=restore ? original.weatherPuddles : graphics;
+        puddleReflections=restore ? original.puddleReflections : graphics;
+        whiteCrystals=restore ? original.whiteCrystals : graphics;
+        playerTrail=restore ? original.playerTrail : graphics;
+        hitEffect=restore ? original.hitEffect : graphics;
+        killEffect=restore ? original.killEffect : graphics;
+        landingWave=restore ? original.landingWave : graphics;
+        pearlTrails=restore ? original.pearlTrails : graphics;
+        arrowSmokeTrail=restore ? original.arrowSmokeTrail : graphics;
+        itemPhysics=restore ? original.itemPhysics : graphics;
+        blockOverlay=restore ? original.blockOverlay : graphics;
+        glassFloorStrength=restore ? original.glassFloorStrength : .65f;
+        weatherEnabled=restore ? original.weatherEnabled : false;
+        localMist=restore ? original.localMist : false;
+        stormMood=restore ? original.stormMood : false;
+        customFog=restore ? original.customFog : false;
+        handOutline=restore ? original.handOutline : false;
+        videoVignette=restore ? original.videoVignette : false;
+        dayCycle=restore ? original.dayCycle : false;
+        noFireOverlay=restore ? original.noFireOverlay : false;
+        fullbright=restore ? original.fullbright : combat;
+        clearLiquidFog=restore ? original.clearLiquidFog : combat;
+        turnBlur=restore ? original.turnBlur : 0;
+        videoShaderPreset=restore ? original.videoShaderPreset : 0;
+        exposure=restore ? original.exposure : 0;
+        temperature=restore ? original.temperature : 0;
+        timeMode=restore ? original.timeMode : 0;
+        cameraRoll=restore ? original.cameraRoll : 0;
+        cameraLag=restore ? original.cameraLag : 0;
+        handMaterial=restore ? original.handMaterial : HAND_VANILLA;
+        videoSaturation=restore ? original.videoSaturation : graphics?1.18f:1f;
+        videoContrast=restore ? original.videoContrast : graphics?1.04f:1f;
+        videoBrightness=restore ? original.videoBrightness : 1f;
+        hud=restore ? original.hud : !vanilla;
+        hudPotions=restore ? original.hudPotions : !vanilla;
+        hudCooldowns=restore ? original.hudCooldowns : !vanilla;
+        customCrosshair=restore ? original.customCrosshair : !vanilla;
+        customInventory=restore ? original.customInventory : !vanilla;
+        customHearts=restore ? original.customHearts : !vanilla;
+        customHunger=restore ? original.customHunger : !vanilla;
+        customSwing=restore ? original.customSwing : !vanilla;
+        viewModel=restore ? original.viewModel : !vanilla;
+        hudHotkeys=restore ? original.hudHotkeys : ft;
+        ftMarker=restore ? original.ftMarker : ft;
+        funtimeHelpers=restore ? original.funtimeHelpers : ft;
+        funtimeHints=restore ? original.funtimeHints : ft;
+        funtimeGrid=restore ? original.funtimeGrid : ft;
+        antiDarkness=restore ? original.antiDarkness : ft;
+        hudTargetCooldowns=restore ? original.hudTargetCooldowns : combat;
+        hudAdvisor=restore ? original.hudAdvisor : combat;
+        ftRange=restore ? original.ftRange : combat;
+        shulkerPreview=restore ? original.shulkerPreview : combat;
+        showSaturation=restore ? original.showSaturation : combat;
+        pearlTrajectory=restore ? original.pearlTrajectory : combat;
+        bowTrajectory=restore ? original.bowTrajectory : combat;
+        potionTrajectory=restore ? original.potionTrajectory : combat;
+        hitColor=restore ? original.hitColor : combat;
+        smallFire=restore ? original.smallFire : combat;
+        smallShield=restore ? original.smallShield : combat;
+        smallTotem=restore ? original.smallTotem : combat;
+        hudLiquidGlass=restore ? original.hudLiquidGlass : graphics;
+        targetEsp=restore ? original.targetEsp : false;
+        renderShield=restore ? original.renderShield : true;
+        renderTotem=restore ? original.renderTotem : true;
+
+        widgetCooldowns.enabled=combat || templateBackup.get("cooldownsEnabled").getAsBoolean();
+        widgetPotions.enabled=combat || templateBackup.get("potionsEnabled").getAsBoolean();
+        widgetTargetHud.enabled=combat || templateBackup.get("targetEnabled").getAsBoolean();
+        widgetAdvisor.enabled=combat || templateBackup.get("advisorEnabled").getAsBoolean();
+        widgetTargetCooldowns.enabled=combat || templateBackup.get("targetCdEnabled").getAsBoolean();
+        if(restore) templateBackup=null;
+        syncMinecraftVideoOptions();
+        save();
+    }
+
     public void applyOptimizationPreset(int preset) {
+        setQuality(preset);
+        syncMinecraftVideoOptions();
+        save();
+    }
+
+    private void setQuality(int preset) {
         if (optPreset==4 || customPerformance==null) customPerformance=new PerformanceSettings(this);
         this.optPreset = Math.floorMod(preset, OPT_PRESET_NAMES.length);
         this.autoPerformance = this.optPreset!=3;
@@ -633,8 +786,6 @@ public class SnowlessConfig {
             }
             case 4 -> customPerformance.restore(this);
         }
-        syncMinecraftVideoOptions();
-        save();
     }
 
     // Перекрас всего: тема применяет полную палитру одним кликом
@@ -692,6 +843,7 @@ public class SnowlessConfig {
         widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, acc);
         widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, acc);
         widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, acc);
+        widgetKeyboard = keyboardDefaults();
         widgetPhantom = phantomDefaults();
         widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, acc);
         hudGlobalScale = 1.0f;
@@ -750,8 +902,16 @@ public class SnowlessConfig {
     public int getVideoShaderPreset() { return Math.floorMod(videoShaderPreset, SHADER_PRESET_NAMES.length); }
     public String getVideoShaderPresetName() { return Lang.pick(SHADER_PRESET_NAMES, Lang.SHADER_PRESET_EN, videoShaderPreset); }
     public float getSnowStepVolume() { return Math.max(0.05f, Math.min(1.0f, snowStepVolume)); }
-    public int getHitSoundStyle() { return Math.floorMod(hitSoundStyle, HIT_SOUND_NAMES.length); }
-    public String getHitSoundStyleName() { return Lang.pick(HIT_SOUND_NAMES, Lang.HIT_SOUND_EN, hitSoundStyle); }
+    public int getHitSoundStyle() {
+        return Math.floorMod(template==Template.PVP ? pvpHitSoundStyle : hitSoundStyle, HIT_SOUND_NAMES.length);
+    }
+    public void stepHitSound(int step) {
+        int value=Math.floorMod(getHitSoundStyle()+step,HIT_SOUND_NAMES.length);
+        if(template==Template.PVP) pvpHitSoundStyle=value;
+        else hitSoundStyle=value;
+        save();
+    }
+    public String getHitSoundStyleName() { return Lang.pick(HIT_SOUND_NAMES, Lang.HIT_SOUND_EN, getHitSoundStyle()); }
     public float getHitSoundVolume() { return Math.max(0.05f, Math.min(1.0f, hitSoundVolume)); }
 
     public float getImpactSmooth() { return Math.max(0.20f, Math.min(1.00f, impactSmooth)); }
@@ -904,6 +1064,7 @@ public class SnowlessConfig {
                     if (cfg.widgetTargetHud == null) cfg.widgetTargetHud = new HudWidgetConfig(true, 0.015f, 0.400f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetAdvisor == null) cfg.widgetAdvisor = new HudWidgetConfig(true, 0.500f, 0.620f, 1.0f, 0xCC3B82FF);
                     if (cfg.widgetTargetCooldowns == null) cfg.widgetTargetCooldowns = new HudWidgetConfig(true, 0.015f, 0.560f, 1.0f, 0xCC3B82FF);
+                    if (cfg.widgetKeyboard == null) cfg.widgetKeyboard = keyboardDefaults();
                     if (cfg.widgetPhantom == null) cfg.widgetPhantom = phantomDefaults();
                     if (cfg.widgetPhantom.material<0) cfg.widgetPhantom.material=3;
                     if (cfg.widgetWarden == null) cfg.widgetWarden = new HudWidgetConfig(true, 0.015f, 0.35f, 1.0f, 0xCC3B82FF);
@@ -980,7 +1141,11 @@ public class SnowlessConfig {
     };
     private JsonObject captureOutfit() {
         JsonObject all=GSON.toJsonTree(this).getAsJsonObject(), result=new JsonObject();
-        for(String key:OUTFIT_KEYS) if(all.has(key)) result.add(key,all.get(key));
+        for(String key:OUTFIT_KEYS) {
+            // Save the underlying outfit, keeping temporary graphics overrides out of it.
+            var source=templateBackup!=null && templateBackup.has(key) ? templateBackup : all;
+            if(source.has(key)) result.add(key,source.get(key));
+        }
         return result;
     }
     private void wear(JsonObject data) {
@@ -1002,13 +1167,19 @@ public class SnowlessConfig {
         hatOpacity=other.hatOpacity;
         trailColor=other.trailColor;
         particleColor=other.particleColor;
-        playerTrail=other.playerTrail;
+        if(templateBackup==null) {
+            playerTrail=other.playerTrail;
+            whiteCrystals=other.whiteCrystals;
+            ambientParticleCount=other.ambientParticleCount;
+        } else {
+            templateBackup.addProperty("playerTrail",other.playerTrail);
+            templateBackup.addProperty("whiteCrystals",other.whiteCrystals);
+            templateBackup.addProperty("ambientParticleCount",other.ambientParticleCount);
+        }
         trailMode=other.trailMode;
         trailParticleShape=other.trailParticleShape;
         trailHologramInterval=other.trailHologramInterval;
-        whiteCrystals=other.whiteCrystals;
         particleStyle=other.particleStyle;
-        ambientParticleCount=other.ambientParticleCount;
         accessories=other.accessories;
     }
     public void enterServer(String address) {
@@ -1047,7 +1218,11 @@ public class SnowlessConfig {
         try {
             Files.createDirectories(FILE.getParent());
             JsonObject data=GSON.toJsonTree(this).getAsJsonObject();
-            if(beforeServer!=null) beforeServer.entrySet().forEach(e->data.add(e.getKey(),e.getValue()));
+            if(beforeServer!=null) beforeServer.entrySet().forEach(e->{
+                var target=templateBackup!=null && templateBackup.has(e.getKey())
+                        ? data.getAsJsonObject("templateBackup") : data;
+                target.add(e.getKey(),e.getValue());
+            });
             Files.writeString(FILE, GSON.toJson(data));
         } catch (IOException ignored) {}
     }

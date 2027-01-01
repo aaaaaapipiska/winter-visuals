@@ -65,6 +65,7 @@ public class ClickGuiScreen extends Screen {
         FX("Эффекты", "Effects", "prism", false),
         SKY("Небо и погода", "Sky & Weather", "cloud", false),
         GRAPHICS("Графика", "Graphics", "monitor", false),
+        TEMPLATES("Конфиги", "Presets", "cube", true),
         STYLE("Тема", "Theme", "palette", true),
         UTILITIES("Утилиты", "Utilities", "gear", true),
         PROGRAMS("Программы", "Programs", "code", true),
@@ -227,7 +228,7 @@ public class ClickGuiScreen extends Screen {
     private record View(Group group, List<Item> items) {}
     private record Pal(int accent, int bright, int dark) {}
 
-    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, OUTFIT, SHELF, ACCESSORY, MODEL, BACK }
+    private enum HitKind { FAVORITE, HEADER, MASTER, TOGGLE, SLIDER, MODE, SWATCH, BIND, ACTION, THEME, DRAWER, TEMPLATE, OUTFIT, SHELF, ACCESSORY, MODEL, BACK }
 
     /** Кликабельная зона последнего кадра: клики проверяются по тому, что реально было нарисовано. */
     private record Hit(HitKind kind, float x, float y, float w, float h, Group group, Item item, int arg,
@@ -524,6 +525,8 @@ public class ClickGuiScreen extends Screen {
                 () -> (c.getHudGlobalScale() - 0.55f) / 0.80f,
                 t -> c.hudGlobalScale = 0.55f + (float) t * 0.80f,
                 () -> Math.round(c.getHudGlobalScale() * 100f) + "%"));
+        add(Item.toggle("Клавиатура", "Keystrokes", Category.HUD,
+                () -> c.widgetKeyboard.enabled, v -> { c.widgetKeyboard.enabled = v; c.save(); }));
         add(Item.toggle("Фантомный инвентарь", "Phantom Inventory", Category.HUD,
                 () -> c.widgetPhantom.enabled, v -> { c.widgetPhantom.enabled = v; c.save(); }));
         group("Боевой HUD", "Combat HUD", Category.HUD);
@@ -606,7 +609,7 @@ public class ClickGuiScreen extends Screen {
                 () -> String.valueOf(c.getHitCrystalCount())));
         group("Звук удара", "Hit Audio", Category.COMBAT);
         add(Item.expand("Звук при ударе", "Hit Sound", Category.COMBAT, null, null,
-                d -> { c.hitSoundStyle = Math.floorMod(c.hitSoundStyle + d, SnowlessConfig.HIT_SOUND_NAMES.length); c.save(); },
+                c::stepHitSound,
                 c::getHitSoundStyleName, null, null));
         add(Item.slider("Громкость удара", "Hit Sound Volume", Category.COMBAT,
                 () -> (c.getHitSoundVolume() - 0.05f) / 0.95f, t -> c.hitSoundVolume = 0.05f + (float) t * 0.95f,
@@ -1865,6 +1868,7 @@ public class ClickGuiScreen extends Screen {
         recordHits = upd;
         float h;
         if (searching) h = renderSearch(ctx, getViews(search), x, y, w, mx, my, inter, alpha, dt, upd, pal);
+        else if (cat == Category.TEMPLATES) h = renderTemplates(ctx,x,y,w,mx,my,inter,alpha,dt,upd);
         else if (cat == Category.COSMETICS) h = renderCosmetics(ctx, x, y, w, mx, my, inter, alpha, dt, upd, pal);
         else h = renderCards(ctx, viewsOf(cat), false, x, y, w, mx, my, inter, alpha, dt, upd, pal);
         recordHits = false;
@@ -2255,6 +2259,79 @@ public class ClickGuiScreen extends Screen {
 
     private int shelf;
     private static final int[][] SHELVES={{0,1,2,3,4},{5,6,7,8},{9,10}};
+    private record TemplateCard(SnowlessConfig.Template preset, String ru, String en, String detail,
+                                String detailEn, ItemStack icon, int tint) {}
+    private final TemplateCard[] templates={
+        new TemplateCard(SnowlessConfig.Template.PVP,"PVP","PVP","Боевой HUD · минимум эффектов",
+                "Combat HUD · minimal effects",new ItemStack(Items.DIAMOND_SWORD),0xFF72D7EA),
+        new TemplateCard(SnowlessConfig.Template.FUNTIME,"FunTime","FunTime","Метки · проекции · Альпы",
+                "Waypoints · previews · Alps",new ItemStack(Items.ENDER_PEARL),0xFF71E1C0),
+        new TemplateCard(SnowlessConfig.Template.VANILLA,"Ванилла","Vanilla","Обычное небо и интерфейс",
+                "Default sky and HUD",new ItemStack(Items.GRASS_BLOCK),0xFFBAD780),
+        new TemplateCard(SnowlessConfig.Template.GRAPHICS,"Графика","Graphics","Закат · вода · отражения",
+                "Dusk · water · reflections",new ItemStack(Items.AMETHYST_CLUSTER),0xFFCAA0FF)
+    };
+    private final ItemStack talisman=new ItemStack(Items.TOTEM_OF_UNDYING);
+    private final float[] templateHover=new float[templates.length];
+
+    private float renderTemplates(DrawContext ctx,float x,float y,float w,int mx,int my,
+                                  boolean inter,float alpha,float dt,boolean upd) {
+        var current=SnowlessClient.CONFIG.template();
+        float gap=6f, width=(w-gap)*.5f, height=(viewH-30-gap)*.5f;
+        for(int i=0;i<templates.length;i++) {
+            var card=templates[i];
+            float left=x+(i%2)*(width+gap), top=y+(i/2)*(height+gap);
+            float mid=left+width*.5f;
+            boolean selected=current==card.preset();
+            boolean hot=inter && isInside(mx,my,left,top,width,height);
+            if(upd) templateHover[i]=approach(templateHover[i],hot?1f:0f,17f,dt);
+            float hover=templateHover[i];
+            surface(ctx,left,top,width,height,selected,hover,alpha);
+            GlassUi.drawRoundedGradient(ctx,left+1,top+1,width-2,height-2,6,
+                    a(card.tint(),alpha*(.08f+.09f*hover+(selected?.09f:0))),0);
+            if(selected) {
+                GlassUi.drawShapeOutline(ctx,left,top,width,height,7,0,-1,.9f,
+                        a(card.tint(),alpha),a(card.tint(),alpha*.38f));
+                GlassUi.drawCircle(ctx,left+width-12,top+12,4,a(card.tint(),alpha));
+                GlassUi.drawCircle(ctx,left+width-12,top+12,2,a(0xFF17191F,alpha));
+            }
+            if(alpha>.08f) {
+                float cy=top+32-hover*2, size=(39+hover*3)*Math.min(1,alpha*1.6f);
+                if(card.preset()==SnowlessConfig.Template.PVP) {
+                    // The sword sprite already points up-right. Tilt the charm across its blade.
+                    drawVanillaItem(ctx,card.icon(),mid,cy,size+5);
+                    var matrices=ctx.getMatrices();
+                    matrices.push();
+                    try {
+                        matrices.translate(mid,cy,0);
+                        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-43));
+                        drawVanillaItem(ctx,talisman,0,0,size*.76f);
+                    } finally { matrices.pop(); }
+                } else drawVanillaItem(ctx,card.icon(),mid,cy,size);
+            }
+            String name=Lang.tr(card.ru(),card.en());
+            float pixels=(float)MinecraftClient.getInstance().getWindow().getScaleFactor()*uiS;
+            float k=Math.max(1,Math.round(pixels*1.22f))/pixels;
+            var matrices=ctx.getMatrices();
+            matrices.push();
+            try {
+                matrices.translate(Math.round(mid*pixels)/pixels,Math.round((top+61)*pixels)/pixels,0);
+                matrices.scale(k,k,1);
+                ctx.drawText(textRenderer,name,-textRenderer.getWidth(name)/2,0,a(TXT_MAIN,alpha),true);
+            } finally { matrices.pop(); }
+            textC(ctx,fit(Lang.tr(card.detail(),card.detailEn()),.71f,width-16),mid,top+82,a(TXT_SUB,alpha),.71f);
+            galleryHit(HitKind.TEMPLATE,i,left,top,width,height);
+        }
+        float bottom=y+viewH-24;
+        boolean hot=inter && isInside(mx,my,x,bottom,w,23);
+        surface(ctx,x,bottom,w,23,false,hot && current!=null?1:0,alpha);
+        String action=current==null ? Lang.tr("Выбери конфиг для применения","Choose a preset to apply")
+                : Lang.tr("Вернуть мои настройки","Restore my settings");
+        textC(ctx,action,x+w*.5f,bottom+8,a(current==null?TXT_SUB:TXT_MAIN,alpha),.72f);
+        if(current!=null) galleryHit(HitKind.TEMPLATE,-1,x,bottom,w,23);
+        return viewH;
+    }
+
     private static final String[] SHELF_ICONS={"swords","plume","prism"};
     private static final String[] SHELF_RU={"Снаряжение","Облик","Эффекты"};
     private static final String[] SHELF_EN={"Equipment","Appearance","Effects"};
@@ -2601,6 +2678,12 @@ public class ClickGuiScreen extends Screen {
         if (it != null && !it.shown()) return;
         if (h.kind() != HitKind.BIND) listenBind = null;
         switch (h.kind()) {
+            case TEMPLATE -> {
+                if(button==0) {
+                    SnowlessClient.CONFIG.applyTemplate(h.arg()<0 ? null : templates[h.arg()].preset());
+                    playClick();
+                }
+            }
             case OUTFIT -> {
                 if(button==0) {
                     if(h.arg()==0) SnowlessClient.CONFIG.storeOutfit();

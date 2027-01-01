@@ -90,7 +90,8 @@ final class MenuAssets {
         face=name;
         fontError=null;
         try {
-            MenuTypeface.load(fonts.indexOf(name)>2 ? name : "", fonts.indexOf(name)>2 ? ROOT.resolve("fonts").resolve(name) : null);
+            int index=fonts.indexOf(name);
+            MenuTypeface.load(index>0 ? name : "clean", index>2 ? ROOT.resolve("fonts").resolve(name) : null);
         } catch (Exception e) { MenuTypeface.clear(); fontError="Ошибка шрифта"; log(e); }
     }
 

@@ -87,7 +87,7 @@ public final class GlassUi {
             x += (float) (Math.round(sx * gs) / gs - sx) / pm.m00();
             y += (float) (Math.round(sy * gs) / gs - sy) / pm.m11();
         }
-        if (inMenu && MenuTypeface.supports(text)) {
+        if (inMenu && MenuTypeface.supports(text,scale)) {
             MenuTypeface.draw(context,text,x,y,color,scale);
             return;
         }
@@ -112,7 +112,7 @@ public final class GlassUi {
 
     public static float getTextWidth(TextRenderer tr, String text, float scale) {
         if (widget!=null) scale*=widget.textScale;
-        if (inMenu && MenuTypeface.supports(text)) return MenuTypeface.width(text)*scale;
+        if (inMenu && MenuTypeface.supports(text,scale)) return MenuTypeface.width(text,scale);
         if (tr != widthsOwner) { WIDTHS.clear(); widthsOwner = tr; }
         java.util.HashMap<String, Integer> map = WIDTHS.computeIfAbsent(textFont(), k -> new java.util.HashMap<>());
         if (map.size() > 4096) map.clear();
